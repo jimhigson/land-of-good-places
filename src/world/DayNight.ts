@@ -503,6 +503,29 @@ export class DayNight implements GameSystem {
     this.spaceFactorValue = clamp01(value);
   }
 
+  /** The frame's own {@link spaceFactor}, kept while one picture of several has another ({@link useSpace}). */
+  private frameSpace: number | null = null;
+
+  /**
+   * **The sky for one picture of several, as high as its own child is**
+   * (`game/views/ferrisScope.ts`): with two players one may be up past the
+   * clouds on the ferris wheel while the other is in the park, and each
+   * picture has its own sky, haze and sunlight. `null` puts the frame's own
+   * back, after the last picture. The look is worked out again only when the
+   * picture's differs from what is there, so a frame with nobody on the wheel
+   * pays nothing; what the park's lamps come on by is put back with it.
+   * Never called with one picture on the screen.
+   */
+  useSpace(value: number | null): void {
+    const want = value === null ? (this.frameSpace ?? this.spaceFactorValue) : clamp01(value);
+    if (value === null) this.frameSpace = null;
+    else this.frameSpace ??= this.spaceFactorValue;
+    if (want === this.spaceFactorValue) return;
+    this.spaceFactorValue = want;
+    this.applyLook(this.time);
+    if (this.showLook) this.applyShowLook(this.showLook);
+  }
+
   /** True once the fairy lights have switched on for the evening. */
   get lightsOn(): boolean {
     return this.lightsOnValue;

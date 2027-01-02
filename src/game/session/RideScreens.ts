@@ -114,7 +114,9 @@ export class RideScreens implements GameSystem {
       else if (vehicle === null) vehicle = shown.vehicle;
       else if (vehicle !== shown.vehicle) same = false;
     }
-    this.together = same ? follow : null;
+    // The ride's own picture of them where it has one (the wheel's car, flying), or player one's follow camera.
+    const outside = (same && this.seats[0]!.shown?.outside) || follow;
+    this.together = same ? outside : null;
     for (let i = 0; i < all.length; i += 1) {
       const seat = this.seats[i]!;
       if (!seat.shown || !seat.letGo) continue;
@@ -122,6 +124,7 @@ export class RideScreens implements GameSystem {
       // In the one picture from outside everybody aboard is drawn; through her own eyes she is not.
       if (same) session.player.group.visible = true;
       else if (i > 0 || seat.claim.camera === seat.shown.camera) session.player.group.visible = seat.shown.showsHer;
+      seat.claim.outside = outside;
       if (seat.claim.camera !== session.camera.camera) fit(seat.claim.camera, same ? this.wholeShape() : this.shapeOf(i), follow, seat.shown);
     }
   }

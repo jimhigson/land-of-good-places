@@ -121,6 +121,17 @@
 
 /* A second child's, in the top right corner of her own half; player one's
    are the page's, moved to her corner by `--own-corner-*` (style.css). */
+/* The Space Ferris Wheel's words, in the riding child's own half. */
+.player-pane .ferris-hud-host {
+  position: absolute;
+  inset: 0;
+}
+
+/* …and the cars' card, in the choosing child's own half: all of her pane, whatever player one's part of the page is. */
+.player-pane .shop-panel.picture-choice {
+  inset: 0;
+}
+
 .player-pane .park-pause {
   top: calc(0.875rem + var(--pane-safe-top));
   right: calc(0.875rem + var(--pane-safe-right));

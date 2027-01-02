@@ -8,6 +8,7 @@ import { terrainHeight } from '../../world/terrain';
 import type { World } from '../../world/World';
 import type { ScreenWipe } from '../../world/players';
 import type { PlayerSession } from './PlayerSession';
+import { ferrisForSecond } from './ferrisForTwo';
 import { SessionInvites } from './sessionInvites';
 
 /**
@@ -60,5 +61,7 @@ export function seatInPark(session: PlayerSession, world: World, page: HTMLEleme
   if (session.index > 0) world.attachVisitorParade(session.parade);
   // …and her own scene for asking a pet to join her (`sessionInvites.ts`). Player one's is the game's.
   if (session.index > 0) session.invites = new SessionInvites(session, world);
+  // …and her own car of the Space Ferris Wheel, its cars' card and its words in her half (`ferrisForTwo.ts`).
+  if (session.index > 0) ferrisForSecond(world, session);
   return actor;
 }

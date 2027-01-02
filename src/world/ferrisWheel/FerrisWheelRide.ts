@@ -14,8 +14,8 @@ import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { FIRE_LEFT_BEHIND, HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
 import { closeBy, justBefore, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
 import { FERRIS_TALK, FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
-import { fitOutsideView, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
-import { type CarKind, CAR_COUNT, PLAYER_FEET_Y, PLAYER_SEAT_X, PLAYER_SEAT_Z, carKindAt } from '../../minigames/ferrisWheel/carPlan';
+import { fitOutsideView, frameBothFromOutside, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
+import { type CarKind, CAR_COUNT, PLAYER_FEET_Y, PLAYER_SEAT_X, PLAYER_SEAT_Z, SHARED_SEAT_X, carKindAt } from '../../minigames/ferrisWheel/carPlan';
 import { WHEEL_RADIUS } from '../../minigames/ferrisWheel/spaceWheel';
 import { PLANET_RADIUS } from '../geo';
 import { GONDOLA_EYE, createGondola, type Gondola } from '../../minigames/ferrisWheel/gondola';
@@ -25,6 +25,9 @@ import type { Sparks } from '../../minigames/ferrisWheel/sparks';
 import type { Sparks as Fire } from '../../art/effects/flyingSparks';
 import { SPACE_ALIEN_GLB } from '../../art/models/spaceAlien';
 import { FERRIS_SHOW } from '../interiors';
+import type { Actor, ParkPlayers } from '../players';
+import { aboard, lookWith, Riders, type Boarding } from '../rides/aboard';
+import { WheelShare, type FlightSky, type SharedFlight } from './wheelShare';
 
 /**
  * Where `/ferris-wheel` stands her: metres from the wheel's middle, and how far
@@ -41,6 +44,13 @@ const FETCH_ALIEN_AFTER = 10;
 
 /** How far she may have moved since her press for the first boarding to still go ahead, in metres. */
 const BOARD_STAY_RADIUS = 1;
+
+/** How long a child whose car is down waits for the other, who is still choosing hers, seconds: so that two who choose the same kind get the same car. */
+const WAIT_FOR_THE_OTHER = 12;
+/** How far beside the wheel's way out the second child of a car is put down, metres. */
+const BESIDE_AT_EXIT = 0.9;
+/** The longest a child after the first is kept in the sky's picture once she is off, frames: her own half's iris shuts well inside it. */
+const HIDE_BY = 180;
 
 /** True if she is where she pressed to board, and not on anything else. */
 function stillAtTheKiosk(player: Player | null, pressedAt: Vector3): boolean {
@@ -224,7 +234,7 @@ export interface FerrisWorldHooks {
   readonly setElsewhereVisible: (visible: boolean) => void;
 }
 
-export class FerrisWheelRide implements GameSystem {
+export class FerrisWheelRide implements GameSystem, SharedFlight {
   readonly name = 'ferrisWheel';
 
   /** Everything this ride adds to the park. Added to the scene by `World`. */
@@ -244,6 +254,37 @@ export class FerrisWheelRide implements GameSystem {
   private parade: { frontOfLine(): { readonly uid: string } | null } | null = null;
   private player: Player | null = null;
   private riding = false;
+
+  // --- two players (see `wheelShare.ts`): none of it is made with one ---
+  /** The park's list of players. */
+  private readonly who = new Riders();
+  /** The child this car's ride is for: player one where nobody was named. */
+  private by: Actor | null = null;
+  /** The other child, in the same car: they chose the same kind. Seen from outside all the way. */
+  private mate: Actor | null = null;
+  /** Where the other child stood when she chose, and when the view first left her. */
+  private readonly mateFrom = new Vector3();
+  private readonly mateStoodAt = new Vector3();
+  /** What each rider's screen is told of it (`rides/aboard.ts`). */
+  private readonly seats: { readonly of: Actor; readonly note: Boarding; readonly give: (() => void) | null }[] = [];
+  /** What each picture has of the park and its sky. Made when a second child is in the park. */
+  private share: WheelShare | null = null;
+  /** A second car in the air at once, for a child after the first who chose another kind. Made when first wanted. */
+  private second: FerrisWheelRide | null = null;
+  /** The ride this is the second car of. */
+  private readonly main: FerrisWheelRide | null;
+  /** What this car's ride wants of the park and its sky ({@link WheelShare}). */
+  readonly sky: FlightSky = { space: 0, park: true, wheel: true, elsewhere: true };
+  /** Its car is built and not yet put away. */
+  private shown = false;
+  /** A child after the first is off it: it is put away once her own picture has left it. */
+  private leaving = 0;
+  /** How long its car has been down while the other child is still choosing hers. */
+  private waited = 0;
+  /** A second car has been made for a child: whoever puts its words and its cars' card up is told. */
+  onSecondCar: ((car: FerrisWheelRide, by: Actor) => void) | null = null;
+  /** Her card of cars is up, or the keeper is still telling her about them. */
+  choosing: () => boolean = () => false;
   private viewSize: { width: number; height: number } | null = null;
 
   private readonly show = new Group();
@@ -303,14 +344,16 @@ export class FerrisWheelRide implements GameSystem {
   private readonly boardZ: number;
 
   private readonly physics: Physics;
-  private readonly world: FerrisWorldHooks;
+  private world: FerrisWorldHooks;
 
   constructor(
     physics: Physics,
     world: FerrisWorldHooks,
+    main: FerrisWheelRide | null = null,
   ) {
     this.physics = physics;
     this.world = world;
+    this.main = main;
     const wheel = placedEntry('ferrisWheel');
     this.boardX = wheel.x;
     this.boardZ = wheel.z;
@@ -341,7 +384,7 @@ export class FerrisWheelRide implements GameSystem {
    * same work — and the park gets the memory back when nobody is riding, which
    * on a phone is most of the time.
    */
-  private build(companion: string | null): void {
+  private build(companion: string | null, mateCompanion: string | null = null): void {
     const kit = FERRIS_SHOW.loaded;
     if (!kit) throw new Error('FerrisWheelRide: built before the sky show was loaded');
     const { createCloudBand, createSpaceShow, createAlienSaucer, createSpaceRipika, createSweetieNebula, createSpaceTurtles, createSparks, createBoosterFire, createDust } = kit;
@@ -351,6 +394,8 @@ export class FerrisWheelRide implements GameSystem {
 
     this.gondola = createGondola({
       companionUid: companion,
+      ...(this.share && this.by ? { store: this.by.store } : {}),
+      ...(this.mate ? { second: { companionUid: mateCompanion, store: this.mate.store } } : {}),
       car: this.car,
       hubFromPlanetCentre: PLANET_RADIUS + HUB_Y,
       climb: FLIGHT_METRES,
@@ -398,6 +443,8 @@ export class FerrisWheelRide implements GameSystem {
     // her eye, and the pets' chairs are built to keep their heads below it.
     this.rideView.mountOn(this.gondola.seat, GONDOLA_EYE);
     if (this.viewSize) this.rideView.resize(this.viewSize.width, this.viewSize.height);
+    // With two playing, her own controls look round it, and the mouse only for the child whose it is.
+    if (this.share && this.by) lookWith(this.rideView, this.by, true);
 
     this.carInFront = false;
 
@@ -443,7 +490,8 @@ export class FerrisWheelRide implements GameSystem {
 
   /** Before the screen is touched, once it is known how far everything in the picture is: the dust she flies through (`dust.ts`). */
   beforeAir(renderer: WebGLRenderer, camera: PerspectiveCamera, depth: Texture): void {
-    if (this.dust?.about) this.dust.before(renderer, camera, depth);
+    if (this.dust?.about && (!this.share || this.rideView?.camera === camera)) this.dust.before(renderer, camera, depth);
+    this.second?.beforeAir(renderer, camera, depth);
   }
 
   /** The park and the wheel in it, there or away. */
@@ -474,6 +522,7 @@ export class FerrisWheelRide implements GameSystem {
       this.lookedAt.pitch = rideView.elevation;
       this.lookedAt.near = rideView.camera.near;
       this.stoodAt.copy(player.position);
+      if (this.mate) this.mateStoodAt.copy(this.mate.player.position);
       gondola.root.add(rideView.camera);
       if (this.viewSize) fitOutsideView(rideView.camera, this.viewSize.width, this.viewSize.height);
     } else {
@@ -484,12 +533,14 @@ export class FerrisWheelRide implements GameSystem {
       if (this.riding) player.setRidePose(this.stoodAt.x, this.stoodAt.y, this.stoodAt.z, player.facing);
     }
     player.group.visible = outside;
+    if (this.mate) this.mate.player.group.visible = outside;
   }
 
   /** She sits in her car to be seen, from the inside, for as long as she takes a selfie. */
   set seatedForSelfie(seated: boolean) {
     const { player } = this;
-    if (seated === this.selfie || !player) return;
+    // Two in one car are seen from outside all the way: there is no seat to look out of.
+    if (seated === this.selfie || !player || this.mate) return;
     if (seated) {
       if (this.outside) this.cutView(false);
       this.stoodAt.copy(player.position);
@@ -501,7 +552,8 @@ export class FerrisWheelRide implements GameSystem {
   private showFlight(): void {
     const { gondola, rideView, player, fire } = this;
     if (!gondola || !rideView || !player) return;
-    if ((seenFromOutside(this.clock) && !this.selfie) !== this.outside) this.cutView(!this.outside);
+    // Two in one car: from outside all the way (Jim, 1 Jan 2027: "we skip being first person view again to show both of them").
+    if (((this.mate !== null || seenFromOutside(this.clock)) && !this.selfie) !== this.outside) this.cutView(!this.outside);
     if (fire) {
       const burning = thrust(this.clock) * (this.outside ? 1 : FIRE_FROM_HER_SEAT) * (this.calm ? 0.6 : 1);
       fire.mesh.visible = burning > 0.01;
@@ -512,15 +564,35 @@ export class FerrisWheelRide implements GameSystem {
     if (this.outside) {
       // Said every frame: the glide into her eyes puts her away when it is done.
       player.group.visible = true;
-      frameFromOutside(rideView.camera, gondola.carriage.position, this.clock, this.side, rideView.heading - this.lookedAt.yaw, this.calm);
+      if (this.mate) frameBothFromOutside(rideView.camera, gondola.carriage.position, this.clock, this.side, rideView.heading - this.lookedAt.yaw, this.calm);
+      else frameFromOutside(rideView.camera, gondola.carriage.position, this.clock, this.side, rideView.heading - this.lookedAt.yaw, this.calm);
     } else if (!this.selfie) return;
     gondola.car.updateWorldMatrix(true, false);
     gondola.car.getWorldQuaternion(this.turn);
     // She faces the car's front, `-Z`; every model faces `+Z`.
     this.turn.multiply(ABOUT);
-    this.scratch.set(PLAYER_SEAT_X, PLAYER_FEET_Y, PLAYER_SEAT_Z).applyMatrix4(gondola.car.matrixWorld);
+    this.scratch.set(this.mate ? -SHARED_SEAT_X : PLAYER_SEAT_X, PLAYER_FEET_Y, PLAYER_SEAT_Z).applyMatrix4(gondola.car.matrixWorld);
     player.setRideFrame(this.scratch, this.turn, player.facing);
     player.label.withhold();
+    const other = this.mate?.player;
+    if (!other) return;
+    other.group.visible = true;
+    this.scratch.set(SHARED_SEAT_X, PLAYER_FEET_Y, PLAYER_SEAT_Z).applyMatrix4(gondola.car.matrixWorld);
+    other.setRideFrame(this.scratch, this.turn, other.facing);
+    other.label.withhold();
+  }
+
+  /** With two playing, each rider's screen is told what her picture is drawn through (`game/session/RideScreens.ts`). */
+  private tellScreens(): void {
+    if (!this.share) return;
+    const camera = this.rideView?.camera ?? null;
+    for (const of of [this.by, this.mate]) {
+      if (!of) continue;
+      const note: Boarding = { camera, vehicle: this, showsHer: false, end: () => this.leave(), fit: (shape) => this.fitTo(shape), ...(this.mate && camera ? { outside: camera } : {}) };
+      // A child after the first has no router for her use button: for as long as she rides it is a wave, and "yes, take me back" at the end.
+      const give = of.index > 0 ? (of.screen?.takeControls({ press: () => (this.cardDismissable ? this.dismissCard() : this.cardTime < 0 && this.waveAhead()) }) ?? null) : null;
+      this.seats.push({ of, note: aboard.board(of, note), give });
+    }
   }
 
   /** Throws the ride away again. The park keeps nothing but the wheel. */
@@ -555,6 +627,95 @@ export class FerrisWheelRide implements GameSystem {
 
   attachPlayer(player: Player): void {
     this.player = player;
+    this.who.attachFirst(player);
+  }
+
+  /** The park's list of players: with two, each picture has its own child's car and sky (`wheelShare.ts`). */
+  attachPlayers(players: ParkPlayers): void {
+    this.who.attach(players);
+  }
+
+  /** From the first frame with a second child in the park: what each car's ride says of the park is kept for its own picture. */
+  private startSharing(players: ParkPlayers): void {
+    this.share = new WheelShare(this.world, players);
+    this.share.flights.push(this);
+    this.world = this.share.hooksFor(this);
+  }
+
+  /** The car a child after the first rides in when it is not player one's: one more ride of the same wheel, drawn only in her picture. */
+  private carFor(by: Actor): FerrisWheelRide | null {
+    const { share } = this;
+    const players = this.who.players;
+    if (!share || !players) return null;
+    if (!this.second) {
+      const second = new FerrisWheelRide(this.physics, this.world, this);
+      second.share = share;
+      share.flights.push(second);
+      second.world = share.hooksFor(second);
+      second.who.attach(players);
+      second.touch = this.touch;
+      second.viewSize = this.viewSize;
+      this.group.parent?.add(second.group);
+      this.second = second;
+      this.onSecondCar?.(second, by);
+    }
+    this.second.player = by.player;
+    this.second.by = by;
+    return this.second;
+  }
+
+  get onScreen(): boolean {
+    return this.shown;
+  }
+
+  carries(index: number): boolean {
+    return (this.by?.index ?? 0) === index || this.mate?.index === index;
+  }
+
+  get eye(): PerspectiveCamera | null {
+    return this.rideView?.camera ?? null;
+  }
+
+  /** Picture `index` is about to be drawn, with more than one on the screen: its own child's car and wheel. Answers her sky, or null with one player. */
+  enterPicture(index: number): Readonly<FlightSky> | null {
+    return this.share?.enter(index) ?? null;
+  }
+
+  /** After the last picture of several. */
+  leavePicture(): void {
+    this.share?.leave();
+  }
+
+  /** The picture being drawn is of a child above the clouds, and the other's is not. */
+  get pictureAway(): boolean {
+    return this.share?.pictureAway ?? false;
+  }
+
+  /** Whether picture `index` is of another car's ride than player one's, or of one where she has none: it is lit apart from hers. */
+  apartFrom(index: number): boolean {
+    const { share } = this;
+    return share !== null && share.flightOf(index) !== share.flightOf(0);
+  }
+
+  /** Whether the car `camera` looks out of is to be drawn again over the finished frame ({@link drawsCarInFront}). */
+  carInFrontOf(camera: unknown): boolean {
+    return (this.drawsCarInFront && camera === this.rideView?.camera) || (this.second?.carInFrontOf(camera) ?? false);
+  }
+
+  /** The second car's ride, once a child after the first has had one: for the checks. */
+  get secondCar(): FerrisWheelRide | null {
+    return this.second;
+  }
+
+  /** The child in the same car as the one it is for, or null. */
+  get sharedWith(): Actor | null {
+    return this.mate;
+  }
+
+  /** Fits her view to a picture of this shape, width over height: her half, or the whole screen. */
+  private fitTo(shape: number): void {
+    const height = this.viewSize?.height ?? 720;
+    this.resize(shape * height, height);
   }
 
   /** How many of her companions sit in the car's chairs now — `check:exits` asks, of the car it built. */
@@ -653,40 +814,99 @@ export class FerrisWheelRide implements GameSystem {
   }
 
   /** Asks her which car (`Game` puts the pictures up). Absent: she gets into the one at the launch pad. */
-  onChoose: ((last: CarKind | null, pick: (kind: CarKind) => void) => void) | null = null;
+  onChoose: ((last: CarKind | null, pick: (kind: CarKind) => void, by?: Actor) => void) | null = null;
   /** The keeper has sent her in to her car, so she need not stay where she chose it; and she is still on her way. */
   held: () => boolean = () => false;
   walkingIn: () => boolean = () => false;
   /** Her car is coming, or it is about to have her. */
   get boarding(): boolean {
-    return this.coming !== null || this.fetchingShow || this.riding;
+    return this.coming !== null || this.fetchingShow || this.riding || (this.main !== null && this.main.mate === this.by && this.main.boarding);
   }
   /** The kind she chose last, lit the next time. */
   private last: CarKind | null = null;
-  /** The car being brought round for her, and where she stood when she asked. */
-  private coming: { readonly kind: CarKind; readonly from: Vector3 } | null = null;
+  /** The car being brought round for her, and where she stood when she asked; `sent`: the park's wheel has been told. */
+  private coming: { readonly kind: CarKind; readonly from: Vector3; sent: boolean } | null = null;
 
-  /** The press at the kiosk: which car would she like? A car asked for already (`/ferris?car=rocket`) skips it. */
-  requestBoard(): boolean {
+  /**
+   * The press at the kiosk: which car would she like? A car asked for already (`/ferris?car=rocket`) skips it.
+   * `given`: the child who pressed, player one where nobody is named. A child after the first has the second car,
+   * or a seat in player one's when they choose the same kind.
+   */
+  requestBoard(given?: Actor): boolean {
+    const by = this.who.or(given);
+    if (by && by.index > 0 && !this.main) {
+      // In player one's car already, or on her way into it.
+      if (this.mate === by || by.player.riding) return false;
+      return this.carFor(by)?.requestBoard(by) ?? false;
+    }
     if (this.riding || this.coming || this.fetchingShow || !this.player) return false;
+    if (this.main?.mate === by) return false;
+    this.by = by;
     if (!this.onChoose || this.wanted !== null) return this.board();
     this.onChoose(this.last, (kind) => {
       if (this.riding || !this.player) return;
       this.last = kind;
-      this.coming = { kind, from: this.player.position.clone() };
-      this.world.bringCar(kind);
+      if (this.joinTheirs(kind)) return;
+      this.coming = { kind, from: this.player.position.clone(), sent: false };
+      this.waited = 0;
+      this.bring();
       // Fetched while the wheel turns: see `board`.
       if (!FERRIS_SHOW.loaded) FERRIS_SHOW.load().catch(() => undefined);
-    });
+    }, by ?? undefined);
     return true;
   }
 
-  /** Gets her in once the car she chose is down, unless she has walked off. */
-  private awaitCar(): void {
+  /**
+   * **The same kind chosen by both is the same car** (Jim, 1 Jan 2027). The
+   * car is player one's ride, with the other child in it: a child after the
+   * first who chooses the kind player one's car is coming round as gets a
+   * seat in that one; player one choosing the kind the other's is coming
+   * round as takes her along. True when `kind` is settled that way and
+   * nothing more is to be brought for this one.
+   */
+  private joinTheirs(kind: CarKind): boolean {
+    const { main, second, by } = this;
+    if (main) {
+      if (!by || main.mate || main.coming?.kind !== kind) return false;
+      main.mate = by;
+      main.mateFrom.copy(by.player.position);
+      return true;
+    }
+    const theirs = second?.coming;
+    if (!second || !theirs || theirs.kind !== kind || !second.by) return false;
+    this.mate = second.by;
+    this.mateFrom.copy(theirs.from);
+    second.coming = null;
+    return false;
+  }
+
+  /** Has the park's wheel bring her car, once it is not turning for the other child's. */
+  private bring(): void {
     const { coming } = this;
+    if (!coming || coming.sent || (this.share && !this.share.mayBring(this))) return;
+    coming.sent = true;
+    this.world.bringCar(coming.kind);
+  }
+
+  /** The other child's car's ride, with two playing. */
+  private get other(): FerrisWheelRide | null {
+    return this.main ?? this.second;
+  }
+
+  /** Gets her in once the car she chose is down, unless she has walked off. */
+  private awaitCar(dt: number): void {
+    const { coming, mate } = this;
     if (!coming) return;
-    if (!this.held() && !stillAtTheKiosk(this.player, coming.from)) this.coming = null;
-    else if (!this.world.bringingCar() && !this.walkingIn()) {
+    this.bring();
+    // The child who was coming with her has walked off: she goes without her.
+    if (mate && !(this.second?.held() ?? false) && !stillAtTheKiosk(mate.player, this.mateFrom)) this.mate = null;
+    if (!this.held() && !stillAtTheKiosk(this.player, coming.from)) {
+      this.coming = null;
+      this.mate = null;
+    } else if (coming.sent && !this.world.bringingCar() && !this.walkingIn() && !(this.mate && this.second?.walkingIn())) {
+      // The other child is still choosing: a moment longer, in case it is the same kind.
+      const { other } = this;
+      if (other && !this.mate && other.choosing() && (this.waited += dt) < WAIT_FOR_THE_OTHER) return;
       this.coming = null;
       this.board();
     }
@@ -739,13 +959,16 @@ export class FerrisWheelRide implements GameSystem {
     // Who sits beside her is asked **now**, at the press: `beginRide`
     // puts her whole line in her backpack, after which there is no front of
     // it to ask (`check:exits`).
-    const companion = this.parade?.frontOfLine()?.uid ?? null;
+    const companion = (this.share ? this.by?.parade : this.parade)?.frontOfLine()?.uid ?? null;
+    const mateCompanion = this.mate?.parade?.frontOfLine()?.uid ?? null;
     const cut = (): void => {
       if (!this.riding || visit !== this.visits) return;
       this.car = this.wanted ?? this.world.carAtThePad();
       this.wanted = null;
-      this.build(companion);
+      this.build(companion, mateCompanion);
       this.group.visible = true;
+      this.shown = true;
+      this.tellScreens();
       this.world.setParkWheelVisible(false);
       // Another place entirely, and never meant to be seen from this one.
       this.world.setElsewhereVisible(false);
@@ -764,6 +987,7 @@ export class FerrisWheelRide implements GameSystem {
     };
 
     this.player.beginRide(this.holder);
+    this.mate?.player.beginRide(this.holder);
     if (this.onRideChange) this.onRideChange(true, cut);
     else cut();
     return true;
@@ -773,12 +997,24 @@ export class FerrisWheelRide implements GameSystem {
     // The wheel's own scenery keeps turning whether anybody is on it or not;
     // that is `wheelProp`'s job and happens through `AnchorPlots`. Nothing here
     // costs a frame unless a child is actually aboard.
-    this.awaitCar();
+    if (!this.main) {
+      const players = this.who.players;
+      if (!this.share && players?.shared && !this.riding && !this.coming) this.startSharing(players);
+      this.second?.update(context);
+    }
+    this.awaitCar(context.dt);
     if (!this.alienAsked && context.elapsed > FETCH_ALIEN_AFTER) {
       this.alienAsked = true;
       SPACE_ALIEN_GLB.load(true).catch(() => undefined);
     }
-    if (!this.riding) return;
+    // A child after the first is off: put away once her own half's iris has shut over it and her picture is her own again.
+    if (this.leaving > 0 && (this.by?.screen?.claim?.camera !== this.rideView?.camera || (this.leaving += 1) > HIDE_BY)) this.hideRide();
+    if (this.riding) this.ride(context);
+    if (!this.main) this.share?.settle();
+  }
+
+  /** One frame of the ride itself. */
+  private ride(context: FrameContext): void {
 
     const dt = context.dt;
     this.clock += dt * this.rate;
@@ -837,15 +1073,24 @@ export class FerrisWheelRide implements GameSystem {
     this.sparks?.update(dt);
     this.aimCamera(dt);
     this.showFlight();
+    for (const { note } of this.seats) {
+      note.camera = this.rideView?.camera ?? null;
+      note.showsHer = this.outside || this.selfie;
+    }
     this.dust?.update(dt, height * FLIGHT_METRES, climbing(this.clock) * FLIGHT_METRES, height, this.calm);
 
     this.fireCues();
 
     if (this.clock >= RIDE_END && this.cardTime < 0) this.showCard();
 
-    if (context.input.pointerPress && this.pointAt(context.input.pointerPress)) context.input.takePointerPress();
+    // With two playing, each rider's own controls: the frame's are player one's.
+    const hers = this.share ? (this.by?.controls ?? null) : context.input;
+    const theirs = this.mate?.controls ?? null;
+    if (hers?.pointerPress && this.pointAt(hers.pointerPress, this.by)) hers.takePointerPress();
+    if (theirs?.pointerPress && this.pointAt(theirs.pointerPress, this.mate)) theirs.takePointerPress();
     if (!this.riding) return;
-    if (this.cardTime < 0 && context.input.justPressed('jump')) this.waveAhead();
+    const pressed = (hers?.justPressed('jump') ?? false) || (theirs?.justPressed('jump') ?? false);
+    if (this.cardTime < 0 && pressed) this.waveAhead();
 
     if (this.cardTime >= 0) {
       this.cardTime += dt;
@@ -854,7 +1099,6 @@ export class FerrisWheelRide implements GameSystem {
       // the `cardDismissable` claim. `jump` is still read directly: it means
       // the same thing wherever she is standing, so it cannot be aimed at the
       // wrong thing.
-      const pressed = context.input.justPressed('jump');
       if (this.cardTime > CARD_LOCKOUT && (pressed || this.cardTime > CARD_TIMEOUT)) {
         this.leave();
       }
@@ -898,9 +1142,27 @@ export class FerrisWheelRide implements GameSystem {
     // The wheel's planned exit — checked by `endRide`'s put-down rule.
     const { x, z, facing } = FERRIS_WHEEL_EXIT;
     this.player?.endRide({ x, y: terrainHeight(x, z), z, facing });
+    if (this.mate) {
+      // Beside her, on whichever side is clear: the two are solid to each other.
+      let [mx, mz] = [x, z];
+      for (const side of [1, -1]) {
+        const [sx, sz] = [x + Math.cos(facing) * BESIDE_AT_EXIT * side, z - Math.sin(facing) * BESIDE_AT_EXIT * side];
+        if (!this.physics.groundClear(sx, sz, PLAYER_RADIUS, KID_HEIGHT)) continue;
+        [mx, mz] = [sx, sz];
+        break;
+      }
+      this.mate.player.endRide({ x: mx, y: terrainHeight(mx, mz), z: mz, facing });
+    }
+    for (const { of, note, give } of this.seats) {
+      aboard.leave(of, note);
+      give?.();
+    }
+    this.seats.length = 0;
     this.onMoment?.({ kind: 'end' });
 
-    if (this.onRideChange) this.onRideChange(false);
+    // A child after the first: her own half's iris shuts over it (`RideScreens`), and it is put away behind that.
+    if (this.main && this.shown && this.by?.screen) this.leaving = 1;
+    else if (this.onRideChange) this.onRideChange(false);
     // Nobody is driving a wipe (a headless trace, a torn-down game): there is
     // no midpoint to wait for, so do it now rather than leaking a sky stuck in
     // space and a hidden ferris wheel.
@@ -915,6 +1177,10 @@ export class FerrisWheelRide implements GameSystem {
    */
   hideRide(): void {
     this.group.visible = false;
+    this.shown = false;
+    this.leaving = 0;
+    if (this.mate) this.mate.player.group.visible = true;
+    this.mate = null;
     this.world.standWheelAt(this.car);
     this.world.setParkWheelVisible(true);
     this.world.setElsewhereVisible(true);
@@ -1080,7 +1346,7 @@ export class FerrisWheelRide implements GameSystem {
   }
 
   /** Did it press anybody, or the card? */
-  private pointAt(press: { readonly x: number; readonly y: number }): boolean {
+  private pointAt(press: { readonly x: number; readonly y: number }, by: Actor | null = null): boolean {
     // The card says "Tap to go back to the park", so a tap has to do it — on a
     // phone there is no other press that can.
     if (this.cardTime >= 0) {
@@ -1090,7 +1356,9 @@ export class FerrisWheelRide implements GameSystem {
     if (!this.rideView) return false;
     const canvas = document.getElementById('game-canvas');
     if (!(canvas instanceof HTMLCanvasElement)) return false;
-    const bounds = canvas.getBoundingClientRect();
+    // Her own half of the screen, with two playing and a car each: her pane lies over her picture.
+    const pane = this.share && !this.mate ? (by?.screen?.overlay() ?? null) : null;
+    const bounds = (pane?.isConnected && pane.clientWidth > 0 ? pane : canvas).getBoundingClientRect();
     if (bounds.width <= 0 || bounds.height <= 0) return false;
 
     this.pointer.set(

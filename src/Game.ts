@@ -84,11 +84,10 @@ import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
 import { catalogueThing, compileQueuedIcons, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
-import { askWhich } from './ui/PictureChoice';
-import { CAR_KINDS, type CarKind } from './minigames/ferrisWheel/carPlan';
+import type { CarKind } from './minigames/ferrisWheel/carPlan';
 import { FERRIS_TALK } from './minigames/ferrisWheel/exit';
-import { BoothTalk, QUESTION } from './world/ferrisWheel/boothTalk';
-import { CAR_NAMES, carPicture } from './minigames/ferrisWheel/carPictures';
+import { BoothTalk } from './world/ferrisWheel/boothTalk';
+import { askWhichCar } from './game/session/ferrisForTwo';
 import { ActionChips, chipThings } from './ui/ActionChips';
 import { ParkMap, type ParkStand } from './ui/ParkMap';
 import { RaceHud } from './ui/RaceHud';
@@ -1898,7 +1897,7 @@ export class Game {
       // the closing half of the wipe looking through the gondola's camera at
       // 340 m with the gondola already gone. `rideCamera` cannot express that,
       // so this one spells the wipe out.
-      this.transitions.irisWipe(() => {
+      this.sessions.first.screen.wipe(() => {
         this.cameraOverride = null;
         this.player.group.visible = true;
         this.world.ferrisWheel.hideRide();
@@ -1907,22 +1906,12 @@ export class Game {
     };
     const chooseCar = (last: CarKind | null, pick: (kind: CarKind) => void, answered: (chose: boolean) => void): (() => void) => {
       this.choosingCar?.();
-      const shut = askWhich(uiRoot, {
-        label: QUESTION,
-        question: QUESTION,
-        aside: true,
-        choices: CAR_KINDS.map((kind) => ({ id: kind, name: CAR_NAMES[kind], thing: carPicture(kind), fallback: 'ferris' })),
-        start: last,
-        onPick: (kind) => {
-          this.choosingCar = null;
-          pick(kind);
-          answered(true);
-        },
-        onBack: () => {
-          this.choosingCar = null;
-          answered(false);
-        },
-      });
+      const chose = (kind: CarKind | null): void => {
+        this.choosingCar = null;
+        if (kind) pick(kind);
+        answered(kind !== null);
+      };
+      const shut = askWhichCar(uiRoot, null, last, chose, () => chose(null));
       this.choosingCar = shut;
       return () => {
         this.choosingCar = null;
@@ -1931,6 +1920,8 @@ export class Game {
     };
     this.world.ferrisWheel.walkingIn = () => this.boothTalk?.walkingIn ?? false;
     this.world.ferrisWheel.held = () => this.boothTalk?.playing?.phase === 'in';
+    // Still to choose: the other child's car waits a moment for her, in case it is the same kind (two players).
+    this.world.ferrisWheel.choosing = () => this.choosingCar !== null || (this.boothTalk?.holds === true && this.boothTalk.playing?.phase !== 'in');
     this.world.ferrisWheel.onChoose = (last, pick) => {
       if (this.boothTalk) this.boothTalk.start((answered) => chooseCar(last, pick, answered));
       else chooseCar(last, pick, () => {});

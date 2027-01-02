@@ -6,9 +6,10 @@ import { visibleTop } from '../../art/style/measure';
 import { createFaceLife, type FaceLife } from '../../art/style/faceLife';
 import { dressAsChosen, type measurePetFit } from '../../art/models/petClothes';
 import { gameStore } from '../../state';
+import type { CharacterStore } from '../../state/store';
 import type { PetOutfit } from '../../state/types';
 import { shopItem } from '../../world/building/shops/catalogue';
-import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, carKindAt, type CarKind } from './carPlan';
+import { CAR_COUNT, CAR_PIVOT_Y, GONDOLA_EYE, SHARED_PET_FROM, carKindAt, type CarKind } from './carPlan';
 import { sitOnBench } from './bench';
 import type { Sparks } from '../../art/effects/flyingSparks';
 import { createCarSwing } from './carSwing';
@@ -116,6 +117,10 @@ export interface Gondola {
 
 export interface GondolaOptions {
   readonly companionUid?: string | null;
+  /** Whose things her companion is one of: the riding child's own. Player one's where none is given. */
+  readonly store?: CharacterStore;
+  /** A second child in the same car (two players who chose the same kind), and her own companion from her own things. */
+  readonly second?: { readonly companionUid: string | null; readonly store: CharacterStore };
   /** Which of the wheel's cars is hers. */
   readonly car: number;
   /** From the middle of the planet to the hub. */
@@ -129,7 +134,7 @@ export interface GondolaOptions {
 }
 
 export function createGondola(options: GondolaOptions): Gondola {
-  const { companionUid = null, car: hers, hubFromPlanetCentre, climb, calm } = options;
+  const { companionUid = null, car: hers, hubFromPlanetCentre, climb, calm, second } = options;
   const kind = carKindAt(hers);
   const root = new Group();
   root.name = 'ferris:gondola';
@@ -185,24 +190,28 @@ export function createGondola(options: GondolaOptions): Gondola {
   const lit: OwnPaint[] = [];
 
   const passengers: Passenger[] = [];
-  const companion = gameStore.get().inventory.find((item) => item.uid === companionUid && item.following);
-  const entry = companion ? shopItem(companion.id) : null;
-  // Always here: whoever rides beside her was walking in her line.
-  const model = entry?.model();
-  if (companion && entry && model) {
+  /** Sits one child's companion on the bench: beside her, or with two children aboard on her own outer side (`side`). */
+  const seatCompanion = (uid: string | null, store: CharacterStore, side: number | null): void => {
+    const companion = store.get().inventory.find((item) => item.uid === uid && item.following);
+    const entry = companion ? shopItem(companion.id) : null;
+    // Always here: whoever rides beside her was walking in her line.
+    const model = entry?.model();
+    if (!companion || !entry || !model) return;
     const handle = dressed(companion.id, companion.outfit, model);
     const creature = asCreature(handle);
     // A balloon is **tied** to the bench rather than sat on it: its origin is the
     // bottom of its string, which is let down behind the seat's front edge, and
     // the animal floats beside her under the roof.
-    const at = sitOnBench(handle.root, creature?.limbs ?? null);
+    const at = side === null ? sitOnBench(handle.root, creature?.limbs ?? null) : sitOnBench(handle.root, creature?.limbs ?? null, SHARED_PET_FROM, side);
     if (entry.kind === 'balloon') at.y = balloonTiedAt(handle.root);
     handle.root.position.copy(at);
     handle.root.rotation.y = Math.PI;
     car.add(handle.root);
     lit.push(...ownPaint(handle.root));
-    passengers.push({ handle, creature, baseY: at.y, phase: 0, face: createFaceLife((expression) => creature?.setExpression(expression)) });
-  }
+    passengers.push({ handle, creature, baseY: at.y, phase: passengers.length * 1.7, face: createFaceLife((expression) => creature?.setExpression(expression)) });
+  };
+  seatCompanion(companionUid, options.store ?? gameStore, second ? -1 : null);
+  if (second) seatCompanion(second.companionUid, second.store, 1);
 
   /** Where a passenger looks when it looks at *you*: the player's own eye. */
   const playerLookPoint = new Vector3(GONDOLA_EYE.x, GONDOLA_EYE.y, GONDOLA_EYE.z);

@@ -34,7 +34,7 @@ type Legs = { readonly leftLeg: Object3D; readonly rightLeg: Object3D; readonly 
  *
  * `root` faces the way every model does, `+Z`; the car's front is `-Z`.
  */
-export function sitOnBench(root: Object3D, limbs: Legs | null): Vector3 {
+export function sitOnBench(root: Object3D, limbs: Legs | null, from = PET_FROM_HER, side = 1): Vector3 {
   if (limbs) {
     // Legs straight out in front of it, arms resting.
     limbs.leftLeg.rotation.x = -Math.PI / 2; // flat-ok: a leg on its own body
@@ -47,7 +47,8 @@ export function sitOnBench(root: Object3D, limbs: Legs | null): Vector3 {
     low = Math.min(low, y);
     wide = Math.max(wide, Math.abs(x));
   });
-  const at = new Vector3(PET_FROM_HER + wide, BENCH.top - low, PET_SEAT_Z);
+  // `from`, `side`: with two children on the bench, each one's pet is on her own outer side of it.
+  const at = new Vector3((from + wide) * side, BENCH.top - low, PET_SEAT_Z);
   // As far forward as its tail needs, before the round of the bench's back.
   const room = BENCH.back - 0.02;
   visiblePoints(root, ({ x, z }) => {

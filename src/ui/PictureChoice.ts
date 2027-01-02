@@ -1,5 +1,5 @@
 import type { IconName } from '../core/icons';
-import { screens } from '../core/input/Screens';
+import { screens, type Screens } from '../core/input/Screens';
 import { thingIcon, type IconThing } from './thingIcon';
 
 /**
@@ -21,8 +21,11 @@ export interface PictureChoiceOptions<T extends string> {
   onBack(): void;
 }
 
-/** Shows the choice over `over`. The answer takes it away with no answer given. */
-export function askWhich<T extends string>(over: HTMLElement, options: PictureChoiceOptions<T>): () => void {
+/**
+ * Shows the choice over `over`. The answer takes it away with no answer given. `buttons`: whose controls move about
+ * it, the page's (player one's) unless it is a card made for another child in her own half (`ActorScreen.buttons`).
+ */
+export function askWhich<T extends string>(over: HTMLElement, options: PictureChoiceOptions<T>, buttons: Screens = screens): () => void {
   const root = document.createElement('div');
   root.className = 'shop-panel picture-choice';
   root.dataset.open = 'true';
@@ -82,7 +85,7 @@ export function askWhich<T extends string>(over: HTMLElement, options: PictureCh
   root.addEventListener('click', (event) => {
     if (event.target === root) back();
   });
-  const leave = screens.add({
+  const leave = buttons.add({
     name: 'pictureChoice',
     root,
     isOpen: () => root.isConnected,

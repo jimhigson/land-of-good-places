@@ -11,6 +11,7 @@ import { spaceStem } from '../../world/occupied';
 import { SPACE_GARDEN } from '../../world/spaces';
 import type { RenderView } from '../views/RenderView';
 import { addViewScope, enterViewScopes, leaveViewScopes } from '../views/viewScope';
+import { ferrisScope } from '../views/ferrisScope';
 import { pictureSpace, worldScope } from '../views/worldScope';
 import { clearBlack } from './clearBlack';
 import type { RenderHost } from './RenderHost';
@@ -70,6 +71,7 @@ export class ParkRender {
     if (this.scoped) return;
     this.scoped = true;
     addViewScope(worldScope(this.host));
+    addViewScope(ferrisScope(this.host.world));
     const { renderer, scene } = this.host.engine;
     const standIn = standInFor(scene);
     const draw = renderer.render;
@@ -158,7 +160,7 @@ export class ParkRender {
   /** Whether picture `index` is of another building than player one's: another set of lights. */
   private litApart(index: number): boolean {
     const { host } = this;
-    return index > 0 && spaceStem(pictureSpace(host, index)) !== spaceStem(pictureSpace(host, 0));
+    return index > 0 && (spaceStem(pictureSpace(host, index)) !== spaceStem(pictureSpace(host, 0)) || host.world.ferrisWheel.apartFrom(index));
   }
 
   /** What the draw tells the simulation about the camera it is about to draw through (`viewNotes.ts`). */
@@ -430,7 +432,7 @@ export class ParkRender {
         }
       };
       const behind = (): void => {
-        if (!shutIn.nothingOutside) host.sky.render(renderer, camera, !world.parkAway && ofPark);
+        if (!shutIn.nothingOutside) host.sky.render(renderer, camera, !world.parkAway && !world.ferrisWheel.pictureAway && ofPark);
       };
       // The crowd was culled for `camera` in `render`, before the hold; every
       // other item is culled here, and put back the moment the pass is drawn.
@@ -455,12 +457,11 @@ export class ParkRender {
       // The depth buffer is right and the picture is wrong. So the car is a
       // viewmodel: clear the depth and put it back on top, where it still sorts
       // correctly against itself. See `FerrisWheelRide.drawsCarInFront`.
-      const ride = host.rideView();
-      if (world.ferrisWheel.drawsCarInFront && ride && camera === ride) {
+      if (world.ferrisWheel.carInFrontOf(camera)) {
         renderer.clearDepth();
-        ride.layers.set(VIEWMODEL_LAYER);
-        renderInked(renderer, scene, ride);
-        ride.layers.set(0);
+        camera.layers.set(VIEWMODEL_LAYER);
+        renderInked(renderer, scene, camera);
+        camera.layers.set(0);
       }
     }
   }

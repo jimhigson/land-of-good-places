@@ -7,6 +7,9 @@ import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import type { GameViews } from '../views/GameViews';
 
+/** The Space Ferris Wheel's kiosk: the one booth that sells a ride in the park itself. */
+const FERRIS_KIOSK = 'spaceFerrisWheel';
+
 /** What of the game the booths are played in. */
 export interface BoothsHost {
   readonly engine: Engine;
@@ -59,8 +62,8 @@ export class Booths {
   constructor(host: BoothsHost) {
     this.host = host;
     const { stalls } = host.world;
-    // A booth with a game behind its curtain is every child's; one that sells a ride is its ride's to say.
-    stalls.forEveryone = (stallId) => this.each && !host.world.sellsARide(stallId) && stalls.stalls.some(({ definition }) => definition.id === stallId && definition.create !== undefined);
+    // A booth with a game behind its curtain is every child's; one that sells a ride is its ride's to say: the wheel's is.
+    stalls.forEveryone = (stallId) => this.each && (stallId === FERRIS_KIOSK || (!host.world.sellsARide(stallId) && stalls.stalls.some(({ definition }) => definition.id === stallId && definition.create !== undefined)));
     stalls.playedBy = (stallId) => this.playedBy(stallId);
     // Player one's own host has her half from now on, not the whole screen.
     if (!this.each) return;
@@ -137,6 +140,8 @@ export class Booths {
     }
     const session = host.sessions.at(by.index);
     if (!session || by.player.riding) return;
+    // The wheel's kiosk sells a ride, not a game: her own car, or a seat in player one's (`FerrisWheelRide.requestBoard`).
+    if (stallId === FERRIS_KIOSK) return void host.world.ferrisWheel.requestBoard(by);
     const hers = (this.others[by.index] ??= this.hostFor(session));
     if (hers.active) return;
     session.tapNavigator.cancel();

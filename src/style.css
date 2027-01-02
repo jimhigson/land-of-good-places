@@ -652,6 +652,8 @@ kbd {
 /* "Which one?" (`ui/PictureChoice.ts`): four big pictures, in one row or two. */
 .shop-panel.picture-choice {
   z-index: 20;
+  /* With two players in a picture each, player one's own part of the screen (`game/hud/ownPart.ts`), as `.keeper-talk`. */
+  inset: var(--own-part-top, 0px) var(--own-part-right, 0px) var(--own-part-bottom, 0px) var(--own-part-left, 0px);
 }
 
 .shop-card.picture-choice-card {
@@ -6133,7 +6135,8 @@ body:has(.parkmap[data-open='true'][data-focus='map']:not([data-pane])) .action-
    the park's HUD, and swallowing no presses of its own. */
 .ferris-hud-host {
   position: fixed;
-  inset: 0;
+  /* Player one's own part of the screen with two players in a picture each, as `.keeper-talk`; all of it with one. */
+  inset: var(--own-part-top, 0px) var(--own-part-right, 0px) var(--own-part-bottom, 0px) var(--own-part-left, 0px);
   pointer-events: none;
   z-index: 40;
 }

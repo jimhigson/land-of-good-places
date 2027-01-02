@@ -24,6 +24,12 @@ export interface Boarding {
    * different ones each keeps her half.
    */
   vehicle: object;
+  /**
+   * The ride's own outside view of everybody aboard {@link vehicle}, for the
+   * one full-screen picture of them (the wheel's car, seen flying). Without
+   * one it is player one's follow camera.
+   */
+  outside?: PerspectiveCamera;
   /** Whether her own body is drawn through {@link camera}: not when the eye is in her head. */
   showsHer: boolean;
   /** "Let me off", at any time: her leave button (Escape, Start, B). The ride puts her down somewhere she can walk from. */
