@@ -284,6 +284,33 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   menus and two carried things for a second child, her pause press heard
   twice (the park stopped and started in one frame), and player one's
   game cross lying under her pause button.
+- [x] 2 Jan: `mp/s2-join` (all nine s2 branches joined, played by three QA
+  players, six findings fixed) is fast-forwarded into the working branch;
+  `main` is merged in (one conflict, `src/core/inkPass.ts`: main's ghost
+  outlines are now per view too). 1,068 tests pass. A draft pull request
+  is open from the working branch to `main` so CI runs; it is NOT for
+  merging until Jim says so. The consolidated "still player one's" list
+  is in `HANDOFF-mp-s2-join.md`.
+- 2 Jan: the first `two-player-remainder` run was cut off by a usage limit
+  on the model. Only `mp/s3-pause` finished building (its review never
+  ran). The other five had pushed 4 to 9 commits each; their unsaved edits
+  were committed as "WIP: unfinished edits when the engineer was stopped
+  (not checked)" and pushed. Nothing was lost.
+- CI's first run on draft PR #1381 is mostly red: Checks (25 of 29
+  shards), Procgen invariants (both shards, in seconds), Start size,
+  Coplanar faces, Swept bus, Park 5 still accepted, and both reload
+  checks. Causes not yet established.
+- [ ] In flight: workflow `two-player-remainder-resume`: the five tracks
+  resumed from their branches (each merges the working branch first),
+  then reviewed by playing and fixed; `mp/s3-pause` reviewed and fixed;
+  and `mp/ci-green`, one engineer triaging the CI reds by cause.
+- (superseded) The line below was the run that was cut off.
+- [ ] In flight: workflow `two-player-remainder`, six tracks from the
+  working branch, each reviewed by playing and fixed: `mp/s3-ferris`,
+  `mp/s3-vehicles`, `mp/s3-tools`, `mp/s3-leftovers`, `mp/s3-pause`,
+  `mp/s3-angled`. Then: join them (expect conflicts: use an integration
+  engineer as for s2), fix CI reds on the PR, real phone and pad.
+- (done) The next line's run produced the join above.
 - [ ] In flight: workflow `two-player-join-areas` merges those seven onto
   `mp/s2-join` (from the working branch), then three QA players play the
   result and one engineer fixes what they confirm. Then merge

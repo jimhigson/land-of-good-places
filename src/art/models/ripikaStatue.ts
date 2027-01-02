@@ -262,7 +262,7 @@ export interface RipikaStatueHandle extends AssetHandle {
  * for outright. Headroom is not free — it is monotone in ghosting, with the
  * ground where the statue fades but the child was not really hidden going
  * 54.5 m² at 2.10 → **68.6 m² at 2.5** → 76.1 m² at 2.7 — and the fade is a
- * binary target (`MIN_ALPHA` 0.26), not a gentle ramp, so that area is really
+ * binary target (`MIN_ALPHA`), not a gentle ramp, so that area is really
  * see-through rather than slightly hazy.
  *
  * The old 1.8 carried ~29% over its threshold, and matching that ratio would
@@ -433,7 +433,7 @@ export function createRipikaStatue(): RipikaStatueHandle {
   // `toonMaterial` returns a fresh one per call and the stone palette is not
   // shared with the live mouse — so thinning them cannot reach anything else
   // in the park.
-  const glass = new GlassFade(root);
+  const glass = new GlassFade(root, { keepsOutline: true });
 
   return {
     root,
