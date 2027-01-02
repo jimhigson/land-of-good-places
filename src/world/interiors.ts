@@ -12,6 +12,7 @@ import { createBoosterFire } from '../minigames/ferrisWheel/boosterFire';
 import { LAZY_BODIES } from './building/shops/catalogue';
 import { HOTEL_ROOM_Z, SPACE_ARCADE, SPACE_LIBRARY, SPACE_PENGUIN_HOUSE, SPACE_PLANETARIUM, SPACE_REPTILE_HOUSE, type SpaceId } from './spaces';
 import { ScreenPass } from './weather/screenPass';
+import { keepMouseOut, sayMouseOut } from '../ui/mouseIsHers';
 import { castleFloorFor } from './building/floors';
 import type * as FoodsModule from '../art/models/foods';
 import type * as ReptileHallModule from './reptileHouse/hall';
@@ -48,6 +49,12 @@ import type * as FountainAxolotlModule from './fountainAxolotl';
  * the bundler takes it for unwanted.
  */
 Object.freeze([buildSparkMesh, createBoosterFire, ScreenPass]);
+
+/**
+ * The same for what keeps the mouse off a panel in another child's half (the
+ * claw, the feeding time, the star show's card share it), 1 KB.
+ */
+Object.freeze([keepMouseOut, sayMouseOut]);
 
 /** Everything anybody eats, bite by bite: each room that has some waits for it. */
 export const FOODS = chunkPart<typeof FoodsModule>('the foods', 'src/art/models/foods.ts', () => import('../art/models/foods'));
