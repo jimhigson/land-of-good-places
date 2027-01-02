@@ -20,6 +20,7 @@ export interface ShowHudActions {
 export class ShowHud {
   private readonly root = document.createElement('div');
   private readonly title = document.createElement('h2');
+  private readonly whose = document.createElement('p');
   private readonly fact = document.createElement('p');
   private readonly back = button('star-show-btn', 'Back');
   private readonly next = button('star-show-btn star-show-btn--next', 'Next');
@@ -41,7 +42,8 @@ export class ShowHud {
     const row = document.createElement('div');
     row.className = 'star-show-row';
     row.append(this.back, this.next);
-    words.append(this.title, this.fact, row);
+    this.whose.className = 'star-show-whose';
+    words.append(this.title, this.whose, this.fact, row);
     this.root.append(words, close);
     uiRoot.append(this.root);
     this.back.addEventListener('click', actions.back);
@@ -71,8 +73,10 @@ export class ShowHud {
       this.aside = right < 0.6 ? right : 0;
     }
     // Only on a change: words written afresh between a mouse's down and up lose its click.
-    if (card.title === this.title.textContent && card.fact === this.fact.textContent) return;
+    const whose = card.whose ?? '';
+    if (card.title === this.title.textContent && whose === this.whose.textContent && card.fact === this.fact.textContent) return;
     this.title.textContent = card.title;
+    this.whose.textContent = whose;
     this.fact.textContent = card.fact;
     this.next.textContent = last ? 'Done' : 'Next';
   }
