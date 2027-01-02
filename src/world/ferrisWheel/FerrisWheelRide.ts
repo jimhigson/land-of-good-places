@@ -787,6 +787,9 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     return this.wanted !== null;
   }
 
+  /** Player one has been stood by the wheel for its link: a second child is put down beside her (`Game`). */
+  onStood: (() => void) | null = null;
+
   /** `/ferris`: stands her a short run from the booth, so that she is seen running up to it. */
   requestWalkUp(): boolean {
     const player = this.player;
@@ -799,6 +802,7 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
       const z = FERRIS_TALK.z + Math.cos(bearing) * out;
       if (!this.physics.groundClear(x, z, PLAYER_RADIUS, KID_HEIGHT)) continue;
       player.teleport(x, z, bearing + Math.PI);
+      this.onStood?.();
       return true;
     }
     return false;
@@ -839,6 +843,7 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
       if (!this.physics.groundClear(x, z, PLAYER_RADIUS, KID_HEIGHT)) continue;
       player.teleport(x, z, bearing + Math.PI);
       this.world.showWholeWheel();
+      this.onStood?.();
       return true;
     }
     return false;

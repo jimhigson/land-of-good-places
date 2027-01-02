@@ -1919,6 +1919,7 @@ export class Game {
       };
     };
     this.world.ferrisWheel.walkingIn = () => this.boothTalk?.walkingIn ?? false;
+    this.world.ferrisWheel.onStood = () => this.sessions.standOthersBeside();
     this.world.ferrisWheel.held = () => this.boothTalk?.playing?.phase === 'in';
     // Still to choose: the other child's car waits a moment for her, in case it is the same kind (two players).
     this.world.ferrisWheel.choosing = () => this.choosingCar !== null || (this.boothTalk?.holds === true && this.boothTalk.playing?.phase !== 'in');
