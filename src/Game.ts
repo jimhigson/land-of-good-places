@@ -3146,6 +3146,9 @@ export class Game {
     this.sessions.standOthersBeside();
   }
 
+  /** A developer's link is about to put her somewhere: nothing stands in front of it, and every other child is put down at her side there (`PlayerSessions.followFirst`). */
+  followLink(): void { this.whatsNew.close(); this.sessions.followFirst(); }
+
   /** `/spawn?…&meet=eli`: that child of the crowd in front of her, facing her. Whether the park has one of that name. */
   meetChild(name: string): boolean {
     return this.world.npcs.bringToMeet(name, this.player.position, this.player.facing);

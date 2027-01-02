@@ -2138,7 +2138,7 @@ async function finishLaunch(
     // rather than in each arm. Everything the arms reach for is wired
     // synchronously inside `Game`'s own constructor, which has already
     // returned by this point — nothing here waits a frame.
-    game.whatsNew.close();
+    game.followLink();
     switch (deepLink.kind) {
       case 'ride': {
         // A world ride boards through `boardRide`; a stall with a curtain

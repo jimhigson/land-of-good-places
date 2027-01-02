@@ -12,6 +12,10 @@ import { doorWipe } from './sessionDoors';
 import type { Transitions } from '../../ui/Transitions';
 import type { SessionWipe } from './PlayerSession';
 
+/** How long a link has to put player one where it is going, seconds; and how long she has stood there before the others are brought. */
+const LINK_WAIT = 12;
+const LINK_SETTLE = 0.5;
+
 /**
  * **The local players, player one first.** One, unless a second has joined.
  *
@@ -24,6 +28,9 @@ export class PlayerSessions {
   readonly all: PlayerSession[];
   /** The park's buildings, as a second child's doors need them. Null until one has joined a park that has them. */
   private park: SessionPark | null = null;
+  /** A link is putting player one somewhere ({@link followFirst}): seconds left to wait for her, and how long she has been there. */
+  private linkedFor = 0;
+  private thereFor = 0;
 
   constructor(first: PlayerSession) {
     this.all = [first];
@@ -72,6 +79,33 @@ export class PlayerSessions {
     return doorWipe(this.first, whole);
   }
 
+  /**
+   * **A developer's link is for everybody playing**: it puts player one in a
+   * room (`/penguin-house?at=top`, `/library`, `/castle`), through her iris,
+   * and each other child is put down at her side once she is there, in place
+   * of being left at the gate. A building with a way of its own of bringing
+   * the others (the hotel's, by its lift) has done so by then, her iris up.
+   */
+  followFirst(): void {
+    this.linkedFor = LINK_WAIT;
+    this.thereFor = 0;
+  }
+
+  /** {@link followFirst}, a frame on. */
+  private followLink(realDt: number): void {
+    this.linkedFor -= realDt;
+    const { first } = this;
+    const space = first.space;
+    const there = space !== SPACE_GARDEN && !first.wiping && !first.player.riding;
+    this.thereFor = there ? this.thereFor + realDt : 0;
+    if (this.thereFor < LINK_SETTLE) return;
+    this.linkedFor = 0;
+    for (let i = 1; i < this.all.length; i += 1) {
+      const session = this.all[i]!;
+      if (session.space !== space && !session.wiping && !session.player.riding) standBeside(first, session, this.park);
+    }
+  }
+
   /** The other players' controls, straight after player one's. */
   readOthers(): void {
     for (let i = 1; i < this.all.length; i += 1) this.all[i]!.readControls();
@@ -91,6 +125,7 @@ export class PlayerSessions {
    */
   walkOthers(clock: FrameContext, paused: boolean, covered: boolean, realDt: number): void {
     const { park } = this;
+    if (this.linkedFor > 0 && !covered) this.followLink(realDt);
     for (let i = 1; i < this.all.length; i += 1) {
       const session = this.all[i]!;
       const hers = covered || session.wiping;
