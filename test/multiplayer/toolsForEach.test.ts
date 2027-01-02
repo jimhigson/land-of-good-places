@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CharacterStore, type CharacterCreationChoice } from '../../src/state';
+import { CharacterStore, gameStore, type CharacterCreationChoice } from '../../src/state';
+import { SaveFlags, saveFlags } from '../../src/state/flags';
+import { awardKeebKerbKeychain, hasKeebKerbKeychain, keebKerbProgress, reachKeebKerbLevel } from '../../src/world/arcade/keebKerbKeychain';
 import { shopItem } from '../../src/world/building/shops/catalogue';
 
 /** A whole, valid choice, as `test/store/live-look.test.ts` makes one. */
@@ -56,5 +58,35 @@ describe('a T-shirt drawn in one of two creators side by side', () => {
     hers.setShirtDesigns(['xyz', '', ''], 0);
     hers.completeCharacterCreation(defaultCharacterChoice());
     expect(hers.get().player.shirtDesigns[0]).toBe('xyz');
+  });
+});
+
+/**
+ * **Seen red** (2 Jan 2027): with `awardKeebKerbKeychain` granting into
+ * `gameStore` whatever store it is given, "the keychain is in her own
+ * things: expected false to be true"; with `reachKeebKerbLevel` writing
+ * `saveFlags` whatever flags it is given, "her own save remembers the level:
+ * expected 0 to be 2".
+ */
+describe("the Keeb-Kerb cabinet, played by a child who is not player one", () => {
+  it('remembers how far she got in her own save, and opens her where she left it', () => {
+    const hers = new CharacterStore();
+    const flags = new SaveFlags();
+    const before = saveFlags.keebKerbReached;
+    reachKeebKerbLevel(2, flags);
+    expect(flags.keebKerbReached, 'her own save remembers the level').toBe(2);
+    expect(saveFlags.keebKerbReached, "player one's save is not told").toBe(before);
+    expect(keebKerbProgress(hers.get(), flags)).toEqual({ reachedLevel: 2, finished: false });
+  });
+
+  it('gives the keychain to her, once, and not to player one', () => {
+    const hers = new CharacterStore();
+    const first = awardKeebKerbKeychain(hers);
+    expect(first.first).toBe(true);
+    expect(hasKeebKerbKeychain(hers.get()), 'the keychain is in her own things').toBe(true);
+    expect(hers.get().player.wornKeychain, 'and on her backpack').toBe(first.item.uid);
+    expect(hasKeebKerbKeychain(gameStore.get()), "the control: player one's things have none").toBe(false);
+    expect(awardKeebKerbKeychain(hers).first, 'a second finish is no second prize').toBe(false);
+    expect(keebKerbProgress(hers.get(), new SaveFlags()).finished).toBe(true);
   });
 });

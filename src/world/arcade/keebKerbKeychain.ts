@@ -1,5 +1,5 @@
-import { gameStore, type GameState, type InventoryItem, type PurchaseSpec } from '../../state';
-import { saveFlags } from '../../state/flags';
+import { gameStore, type CharacterStore, type GameState, type InventoryItem, type PurchaseSpec } from '../../state';
+import { saveFlags, type SaveFlags } from '../../state/flags';
 import { SHOP_ITEMS } from '../building/shops/catalogue';
 import { KEEB_KERB_LEVEL_COUNT, KEEB_KERB_TITLE, type KeebKerbProgress } from '../../minigames/keebKerb/api';
 import type { PrizeCopy } from '../../ui/DexPrize';
@@ -44,14 +44,14 @@ export function hasKeebKerbKeychain(state: GameState = gameStore.get()): boolean
   return state.inventory.some((item) => item.id === KEEB_KERB_KEYCHAIN_ID);
 }
 
-/** Where the game opens her: the furthest level she has reached, and whether she has finished. */
-export function keebKerbProgress(state: GameState = gameStore.get()): KeebKerbProgress {
-  return { reachedLevel: saveFlags.keebKerbReached, finished: hasKeebKerbKeychain(state) };
+/** Where the game opens her: the furthest level she has reached, and whether she has finished. Her own store's things and her own save's flags (player one's where none are given). */
+export function keebKerbProgress(state: GameState = gameStore.get(), flags: SaveFlags = saveFlags): KeebKerbProgress {
+  return { reachedLevel: flags.keebKerbReached, finished: hasKeebKerbKeychain(state) };
 }
 
 /** She has reached `level` (0-based): remembered, and only ever further. */
-export function reachKeebKerbLevel(level: number): void {
-  saveFlags.reachKeebKerbLevel(level);
+export function reachKeebKerbLevel(level: number, flags: SaveFlags = saveFlags): void {
+  flags.reachKeebKerbLevel(level);
 }
 
 export interface KeebKerbAward {
@@ -68,17 +68,17 @@ export interface KeebKerbAward {
  * keepsake once by catalogue id, and a keychain she has since taken off stays
  * off.
  */
-export function awardKeebKerbKeychain(): KeebKerbAward {
-  const first = !hasKeebKerbKeychain();
-  const item = gameStore.grantKeepsakeOnce(KEEB_KERB_KEYCHAIN);
-  if (first) gameStore.setWornKeychain(item.uid);
+export function awardKeebKerbKeychain(store: CharacterStore = gameStore): KeebKerbAward {
+  const first = !hasKeebKerbKeychain(store.get());
+  const item = store.grantKeepsakeOnce(KEEB_KERB_KEYCHAIN);
+  if (first) store.setWornKeychain(item.uid);
   return { item, first };
 }
 
 /**
  * **The moment she wins it** — the Cute-o-dex's full-screen celebration
  * (`ui/DexPrize.ts`), in the arcade's words, shown once the game's curtain has
- * opened back onto the arcade (`Game`'s `openKeebKerbAtCabinet`). Only on the
+ * opened back onto the arcade (`game/tools/keebCabinet.ts`). Only on the
  * first finish: a replay ends with the game's own "Hooray", not a second prize.
  */
 export const KEEB_KERB_PRIZE_COPY: PrizeCopy = {

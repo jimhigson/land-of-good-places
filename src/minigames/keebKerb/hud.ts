@@ -184,7 +184,7 @@ const STYLES = /* css */ `
 }
 .kk-hud[data-touch='true'] .kk-hint { display: none; }
 /* A gamepad is connected: no key hint, and (setTouch(false)) no thumb buttons. */
-.kk-hud[data-pad='true'] .kk-hint { display: none; }
+.kk-hud[data-pad='true']:not([data-pad-words]) .kk-hint { display: none; }
 
 /* ---- thumb buttons */
 .kk-thumbs { display: none; }
@@ -395,8 +395,10 @@ export class KeebHud {
   private mouthful: Ability | null = null;
   private touch: boolean;
 
-  constructor(container: HTMLElement, controls: KeebControls, touch: boolean) {
+  /** `padWords`: two players, and hers is a controller, so the hint line names its buttons and stays up. */
+  constructor(container: HTMLElement, controls: KeebControls, touch: boolean, padWords = false) {
     ensureStyles();
+    if (padWords) this.root.dataset.padWords = 'true';
     this.touch = touch;
     this.root.dataset.touch = touch ? 'true' : 'false';
 
@@ -405,7 +407,9 @@ export class KeebHud {
     this.berryPill.append(thingIcon(BERRY_THING, 'berry'), this.berryCount);
     top.append(this.levelPill, this.berryPill);
 
-    this.hint.textContent = '← → walk · Space jump, again to float · X inhale, then X spit or ↓ swallow · Q drop a power';
+    this.hint.textContent = padWords
+      ? 'Stick walk · A jump, again to float · X inhale, then X spit or stick down swallow · LB drop a power'
+      : '← → walk · Space jump, again to float · X inhale, then X spit or ↓ swallow · Q drop a power';
 
     const thumbs = element('div', 'kk-thumbs');
     const pad = element('div', 'kk-pad');

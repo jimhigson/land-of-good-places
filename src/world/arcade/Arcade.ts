@@ -6,7 +6,8 @@ import type { SpaceChangeKind, SpaceTransitionControls } from '../SpaceManager';
 import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_ARCADE, spaceAt } from '../spaces';
-import { pressAction, type InteractZone } from '../interact';
+import { pressAction, takenChip, type InteractZone } from '../interact';
+import { someoneIsHere } from '../players/whoIsHere';
 import type { Actor, ParkPlayers } from '../players';
 import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
@@ -71,6 +72,14 @@ import {
  *   because a chip that does nothing teaches a six-year-old that chips lie.
  */
 
+/** What the playable cabinet opens, and whose it is meanwhile (`game/tools/keebCabinet.ts`). */
+export interface KeebCabinetPlay {
+  /** Opens the game for `by` (player one where nobody is named). Whether it opened. */
+  play(by?: Actor): boolean;
+  /** The child playing at it now, or null. */
+  playedBy(): Actor | null;
+}
+
 /** Interior controls the arcade needs: the doors' iris, and the camera snap after a teleport. */
 export interface ArcadeDeps {
   /** The park's plot for the building. */
@@ -116,7 +125,7 @@ export class Arcade implements GameSystem, VisitorHost {
   private uiRoot: HTMLElement | null = null;
   private restoreInto: ArcadeSpot | null = null;
   /** What the playable cabinet opens: `Game`'s, through the mini-game host. */
-  private playKeebKerb: (() => boolean) | null = null;
+  private playKeebKerb: KeebCabinetPlay | null = null;
 
   constructor(physics: Physics, controls: InteriorControls, deps: ArcadeDeps) {
     this.physics = physics;
@@ -297,7 +306,7 @@ export class Arcade implements GameSystem, VisitorHost {
    * through the mini-game host (`MiniGameHost`). Returns whether it opened.
    * `null` takes it away again (a check's stub swapped back out).
    */
-  attachKeebKerb(open: (() => boolean) | null): void {
+  attachKeebKerb(open: KeebCabinetPlay | null): void {
     this.playKeebKerb = open;
   }
 
@@ -583,8 +592,14 @@ export class Arcade implements GameSystem, VisitorHost {
       standZ: ARCADE_ORIGIN_Z + ARCADE_KEEB_STAND.z,
       verb: 'Play',
       highlight: highlightObject(content.keebCabinet),
+      // Whoever pressed it plays, in her own part of the screen; one cabinet, so first come, first served.
+      everyone: true,
       // The cabinet itself, as it stands (`ui/thingIcon.ts`).
-      actions: () => pressAction('Play', () => this.playKeebKerb?.(), 'pad', livePicture('arcade:keebKerb', content.keebCabinet, { yaw: 0.35, pitch: 0.1 })),
+      actions: (by) => {
+        const inIt = this.playKeebKerb?.playedBy() ?? null;
+        if (inIt && inIt.index !== (by?.index ?? 0)) return takenChip(someoneIsHere(inIt));
+        return pressAction('Play', (by) => this.playKeebKerb?.play(by), 'pad', livePicture('arcade:keebKerb', content.keebCabinet, { yaw: 0.35, pitch: 0.1 }));
+      },
     };
   }
 }

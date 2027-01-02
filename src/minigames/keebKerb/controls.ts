@@ -1,3 +1,4 @@
+import { inHands, type PlayerHands } from '../../core/input/heldStick';
 import type { GamepadFrame } from '../../core/input/PlayerControls';
 import type { KeebInput } from './sim';
 
@@ -79,7 +80,9 @@ export interface KeebControls {
   dispose(): void;
 }
 
-export function createControls(touch: boolean): KeebControls {
+/** `hands`: with two players, only her own keys and a press in her own part of the screen (`core/input/heldStick.ts`). */
+export function createControls(touch: boolean, hands?: PlayerHands): KeebControls {
+  const keyboard = hands?.keyboard ?? true;
   const keys = new Set<string>();
   let confirmQueued = false;
   let stepQueued = 0;
@@ -121,6 +124,8 @@ export function createControls(touch: boolean): KeebControls {
   let mouseHopFor = 0;
 
   const onKeyDown = (event: KeyboardEvent): void => {
+    // The other child's keyboard is not hers.
+    if (!keyboard) return;
     const code = event.code;
     const ours =
       LEFT_KEYS.has(code) ||
@@ -160,7 +165,7 @@ export function createControls(touch: boolean): KeebControls {
     if (event.pointerType !== 'mouse') return;
     mouseX = event.clientX;
     mouseY = event.clientY;
-    if (event.type === 'pointerdown' && event.button === 0) mouseHeld = true;
+    if (event.type === 'pointerdown' && event.button === 0) mouseHeld = inHands(hands, event);
     else if (event.type !== 'pointermove') mouseHeld = false;
   };
   const MOUSE_EVENTS = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const;

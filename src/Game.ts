@@ -78,8 +78,7 @@ import { mouseLook } from './core/input/mouseLook';
 import { DressUpScene, type DressingSpot } from './ui/DressUpScene';
 import { StepOut } from './ui/StepOut';
 import { FastForwardOverlay } from './ui/FastForward';
-import type { PrizeParadeItem } from './ui/DexPrize';
-import { catalogueThing, compileQueuedIcons, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
+import { compileQueuedIcons, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
 import { askWhich } from './ui/PictureChoice';
 import { CAR_KINDS, type CarKind } from './minigames/ferrisWheel/carPlan';
@@ -113,10 +112,7 @@ import { stageFloorsOf } from './world/petInvite/stageFloors';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
 import { SPACE_GARDEN, spaceAt } from './world/spaces';
-import { KEEB_KERB_ACCENT, KEEB_KERB_ID, loadKeebKerb } from './minigames/keebKerb/api';
-import { awardKeebKerbKeychain, KEEB_KERB_PRIZE_COPY, keebKerbProgress, reachKeebKerbLevel } from './world/arcade/keebKerbKeychain';
 import { KEEB_KERB_PET } from './world/building/shops/keebKerbPet';
-import { playSurpriseChime } from './ui/chime';
 import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import type { PerfProbe } from './core/perfProbe';
@@ -178,7 +174,6 @@ import { chooseFarScenery } from './world/farScenery';
 import { playBoundsAt } from './world/spaceBounds';
 import { buildingOccluder } from './world/buildingOccluder';
 import type { AnchorId } from './world/anchors';
-import { iconNameOr } from './core/icons';
 
 /**
  * Milliseconds a held frame — a cover up over the park — may give the park's
@@ -595,12 +590,6 @@ export class Game {
    * one `focusClaim` in `tick`, like the exhibit camera; built with the world.
    */
   private readonly bookGlance: BookGlance;
-  /**
-   * The Keeb-Kerb keychain, won and not yet celebrated (#791): set by the
-   * game's `onComplete` on the first finish, celebrated once the curtain has
-   * opened back onto the arcade ({@link tick}).
-   */
-  private keebKerbPrizeWaiting: PrizeParadeItem | null = null;
   /** A game to open at the Keeb-Kerb cabinet once she is standing there (`/keeb-kerb`, {@link enterKeebKerbSpawn}). */
   private openAtCabinet: (() => boolean) | null = null;
 
@@ -1034,9 +1023,6 @@ export class Game {
     };
     this.cuteODex.setBookReader(bookOpener);
     this.world.library.attachBookReader({ ...bookOpener, isOpen: () => this.tools.books.anyOpen });
-    // The arcade's Keeb-Kerb cabinet (#791): its Play chip opens the game
-    // through the host's one booth-less opener.
-    this.world.arcade.attachKeebKerb(() => this.openKeebKerbAtCabinet());
     // "What's new": checks `whatsnew.json` against localStorage and shows
     // itself, synchronously, if there is anything the player has not seen —
     // see `ui/WhatsNew.ts`. Built here so the check happens before the first
@@ -1562,6 +1548,7 @@ export class Game {
       renderer: this.engine.renderer,
       bookReader: this.bookReader,
       dexOf: (i) => this.menus?.dexOf(i) ?? null,
+      firstBusy: () => this.wiping || this.bookReader.isOpen,
     });
 
     this.engine.onResize((width, height) => {
@@ -3396,22 +3383,7 @@ export class Game {
   }
 
   openKeebKerbAtCabinet(): boolean {
-    return this.miniGames.openGame({
-      id: KEEB_KERB_ID,
-      accent: KEEB_KERB_ACCENT,
-      create: () =>
-        loadKeebKerb({
-          ...keebKerbProgress(),
-          onProgress: (reached) => reachKeebKerbLevel(reached),
-          onComplete: () => {
-            const award = awardKeebKerbKeychain();
-            if (award.first) {
-              const thing = catalogueThing(award.item.id);
-              this.keebKerbPrizeWaiting = { icon: iconNameOr(award.item.icon), displayName: award.item.displayName, ...(thing ? { thing } : {}) };
-            }
-          },
-        }),
-    });
+    return this.tools.cabinet.open();
   }
 
   start(): void {
@@ -3585,12 +3557,7 @@ export class Game {
       this.openAtCabinet = null;
       if (!openAtCabinet()) console.error('Land of Good Places: /keeb-kerb did not open the game — MiniGameHost.openGame refused it.');
     }
-    const prize = this.keebKerbPrizeWaiting;
-    if (prize && !this.miniGames.active && !this.wiping && !this.cuteODex.isOpen && !this.bookReader.isOpen) {
-      this.keebKerbPrizeWaiting = null;
-      this.cuteODex.celebrate(KEEB_KERB_PRIZE_COPY, [prize]);
-      playSurpriseChime();
-    }
+    this.tools.cabinet.update();
     // Perhaps a new companion: its pictures for the buttons are made while she
     // is asking it or it hatches, never as she walks.
     const hatching = this.world.building.shops.openStall?.busy === true;

@@ -3,6 +3,8 @@ import type { CuteODex } from '../../ui/CuteODex';
 import type { World } from '../../world/World';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import type { GameViews } from '../views/GameViews';
+import type { Booths } from '../stalls/booths';
+import { KeebCabinet, type CabinetParts } from './keebCabinet';
 import { Readers, type ReadersParts } from './readers';
 import { ShirtDrawing, type ShirtParts } from './shirtDrawing';
 import { StoryCameras } from './storyCameras';
@@ -13,10 +15,13 @@ export interface ToolsHost {
   readonly shopping: Shopping;
   readonly sessions: PlayerSessions;
   readonly world: World;
+  readonly booths: Booths;
+  readonly cuteODex: CuteODex;
 }
 
 /** What `Game` alone can do for them. */
 export type ToolsParts = ShirtParts &
+  Omit<CabinetParts, 'reading'> &
   Omit<ReadersParts, 'bookClosed'> & {
     /** The Cute-o-dex of a child who is not player one, or null (`game/menus/PlayerMenus.ts`). */
     dexOf(index: number): CuteODex | null;
@@ -38,6 +43,8 @@ export class PlayerTools {
 
   /** Each child's own book reader. */
   readonly books: Readers;
+  /** The arcade's Keeb-Kerb cabinet, and each child's keychain from it. */
+  readonly cabinet: KeebCabinet;
   /** A second child's own story camera; null with one player. */
   private readonly stories: StoryCameras | null;
 
@@ -49,6 +56,7 @@ export class PlayerTools {
     for (let i = 1; i < sessions.all.length; i += 1) {
       parts.dexOf(i)?.setBookReader({ open: (bookId) => this.books.open(bookId, world.players.at(i) ?? undefined), isOpen: () => this.books.of(i)?.isOpen ?? false });
     }
+    this.cabinet = new KeebCabinet(host, { ...parts, reading: (index) => this.books.of(index)?.isOpen ?? false });
     this.stories = sessions.shared ? new StoryCameras(sessions, world.players, world.library, world.physics) : null;
     views.tools.push(() => host.shopping.listOpen);
     views.tools.push(() => this.shirt.anyOpen);

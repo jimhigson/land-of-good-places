@@ -1,6 +1,6 @@
 import type { Engine } from '../../core/Engine';
 import { screens } from '../../core/input/Screens';
-import { MiniGameHost, type HostPlace } from '../../minigames/MiniGameHost';
+import { MiniGameHost, type HostPlace, type OpenableGame } from '../../minigames/MiniGameHost';
 import type { Actor } from '../../world/players';
 import type { World } from '../../world/World';
 import type { PlayerSession } from '../session/PlayerSession';
@@ -141,6 +141,25 @@ export class Booths {
     if (hers.active) return;
     session.tapNavigator.cancel();
     hers.open(stallId);
+  }
+
+  /**
+   * **A game with no booth** (the arcade's Keeb-Kerb cabinet), for whichever
+   * child pressed its Play: in her own host, so with two players it is in her
+   * own half. False while the other child is in it, while she is in a game
+   * already, or while a ride has her.
+   */
+  play(game: OpenableGame, by: Actor | undefined): boolean {
+    const { host } = this;
+    const taken = this.playedBy(game.id);
+    if (taken && taken.index !== (by?.index ?? 0)) return false;
+    if (!by || by.index === 0) return host.first.openGame(game);
+    const session = host.sessions.at(by.index);
+    if (!session || by.player.riding) return false;
+    const hers = (this.others[by.index] ??= this.hostFor(session));
+    if (hers.active || !hers.openGame(game)) return false;
+    session.tapNavigator.cancel();
+    return true;
   }
 
   /** A second child's own host, and what keeps her still while she is in a game. */

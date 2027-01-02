@@ -105,6 +105,8 @@ class KeebKerb implements MiniGame {
   private paused = false;
   /** She is using a mouse. */
   private mouse = false;
+  /** Two players, and hers is a controller: what she is told names its buttons. Never with one player. */
+  private padWords = false;
   /** Seconds into the phase the clear or finale card came up; null until it has. */
   private cardShownAt: number | null = null;
   private completed = false;
@@ -128,8 +130,11 @@ class KeebKerb implements MiniGame {
 
   init(context: MiniGameContext): void {
     this.context = context;
-    this.controls = createControls(context.touch);
-    this.hud = new KeebHud(context.overlay, this.controls, context.touch);
+    this.controls = createControls(context.touch, context.hands);
+    // With two players her hint line names her own device's buttons, and a mouse player's names none.
+    this.padWords = context.hint?.() === 'gamepad';
+    this.mouse = context.hint?.() === 'none' && !context.touch;
+    this.hud = new KeebHud(context.overlay, this.controls, context.touch, this.padWords);
     if (this.options.startLevel !== undefined) {
       this.startLevel(clampKeebKerbLevel(this.options.startLevel));
     } else {
@@ -209,9 +214,11 @@ class KeebKerb implements MiniGame {
           ? 'Hold the mouse button and Keeb-Kerb comes to it. Point up high to float!'
           : touch
             ? 'Walk, jump, and press Jump again to float!'
-            : 'Walk with ← →. Space to jump — and again to float!',
+            : this.padWords
+              ? 'Walk with the stick. A to jump — and again to float!'
+              : 'Walk with ← →. Space to jump — and again to float!',
       ],
-      go: this.mouse ? 'Click to play!' : touch ? 'Tap to play!' : 'Press Space to play!',
+      go: this.mouse ? 'Click to play!' : touch ? 'Tap to play!' : this.padWords ? 'Press A to play!' : 'Press Space to play!',
       ...(many
         ? {
             picker: {
@@ -294,13 +301,17 @@ class KeebKerb implements MiniGame {
     controls.feedPad(frame.input.pad);
     hud.setPad(controls.padConnected);
     // A mouse gets the buttons too, and a press anywhere else calls her to it.
-    hud.setTouch(this.onScreenButtons(frame.input.mouse));
-    if (frame.input.mouse !== this.mouse) {
-      this.mouse = frame.input.mouse;
+    // With two players a mouse is hers from the start, moved yet or not: the keys are the other child's.
+    const mouse = frame.input.mouse || (this.context?.hint?.() === 'none' && !this.context.touch);
+    hud.setTouch(this.onScreenButtons(mouse));
+    if (mouse !== this.mouse) {
+      this.mouse = mouse;
       if (this.phase === 'title') this.renderTitleCard();
     }
     const at = FEET.copy(this.view.hero.root.position).project(this.camera);
-    controls.comeToMouse(((at.x + 1) / 2) * window.innerWidth, ((1 - at.y) / 2) * window.innerHeight, window.innerHeight * MOUSE_ABOVE, dt);
+    // Her feet on the page: in her own part of it with two players.
+    const area = this.context?.hands?.area() ?? { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+    controls.comeToMouse(area.left + ((at.x + 1) / 2) * area.width, area.top + ((1 - at.y) / 2) * area.height, area.height * MOUSE_ABOVE, dt);
 
     // The pad's Start pauses: everything holds still under a menu where A or
     // Start resumes and B quits, and B does nothing in play (Jim, 5 December:
@@ -431,12 +442,12 @@ class KeebKerb implements MiniGame {
         // A friend with a power in her cheeks: say how to take it, the first few times.
         if (event.kind === 'swallow' && event.ability && this.swallowTips < 3) {
           this.swallowTips += 1;
-          this.hud?.say(touch ? `Tap ▼ to swallow — get ${ABILITY[event.ability].name}!` : `Press ↓ to swallow — get ${ABILITY[event.ability].name}!`, 2.4);
+          this.hud?.say(touch ? `Tap ▼ to swallow — get ${ABILITY[event.ability].name}!` : this.padWords ? `Push the stick down to swallow — get ${ABILITY[event.ability].name}!` : `Press ↓ to swallow — get ${ABILITY[event.ability].name}!`, 2.4);
         }
         if (event.kind === 'fall') {
           // The second fall in a level gets the one tip that makes every pit easy.
           this.fallsThisLevel += 1;
-          this.hud?.say(this.fallsThisLevel === 1 ? 'Whoops! Up you float!' : this.mouse ? 'Hold the button up high to float!' : touch ? 'Tap Jump in the air to float!' : 'Press Space in the air to float!', 2.2);
+          this.hud?.say(this.fallsThisLevel === 1 ? 'Whoops! Up you float!' : this.mouse ? 'Hold the button up high to float!' : touch ? 'Tap Jump in the air to float!' : this.padWords ? 'Press A in the air to float!' : 'Press Space in the air to float!', 2.2);
         }
         if (event.kind === 'goal' && this.phase === 'play') this.reachGoal();
       }
