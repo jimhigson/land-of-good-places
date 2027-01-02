@@ -1,3 +1,102 @@
+# RESUME HERE (written 2 Jan 2027, when Jim shut the Mac down)
+
+All work was stopped at his word. Everything is committed and pushed;
+nothing is running (no engineers, no servers, no browsers).
+
+**Where things are**
+- Working branch `claude/magical-meitner-2l7h1y`, checked out at
+  `/Users/jim/dev/landOfGoodPlaces.worktrees/multi`. Draft PR #1381 to
+  `main`: NOT for merging. Jim, 1 Jan: no release until "both players
+  [can] do everything in their split".
+- It holds: start and device screens, two markers on character select,
+  creators in halves, each child's own save; one picture when close with
+  his zoom rules, split otherwise, find-arrows; doors, rides, shops,
+  stalls, curtain games, menus and the buildings' insides per player
+  (`mp/s2-*`, joined and played); `main` merged in at 78f82064a.
+  1,068 tests pass; a one-player pass on the build had no errors.
+- `HANDOFF-mp-s2-join.md` has the one consolidated "Still player one's"
+  list. `HANDOFF-mp-s2-seam.md` is the guide to converting a subsystem.
+
+**Six unfinished tracks, each on its own pushed branch with its own
+handoff (`HANDOFF-mp-s3-<name>.md` on that branch). None is merged.**
+Two engineers were stopped mid-work on each of the first five (a usage
+limit, then this shutdown); where a branch's last commit is "WIP:
+unfinished edits when work was stopped ... (not checked)" that commit may
+not compile: read its diff first, finish or undo it.
+- `mp/s3-ferris` (43f679d61, WIP on top): the Space Ferris Wheel for both,
+  the shared car seen from outside.
+- `mp/s3-vehicles` (d960dde39): both children in one vehicle, the outside
+  picture, a selfie from a seat, a lift panel each.
+- `mp/s3-tools` (abec98f0b, WIP on top): book reader, T-shirt drawing,
+  wardrobe, Keeb-Kerb cabinet, shop list panel, each in her half.
+- `mp/s3-leftovers` (a839d156f, WIP on top): her map, her own save flags,
+  a bubble each, close-up cameras in her half, and the rest of the list.
+- `mp/s3-pause` (b920fd08e): BUILT, never reviewed. O / RB / a corner
+  button pause for each child, the pause card, every pad on the start
+  screens. Its handoff lists what was not watched.
+- `mp/s3-angled` (05a0ab808): the angled split (`?split=straight|angled`).
+Each branch was made from the working branch before `main` was merged
+into it: merge the working branch into each first (`src/core/inkPass.ts`
+will need care: the hidden pictures and main's ghosts are per view).
+To resume: one engineer per branch, then a reviewer who PLAYS it, then a
+fix pass; then an integration engineer to join them (they will conflict),
+as was done for `mp/s2-join`. The workflow scripts used are under
+`~/.claude/projects/-Users-jim-dev-landOfGoodPlaces-worktrees-multi/*/workflows/scripts/`
+(`two-player-remainder-resume-*.js` is the one to re-run).
+
+**CI on PR #1381 is mostly red (first ever run on this work).** Checks
+(25 of 29 shards), Procgen invariants (both shards, in seconds), Start
+size, Coplanar faces, Swept bus, Park 5 still accepted, both "a reload
+gets the new build". `mp/ci-green` (a194539c2, pushed, NOT merged) has the
+first two fixes: the boot-chunk check (the module that keeps the mouse off
+another child's panel stays in the boot) and `check:exits` /
+`check:tap-open-ground` following the new names and tap routing. Leads the
+engineer was on when stopped, none confirmed fixed: `check:exits` rides
+part was still running; `check:camera-framing` (Escape ending a ride
+differs from main); `check:icon-outlines` (its map step);
+`check:update-adoption` (its "never arrives" step holds a chunk by name
+and the `InputSystem` chunk may no longer exist as its own chunk: compare
+main's chunk names with this build's). Not yet looked at: the Procgen
+invariants shards failing in seconds (suspect the shard map /
+seed-coverage guard in `test/procgenShards.ts`), Park 5 (check whether a
+rewritten `parks/5.json`, manifest or `farShapes.json` was ever committed:
+`git log --stat origin/main..HEAD -- parks src/art/farShapes.json`), Start
+size (two-player code should load only when two play), Coplanar, Swept
+bus. Red on main before this work, not ours: `check:seed-coverage`
+(`test/collision/downBesideWall.test.ts` in no shard), `check:pow-operator`,
+`check:flat-primitives`, `check:ink` (kerb-strip), one snowballs test.
+Never weaken or skip a check to get green.
+
+**Open with Jim**
+- Invisible walls for player two on keys: he parked it; it did not
+  come back with `&perf=1` on the link. If it returns he will reproduce
+  it in his own Chrome for inspection over the Chrome MCP.
+- My reading of his zoom rule (a chosen zoom gives way just enough to
+  keep both children in the picture) is unconfirmed.
+- Nothing has been tried on a real phone or with a real Bluetooth pad;
+  frame times are headless Chromium on the M4 Pro only (two players split
+  about 8 to 11 ms a frame against 6 to 8 for one).
+
+**Practical**
+- Engineers' worktrees `.claude/worktrees/wf_a3c08347-b70-*` (and any
+  `wf_ca84e837-559-*`) may still be on disk: everything in them is pushed;
+  remove them (`git worktree remove`), they are no longer needed.
+- Test browsers: muted and queued to two at a time through `quietPw`
+  (`quiet.mjs`). The copy used was in this session's scratchpad
+  (`/private/tmp/claude-501/s/436451223254/scratchpad/look/`), which a
+  restart may clear: rebuild it from the project memory notes "two
+  headless browsers max" and "silent test browsers".
+- `pnpm run build` rewrites `parks/5.json`, `parks/manifest.json` and
+  `src/art/farShapes.json`: `git checkout --` them, never commit them.
+- Jim's preview was `pnpm run build` then
+  `pnpm exec vite preview --port 4874 --strictPort` in this worktree;
+  two players by link: `/spawn?pos=0,0&players=2&p2=keyboard`.
+- The model for this work was the session's own, chosen by Jim; the Fable
+  usage limit was hit on 2 Jan (its message said it resets 8 Jan, 10am
+  Europe/London). Ask him which model to continue on.
+
+---
+
 # HANDOFF: local two-player, split screen
 
 Branch `claude/magical-meitner-2l7h1y`. Started 1 Jan 2027. The model is the
