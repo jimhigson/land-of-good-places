@@ -1,11 +1,17 @@
 import type { Shopping } from '../../Shopping';
+import type { PlayerSessions } from '../session/PlayerSessions';
 import type { GameViews } from '../views/GameViews';
+import { ShirtDrawing, type ShirtParts } from './shirtDrawing';
 
 /** What of the game the tools are opened in. `Game` is one. */
 export interface ToolsHost {
   readonly views: GameViews;
   readonly shopping: Shopping;
+  readonly sessions: PlayerSessions;
 }
+
+/** What `Game` alone can do for them. */
+export type ToolsParts = ShirtParts;
 
 /**
  * **A child's own tools, in her own half** (Jim, 1 Jan 2027: *"both players
@@ -18,7 +24,12 @@ export interface ToolsHost {
  * half, and the other child must not be standing under it.
  */
 export class PlayerTools {
-  constructor(host: ToolsHost) {
+  /** Drawing her own T-shirt: at the shirt stall, from her wardrobe. */
+  readonly shirt: ShirtDrawing;
+
+  constructor(host: ToolsHost, parts: ToolsParts) {
+    this.shirt = new ShirtDrawing(host.sessions, parts);
     host.views.tools.push(() => host.shopping.listOpen);
+    host.views.tools.push(() => this.shirt.anyOpen);
   }
 }

@@ -1,5 +1,5 @@
 import './drawShirt.css';
-import { screens, workedBy } from '../core/input/Screens';
+import { screens, workedBy, type Screens } from '../core/input/Screens';
 import { hexToCss } from '../core/palette';
 import { iconSvg } from '../core/icons';
 import { DRAWN_SCALE, drawingCanvas, drawingColours, paintDrawing, WHOLE, type Patch } from '../art/models/drawnShirt';
@@ -113,7 +113,8 @@ export class DrawShirt {
   private readonly leaveScreens: () => void;
   private closed = false;
 
-  constructor(container: HTMLElement, options: DrawShirtOptions) {
+  /** `on`: what works it from the controls of the child it is for. The page's, player one's, unless another child's is given (`ActorScreen.buttons`). */
+  constructor(container: HTMLElement, options: DrawShirtOptions, on: Screens = screens) {
     this.options = options;
     this.packed = Array.from({ length: DESIGN_COUNT }, (_, i) => options.designs[i] ?? '');
     this.sketches = this.packed.map((design) => new Sketch(openDrawing(design)));
@@ -228,6 +229,7 @@ export class DrawShirt {
 
     this.watch = new ResizeObserver(() => this.fit());
     this.watch.observe(this.stage);
+    this.watch.observe(this.root);
     this.fit();
     this.repaint();
     this.sketches.forEach((_, i) => this.paintTab(i));
@@ -237,7 +239,7 @@ export class DrawShirt {
       release: () => this.penUp(),
       steer: (dx, dy, dt) => this.steer(dx, dy, dt),
     });
-    this.leaveScreens = screens.add({
+    this.leaveScreens = on.add({
       name: 'drawShirt',
       root: this.root,
       isOpen: () => !this.closed,
@@ -245,6 +247,8 @@ export class DrawShirt {
       start: () => this.stage,
       eager: true,
       second: () => this.undo(),
+      // A second child's has not the browser's focus to start on: the shirt is lit at once.
+      ...(on === screens ? {} : { lit: true as const }),
     });
   }
 
@@ -573,6 +577,9 @@ export class DrawShirt {
   }
 
   private fit(): void {
+    // Laid out by the room it has: the whole screen, or with two players one child's half of it (`drawShirt.css`).
+    const lay = this.root.clientWidth > this.root.clientHeight ? 'landscape' : 'portrait';
+    if (this.root.dataset.lay !== lay) this.root.dataset.lay = lay;
     const { clientWidth: wide, clientHeight: high } = this.stage;
     if (wide === 0 || high === 0) return;
     const shirt = fitShirt(wide, high);

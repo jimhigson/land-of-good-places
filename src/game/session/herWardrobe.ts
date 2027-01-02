@@ -6,6 +6,19 @@ import type { Actor } from '../../world/players';
 import type { World } from '../../world/World';
 import type { PlayerSession } from './PlayerSession';
 
+/**
+ * **A second child as her own store has her now**, and everything that hangs
+ * off her model told: what `Game.rebuildPlayer` does for player one. After
+ * her wardrobe, and after she has drawn a T-shirt (`game/tools/shirtDrawing.ts`).
+ */
+export function dressedAgain(session: PlayerSession): void {
+  session.player.replaceModel(session.store.get().player);
+  session.wornFlower.rebind();
+  session.wornHat.rebind();
+  session.wornJetpack.rebind();
+  session.parade.rebindPlayerModel();
+}
+
 /** Seconds she takes to walk out of it when she is done: `Game`'s own for player one. */
 const STEP_OUT_SECONDS = 1.5;
 
@@ -103,11 +116,7 @@ export class HerWardrobe {
     try {
       if (!player.riding) {
         this.actor.store.changeClothes(choice);
-        player.replaceModel(this.actor.store.get().player);
-        session.wornFlower.rebind();
-        session.wornHat.rebind();
-        session.wornJetpack.rebind();
-        session.parade.rebindPlayerModel();
+        dressedAgain(session);
       }
     } finally {
       // Unfailingly, or her half stays on a wardrobe she has left.

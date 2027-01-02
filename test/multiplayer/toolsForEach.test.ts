@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { CharacterStore, type CharacterCreationChoice } from '../../src/state';
+import { shopItem } from '../../src/world/building/shops/catalogue';
+
+/** A whole, valid choice, as `test/store/live-look.test.ts` makes one. */
+function defaultCharacterChoice(): CharacterCreationChoice {
+  const pet = shopItem('pet.bunny');
+  if (!pet) throw new Error('test fixture missing from the catalogue: pet.bunny');
+  return {
+    name: 'Wren',
+    skinColour: 0xffccaa,
+    hairColour: 0x4b2e19,
+    hairStyle: 'bob',
+    outfitColour: 0xff8844,
+    outfitArmsColour: 0xff8844,
+    shirtKind: 'plain',
+    footballKit: 'redWhite',
+    footballNumber: 10,
+    bottomKind: 'plain',
+    skirtColour: 0x9b7bea,
+    hatColours: {},
+    eyeColour: 0x3355aa,
+    backpackKind: 'satchel',
+    backpackColour: 0x44aa88,
+    shoeKind: 'plain',
+    shoeColour: 0xffffff,
+    glassesKind: null,
+    wheelchair: false,
+    hat: null,
+    pet,
+  };
+}
+
+/**
+ * **Each child's own tools** (`HANDOFF-mp-s3-tools.md`): what can be asked
+ * with no park and no page.
+ *
+ * **Seen red** (2 Jan 2027): with the clause in
+ * `CharacterStore.completeCharacterCreation` taken out, "the T-shirt she drew
+ * in her own creator is hers: expected '' to be 'abc'".
+ */
+describe('a T-shirt drawn in one of two creators side by side', () => {
+  it('goes on to her own store in her choice, and never by way of player one\'s', () => {
+    const hers = new CharacterStore();
+    const other = new CharacterStore();
+    hers.completeCharacterCreation({ ...defaultCharacterChoice(), shirtKind: 'mine', shirtDesigns: ['', 'abc', ''], shirtDesign: 1 });
+    const { shirtDesigns, shirtDesign, shirtKind } = hers.get().player;
+    expect(shirtDesigns[1], 'the T-shirt she drew in her own creator is hers').toBe('abc');
+    expect(shirtDesign).toBe(1);
+    expect(shirtKind).toBe('mine');
+    expect(other.get().player.shirtDesigns.every((design) => design === ''), 'the control: another store has none').toBe(true);
+  });
+
+  it('a choice that says nothing of drawings keeps the ones her store has (one player: drawn straight into it)', () => {
+    const hers = new CharacterStore();
+    hers.setShirtDesigns(['xyz', '', ''], 0);
+    hers.completeCharacterCreation(defaultCharacterChoice());
+    expect(hers.get().player.shirtDesigns[0]).toBe('xyz');
+  });
+});

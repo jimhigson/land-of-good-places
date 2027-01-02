@@ -4,8 +4,8 @@ import { ART } from '../art/style/artPalette';
 import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import { KID_EYE_COLOURS, KID_SKIN_TONES } from '../art/models/kid';
 import { hatsToWear, itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
-import { defaultGlassesColours, gameStore } from '../state';
-import type { BackpackKind, BottomKind, CharacterCreationChoice, CharacterStore, ClothesChoice, FootballKit, GlassesKind, HairStyle, HatColours, PlayerState, ShirtKind, ShoeKind } from '../state';
+import { CharacterStore, defaultGlassesColours, gameStore } from '../state';
+import type { BackpackKind, BottomKind, CharacterCreationChoice, ClothesChoice, FootballKit, GlassesKind, HairStyle, HatColours, PlayerState, ShirtKind, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
 import { footballColours, isFootball, KITS, type Kit } from '../art/models/shirts';
 import type { KidClothes } from '../art/models/kid';
@@ -85,7 +85,7 @@ export type CharacterCreationHandlers =
        * saved character is what is shown and chosen from, never `gameStore`,
        * and the buttons are worked by {@link WardrobeOwner.screens}, which
        * only her controls drive. The mouse is player one's and presses nothing
-       * here; drawing a T-shirt is left out, as it is for {@link CreatorSeat}.
+       * here; a T-shirt is drawn in her own half, into her own store.
        */
       readonly hers?: WardrobeOwner;
     };
@@ -107,8 +107,9 @@ export interface WardrobeOwner {
  * - the browser has one focus, and it is the keyboard's child's
  *   ({@link keyboard}): the other's name is spelled with the big letters and
  *   nothing of hers ever takes the focus;
- * - drawing her own T-shirt is left out: it takes the whole screen and is
- *   kept in player one's store.
+ * - her own T-shirt is drawn over her own half, and kept with her until she
+ *   is made (`CharacterCreationChoice.shirtDesigns`), never in player one's
+ *   store.
  */
 export interface CreatorSeat {
   /** 0 is player one. */
@@ -784,7 +785,8 @@ export class CharacterCreation {
     // fresh profile, in which case every `??` below falls back to exactly the
     // literal default this screen always started on.
     this.hers = (handlers.mode === 'wardrobe' && handlers.hers) || null;
-    this.store = this.hers?.store ?? gameStore;
+    // One of two creators side by side keeps what she draws to herself until she is made: it goes on in her choice.
+    this.store = this.hers?.store ?? (seat ? new CharacterStore() : gameStore);
     const current = currentAppearance(this.hers?.store ?? null);
     this.skinColour = current?.player.skinColour ?? ART.kidSkin;
     this.hairColour = current?.player.hairColour ?? PALETTE.hair;
@@ -1036,9 +1038,7 @@ export class CharacterCreation {
     draw.addEventListener('click', () => this.drawShirt(container, mine));
     // Its place is wanted for the kits and the number.
     draw.hidden = isFootball(this.shirtKind);
-    // One of two at once: no drawing (`CreatorSeat`), so no drawn shirt to put on either.
-    if (seat || this.hers) mine.hidden = true;
-    else shirtSection.append(draw);
+    shirtSection.append(draw);
 
     // Skirt -------------------------------------------------------------------
     const skirtColourSection = this.buildSwatchSection('Skirt colour', SKIRT_SWATCHES, this.skirtColour, (colour) => {
@@ -1636,10 +1636,14 @@ export class CharacterCreation {
 
   /** Off to draw on her own T-shirt, and back with it on: `mine` is its button. */
   private drawShirt(container: HTMLElement, mine: HTMLButtonElement): void {
+    // One of two on the screen (a creator in her half, a second child's wardrobe): in her own part of it, from her own controls.
+    const on = this.seat?.screens ?? this.hers?.screens;
     void openDrawShirt(container, {
       cloth: this.outfitColour,
       look: () => this.previewed(),
       mayOpen: () => !this.closed,
+      store: this.store,
+      ...(on ? { on } : {}),
       onDone: (cloth) => {
         if (cloth !== this.outfitColour) {
           this.outfitColour = this.outfitArmsColour = cloth;
@@ -2129,6 +2133,7 @@ export class CharacterCreation {
         wheelchair: this.wheelchair,
         hat,
         pet,
+        ...(this.seat ? { shirtDesigns: this.store.get().player.shirtDesigns, shirtDesign: this.store.get().player.shirtDesign } : {}),
       };
       this.handlers.onComplete(choice);
     }

@@ -131,6 +131,14 @@ export interface CharacterCreationChoice {
   /** Whether she uses a wheelchair. See `PlayerState.wheelchair`. */
   readonly wheelchair: boolean;
   /**
+   * The T-shirts she drew while she was being made, and which she has on
+   * (`PlayerState.shirtDesigns`): given by a creator that is one of two side
+   * by side, whose drawings are kept apart from player one's store until she
+   * is made (`ui/CharacterCreation.ts`). Left out, her store's own are kept.
+   */
+  readonly shirtDesigns?: readonly string[];
+  readonly shirtDesign?: number;
+  /**
    * `null` means "no hat" — the creator's Hat tab hides itself while an
    * exclusive hair style is selected (a Mohican, once `art/models/hair.ts`
    * lands one; see `ui/CharacterCreation.ts`'s `HAT_EXCLUSIVE_HAIR_STYLES`),
@@ -528,6 +536,10 @@ export class CharacterStore {
     Object.assign(this.state.player, resolveGlassesColours(choice, this.state.player));
     this.state.player.glassesKind = choice.glassesKind;
     this.state.player.wheelchair = choice.wheelchair;
+    if (choice.shirtDesigns) {
+      this.state.player.shirtDesigns = choice.shirtDesigns;
+      this.state.player.shirtDesign = choice.shirtDesign ?? 0;
+    }
 
     // Quietly (`quietly`): she chose these, she did not find them, so the
     // Cute-o-dex does not call them new.

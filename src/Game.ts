@@ -1,8 +1,5 @@
 import { Fog, PerspectiveCamera, Vector3, type Camera, type Scene } from 'three';
 import { ShirtShot } from './world/shirtShot';
-import { OverlayPause } from './core/overlayPause';
-import { openDrawShirt } from './drawShirt/openDrawShirt';
-import { playerLook } from './world/FacePaintStall';
 import { DEG, lerp, smoothstep } from './core/mathUtils';
 import { TimeWarp } from './entities/timeWarp';
 import { substepsFor } from './physics/Physics';
@@ -1544,7 +1541,7 @@ export class Game {
       pictureTall: () => (this.picturing ? this.parkRender.pictureTall : null),
       between: () => this.selfie?.between ?? null,
       betweenOf: (i) => (i === 0 ? (this.selfie?.between ?? null) : (this.menus?.betweenOf(i) ?? null)),
-      covered: () => this.shirtDrawing !== null,
+      covered: () => this.tools.shirt.covers,
       itemCull: () => this.itemCull,
       spaceOf: (i) => (this.sessions.at(i) ?? this.sessions.first).space,
       positionOf: (i) => (this.sessions.at(i) ?? this.sessions.first).position,
@@ -1556,7 +1553,13 @@ export class Game {
     this.halves = this.sessions.shared ? new PlayerHalves(this, uiRoot) : null;
     this.together = this.sessions.shared ? new Together(this.sessions, this.views, this.engine, uiRoot) : null;
     this.menus = this.halves ? new PlayerMenus(this, { page: uiRoot, picture: (...how) => this.parkRender.picture(...how), hudOf: (i) => this.halves?.hudOf(i) ?? null }) : null;
-    this.tools = new PlayerTools(this);
+    this.tools = new PlayerTools(this, {
+      page: uiRoot,
+      mayDraw: () => !this.selfieRide() && this.selfieMayStart(),
+      opened: () => (this.parkMap.close(), this.petMenu.close()),
+      drawn: () => (this.rebuildPlayer(), this.saveSystem.flush(), this.shirtShot.begin((seen) => (seen && this.player.turnAbout(), this.world.building.shops.shirts.praise(this.player)))),
+      praise: (by) => this.world.building.shops.shirts.praise(by.player),
+    });
 
     this.engine.onResize((width, height) => {
       // Her follow camera is fitted to her picture, which is the whole canvas unless it is shared.
@@ -2463,7 +2466,7 @@ export class Game {
       this.bookReader.isOpen ||
       this.whatsNew.isOpen ||
       this.selfie !== null ||
-      this.shirtDrawing !== null ||
+      this.tools.shirt.first ||
       this.miniGames.frozen ||
       this.invites.active ||
       this.boothTalk?.holds === true
@@ -2544,40 +2547,12 @@ export class Game {
 
   private selfie: import('./selfie/Selfie').Selfie | null = null;
 
-  /** Her own T-shirt being drawn, over everything (`drawShirt/DrawShirt.ts`). */
-  private shirtDrawing: import('./drawShirt/DrawShirt').DrawShirt | null = null;
-  private readonly shirtPause = new OverlayPause();
-  /** …and then seen on her, close. */
+  /** …her own T-shirt, drawn (`game/tools/shirtDrawing.ts`), is then seen on her, close. */
   private readonly shirtShot: ShirtShot;
 
-  /** Opens the drawing screen; done, she has the T-shirt on and turns about in it. False if anything has her or the screen. */
-  openShirtDrawing(mayOpen = (): boolean => !this.selfieRide() && this.selfieMayStart()): boolean {
-    if (!mayOpen()) return false;
-    const { outfitColour } = gameStore.get().player;
-    void openDrawShirt(this.uiRoot, {
-      cloth: outfitColour,
-      look: playerLook,
-      mayOpen,
-      onDone: (cloth) => {
-        this.shirtDrawing = null;
-        this.shirtPause.sync(false);
-        gameStore.setClothes({ shirtKind: 'mine', ...(cloth === outfitColour ? {} : { outfitColour: cloth, outfitArmsColour: cloth }) });
-        this.rebuildPlayer();
-        this.saveSystem.flush();
-        this.shirtShot.begin((seen) => {
-          if (seen) this.player.turnAbout();
-          this.world.building.shops.shirts.praise(this.player);
-        });
-      },
-    }).then((screen) => {
-      if (!screen?.isOpen) return;
-      this.parkMap.close();
-      this.petMenu.close();
-      this.tapNavigator.cancel();
-      this.shirtDrawing = screen;
-      this.shirtPause.sync(true);
-    });
-    return true;
+  /** Opens the drawing screen for player one; done, she has the T-shirt on and turns about in it. False if anything has her or the screen. */
+  openShirtDrawing(mayOpen?: () => boolean): boolean {
+    return this.tools.shirt.open(undefined, mayOpen);
   }
 
   /**
@@ -2615,7 +2590,7 @@ export class Game {
     const { arrival } = this.world.entrance;
     return !(
       this.selfie ||
-      this.shirtDrawing ||
+      this.tools.shirt.first ||
       (!this.miniGames.selfie && (this.miniGames.active || this.panelIsOpen())) ||
       gameStore.get().paused ||
       this.dressUp ||
@@ -2873,7 +2848,7 @@ export class Game {
       // Her controls are the menu's while it is open, so a chip would lie.
       this.petMenu.isOpen ||
       this.selfie !== null ||
-      this.shirtDrawing !== null ||
+      this.tools.shirt.first ||
       gameStore.get().paused
     );
   }
@@ -2899,7 +2874,7 @@ export class Game {
       snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
       // the one place the two meet — see `Shopping.openShopById`.
-      openShop: (unitId, by) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId, by)),
+      openShop: (unitId, by) => (unitId === SHIRT_STALL.id ? void this.tools.shirt.open(by) : this.shopping.openShopById(unitId, by)),
     };
   }
 
@@ -3625,7 +3600,7 @@ export class Game {
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
-    this.shirtPause.sync(this.shirtDrawing !== null);
+    this.tools.shirt.hold();
     const paused = gameStore.get().paused || (this.miniGames.frozen && !this.booths.each);
     this.world.dayNight.setPaused(paused);
 
@@ -3904,7 +3879,7 @@ export class Game {
     // disembark animation should show once for both players"*), and on foot
     // they share one while they are close (`game/views/Together.ts`).
     // A selfie has the whole screen unless it has her own half; a ride's camera unless each child's ride has her own; a curtain game unless each has her own.
-    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.selfie !== null ? !this.selfieInHalf : this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || (this.miniGames.active && !this.booths.each) || this.bookReader.isOpen || this.shirtDrawing !== null;
+    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.selfie !== null ? !this.selfieInHalf : this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || (this.miniGames.active && !this.booths.each) || this.bookReader.isOpen || this.tools.shirt.covers;
     if (!this.together) this.views.arrange(whole);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.

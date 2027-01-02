@@ -321,8 +321,8 @@ export function buildingInteractZones(state: BuildingZoneState, by?: Actor): Int
         // counter's chip is our ice cream (`ui/thingIcon.ts`).
         () => (unit.showcase ? catalogueThing(unit.showcase) : null) ?? firstOnSale(unit.id),
       );
-    // Every child's, each at her own counter; one at a time at the same one. Drawing a shirt has the whole screen: player one's.
-    zones.push(unit.id === SHIRT_STALL.id ? counter : { ...counter, everyone: true, actions: (by) => state.shopTaken(unit.id, by) ?? counter.actions!(by) });
+    // Every child's, each at her own counter; one at a time at the same one. A shirt is drawn in her own part of the screen, by both at once if they like.
+    zones.push(unit.id === SHIRT_STALL.id ? { ...counter, everyone: true } : { ...counter, everyone: true, actions: (by) => state.shopTaken(unit.id, by) ?? counter.actions!(by) });
   }
 
   // **The blank places at the banquet** (#449). Jim: *"no free spaces for the
