@@ -60,7 +60,7 @@ export class TvInPane {
   /** She has sat down. */
   join(actor: Actor, screen: ActorScreen): void {
     const { watch } = this;
-    const viewer: Viewer = { actor, screen, sweep: this.sweepOf(actor), letGoCamera: null, giveButtons: screen.takeControls({ press: () => watch.pressFocused() }) };
+    const viewer: Viewer = { actor, screen, sweep: this.sweepOf(actor), letGoCamera: null, giveButtons: screen.takeControls({ press: () => watch.pressFocused(actor.player) }) };
     this.viewers.push(viewer);
     // Fitted first, so that the view sets off for the telly as it will be.
     this.fit();

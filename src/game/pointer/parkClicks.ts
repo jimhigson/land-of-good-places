@@ -53,6 +53,9 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
   // The doors as `World` lists them, with what a pointer needs to know of each. Made again only when that list is another one.
   let listed: readonly PortalBand[] | null = null;
   let doors: readonly ClickDoor[] = [];
+  /** The telly she is watching, and its remote as her hand works it: the red button is hers alone with two watching. */
+  let watch: TvWatch | null = null;
+  const herRemote = { pointing: () => watch?.pointing() === true, tap: (ndcX: number, ndcY: number) => void watch?.tap(ndcX, ndcY, player) };
 
   return {
     ignored: parts.ignored,
@@ -85,7 +88,7 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     // buttons, it presses it; anywhere else it does nothing, and a tap on the
     // picture should not throw her off the sofa.
     // With two players the watch is in her own half and the hotel's (`TvInPane`), for either child.
-    remote: () => parts.tvWatch() ?? world.hotel.tvWatchOf(player),
+    remote: () => ((watch = parts.tvWatch() ?? world.hotel.tvWatchOf(player)) ? herRemote : null),
     // Floating down under her own parachute, a tap on the park is where to steer for.
     // Another child's parachute is not hers to steer: her press is a walk as ever.
     parachuting: () => world.balloon?.parachutes(player) === true,

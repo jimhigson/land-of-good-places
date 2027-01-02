@@ -424,9 +424,18 @@ describe('the telly, for either child and for both', () => {
     frame();
     presses.sideways = false;
     expect(world.hotel.watchingTv || two.riding, 'with her own controls, up she gets, and the telly is off').toBe(false);
-    // Both again, and the telly goes off for both.
+    // Both again. The red button gets up whoever pressed it, and the other watches on.
     first(zone('hotel-tv-sofa', second).actions?.(second)).run(second);
     first(zone('hotel-tv-sofa').actions?.()).run();
+    expect(one.riding && two.riding).toBe(true);
+    const { suiteTv } = (world.hotel as unknown as { interior: { suiteTv: { press(id: string, by?: Player): void } } }).interior;
+    suiteTv.press('off', two);
+    frames(60);
+    expect(two.riding, 'player two turned it off for herself').toBe(false);
+    // Seen red with the button ending the watch for both: "expected false to be true".
+    expect(one.riding && world.hotel.watchingTv, 'and player one watches on').toBe(true);
+    // And it goes off for both when something ends it.
+    first(zone('hotel-tv-sofa', second).actions?.(second)).run(second);
     expect(one.riding && two.riding).toBe(true);
     world.hotel.stopWatchingTv();
     expect(one.riding || two.riding || world.hotel.watchingTv).toBe(false);

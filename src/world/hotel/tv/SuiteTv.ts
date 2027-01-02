@@ -377,13 +377,13 @@ export interface TvWatch {
   /** Each frame: the view has arrived at the telly (true), or is still on its way — the remote goes to its corner once it has. */
   viewArrived(arrived: boolean): void;
   /** A tap at this point of the window (−1..1 each way, up positive): true if it pressed one of the remote's buttons. */
-  tap(ndcX: number, ndcY: number): boolean;
+  tap(ndcX: number, ndcY: number, by?: Player): boolean;
   /** The mouse is over this point of the window, or has gone (`null`). */
   hover(point: { readonly ndcX: number; readonly ndcY: number } | null): void;
   /** True while the mouse is over one of the remote's buttons: the cursor is a pointer (the HIGHLIGHT RULE). */
   pointing(): boolean;
   /** E, Enter or the pad's X (`InteractRouter`'s claim): presses the highlighted button, as A and Space do in {@link SuiteTv.update}. */
-  pressFocused(): void;
+  pressFocused(by?: Player): void;
   /** The parts of her kept whole while the rest of her dissolves: the remote, while it is still in her hand. */
   keep(): readonly Object3D[];
 }
@@ -490,6 +490,8 @@ export class SuiteTv {
   private readonly pressed = new Map<TvRemoteButtonId, number>();
   /** The telly-off button was pressed: she gets up once it has gone down. */
   private offIn = Number.NaN;
+  /** Whose press of the red button it was, where it is known: with two watching it gets her up, and the other watches on. */
+  private offBy: Player | null = null;
   /** Where the mouse is, if it is over the window, and the button under it. */
   private readonly pointer = new Vector2();
   private hasPointer = false;
@@ -679,13 +681,13 @@ export class SuiteTv {
       viewArrived: (arrived) => {
         this.arrived = arrived;
       },
-      tap: (ndcX, ndcY) => this.tap(ndcX, ndcY),
+      tap: (ndcX, ndcY, by) => this.tap(ndcX, ndcY, by),
       hover: (point) => {
         this.hasPointer = point !== null;
         if (point) this.pointer.set(point.ndcX, point.ndcY);
       },
       pointing: () => this.seated && this.hovered !== null,
-      pressFocused: () => this.pressFocused(),
+      pressFocused: (by) => this.pressFocused(by),
       keep: () => this.kept(),
     });
   }
@@ -799,22 +801,26 @@ export class SuiteTv {
   /**
    * **A button on the remote, pressed** — by a tap on it, or by its key. It
    * dips and flashes (the HIGHLIGHT RULE's flash on use); a channel's cuts
-   * the telly over at once, and the red one gets her up once it has gone down.
+   * the telly over at once, and the red one gets her up once it has gone down
+   * (whoever pressed it, with two watching: one child never ends the other's film).
    */
-  press(id: TvRemoteButtonId): void {
+  press(id: TvRemoteButtonId, by: Player | null = null): void {
     if (!this.seated) return;
     this.focused = id;
     this.pressed.set(id, 0);
     if (id === 'off') {
-      if (Number.isNaN(this.offIn)) this.offIn = OFF_DELAY;
+      if (Number.isNaN(this.offIn)) {
+        this.offIn = OFF_DELAY;
+        this.offBy = by;
+      }
       return;
     }
     this.pick(id);
   }
 
   /** The highlighted button, pressed: by A or Space here, or E, Enter or X through `InteractRouter`. */
-  pressFocused(): void {
-    this.press(this.focused);
+  pressFocused(by: Player | null = null): void {
+    this.press(this.focused, by);
   }
 
   /**
@@ -846,15 +852,23 @@ export class SuiteTv {
     const push = input.manualMoveActive ? input.moveY : 0;
     const other = hers?.manualMoveActive ? hers.moveY : 0;
     this.steer(Math.abs(other) > Math.abs(push) ? other : push, dt);
-    if (input.justPressed('jump') || hers?.justPressed('jump')) this.pressFocused();
+    if (input.justPressed('jump')) this.pressFocused(this.player);
+    else if (hers?.justPressed('jump')) this.pressFocused(this.beside?.player);
     CHANNELS.forEach((channel, i) => {
       if (CHANNEL_KEYS[i]?.some((code) => input.keyJustPressed(code) || hers?.keyJustPressed(code))) this.press(channel.id);
     });
     if (!Number.isNaN(this.offIn)) {
       this.offIn -= dt;
       if (this.offIn <= 0) {
-        this.standUp();
-        return;
+        this.offIn = Number.NaN;
+        if (this.beside && this.offBy) {
+          // The light goes back to what the other is watching, not the button that gets her up too.
+          this.focused = this.channel;
+          this.getUp(this.offBy);
+        } else {
+          this.standUp();
+          return;
+        }
       }
     }
     const show = this.show(this.channel);
@@ -1100,11 +1114,11 @@ export class SuiteTv {
   }
 
   /** The tap, on the remote: true if it pressed a button. Anywhere else does nothing — the red button or a step sideways gets her up. */
-  private tap(ndcX: number, ndcY: number): boolean {
+  private tap(ndcX: number, ndcY: number, by: Player | null = null): boolean {
     if (!this.seated || !this.remote) return false;
     this.raycaster.setFromCamera(this.pointer.set(ndcX, ndcY), this.camera);
     const id = this.buttonAt();
-    if (id) this.press(id);
+    if (id) this.press(id, by);
     return id !== null;
   }
 
