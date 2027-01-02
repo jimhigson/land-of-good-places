@@ -3,7 +3,7 @@
  * i.e. compromise between number of paths and walk time").
  *
  *   total = material + congestion + walking, where
- *   material   = pathCost x metres of path x its direction x its width / 2.6
+ *   material   = pathCost x metres of path x its direction x its width / 2.6, a narrow one for less (`narrow`)
  *   congestion = walks along it x metres / its width, by `busy`
  *   walking    = over every pair of places, seconds ^ longWalks, a minute counting as a minute
  *
@@ -54,6 +54,8 @@ export interface Costs {
   readonly longWalks: number;
   /** Walks along a path, of all there are, for which the usual width is best. Fewer: wider paths. */
   readonly busy: number;
+  /** What a metre of the narrowest path's material costs, to one of the usual width: by its width alone it is `LEAST / USUAL`. */
+  readonly narrow: number;
 }
 /** The usual width, and the least and the most a path may have: two children pass on the least. */
 export const USUAL = 2.6;
@@ -65,10 +67,14 @@ const MINUTE = 60;
 export const walkCosts = (metres: number, { longWalks }: Costs): number => (longWalks === 1 ? metres : metres * (metres / SPEED / MINUTE) ** (longWalks - 1));
 /** The width that costs least for so many walks. */
 export const widthFor = (walks: number, { busy }: Costs): number => Math.min(MOST, Math.max(LEAST, USUAL * Math.sqrt(walks / busy)));
+/** What a metre's material costs, to the usual width's: by its width from there up, and down to `narrow` for the narrowest. */
+const material = (width: number, { narrow }: Costs): number => (width >= USUAL ? width / USUAL : (width / USUAL) ** (Math.log(narrow) / Math.log(LEAST / USUAL)));
+/** What a metre more of path is taken to cost while who walks it is not known: most of them are narrow. */
+export const layingCosts = ({ pathCost, narrow }: Costs): number => pathCost * (1 - LEAST / USUAL + narrow);
 /** What a metre of path costs, along x or z, with so many walks along it. */
 const metreCosts = (walks: number, direction: number, costs: Costs): number => {
   const width = widthFor(walks, costs);
-  return costs.pathCost * ((direction * width) / USUAL + (walks / costs.busy) * (USUAL / width));
+  return costs.pathCost * (direction * material(width, costs) + (walks / costs.busy) * (USUAL / width));
 };
 
 /**
@@ -557,7 +563,7 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
       // Straight there, or by square legs: longer to walk, cheaper to lay.
       const legs = Math.abs(u[0] - v[0]) + Math.abs(u[1] - v[1]);
       const aslant = long * slant(u, v, costing.diagonalCost);
-      let gain = -costing.pathCost * Math.min(aslant, legs) * SPEED;
+      let gain = -layingCosts(costing.costs) * Math.min(aslant, legs) * SPEED;
       // Only who is at all nearer one end than the other has anything to gain.
       for (let s = 0; s < P; s += 1) {
         const [sa, sb] = [of.dist[s * N + a]!, of.dist[s * N + b]!];
@@ -837,8 +843,40 @@ export function improve(costing: Costing, start: Net, most: number, say: (s: str
     }
     now = nets.map((net) => costing.score(neat(net, F))).reduce((a, b) => (b.rank < a.rank ? b : a));
   }
+  // Last, every whole path, from junction to junction, must be worth having: the other ways may be nearly as good.
+  // (Jim, 2 January 2027: "check that removing each path doesn't save more in materials than it costs in time".)
+  const costs = (of: Scored): number => of.total + of.loose * LOOSE_COSTS;
+  for (;;) {
+    const without = wholePaths(now.net, F).filter((path) => !path.some((i) => costing.isCrossing(now.net.links[i]!.a, now.net.links[i]!.b)))
+      .map((path) => costing.score(neat({ knots: now.net.knots, links: now.net.links.filter((_, i) => !path.includes(i)) }, F)));
+    const least = without.reduce((a, b) => (costs(b) < costs(a) ? b : a), now);
+    if (costs(least) > costs(now) - 1) break;
+    say(`  a path not worth having is taken up: ${(now.metres - least.metres).toFixed(0)} m, ${(costs(now) - costs(least)).toFixed(0)} s less in all`);
+    now = least;
+  }
   say(`  ${now.wedges} thin wedges; ${from.toFixed(0)} to ${now.total.toFixed(0)}${done ? ', and nothing tried makes it less' : ', as many as it may try'}`);
   return { best: now, done, tried };
+}
+
+/** The links of each path, from one junction, place or fixed point to the next. */
+function wholePaths(net: Net, fixed: number): number[][] {
+  const at = net.knots.map(() => [] as number[]);
+  net.links.forEach((l, i) => { at[l.a]!.push(i); at[l.b]!.push(i); });
+  const done = new Set<number>();
+  const out: number[][] = [];
+  net.links.forEach((_, first) => {
+    if (done.has(first)) return;
+    const path: number[] = [];
+    for (const todo = [first]; todo.length > 0; ) {
+      const i = todo.pop()!;
+      if (done.has(i)) continue;
+      done.add(i);
+      path.push(i);
+      for (const k of [net.links[i]!.a, net.links[i]!.b]) if (k >= fixed && at[k]!.length === 2) todo.push(...at[k]!);
+    }
+    out.push(path);
+  });
+  return out;
 }
 
 /** The net as the park's own paths: lines between the knots where more than two meet, each as wide as fits. */

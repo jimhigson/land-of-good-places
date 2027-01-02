@@ -7,7 +7,7 @@
  */
 import { PLAZA } from '../../../src/world/paths';
 import { far, lengthOf, type Place, type Spot } from './lines';
-import { GRASS, LOOSE_COSTS, NO_BRIDGE, RIM, SPEED, onRing, ringPoints, roundRing, slant, walkCosts, type Costing, type Costs, type Net } from './cost';
+import { GRASS, LOOSE_COSTS, NO_BRIDGE, RIM, SPEED, layingCosts, onRing, ringPoints, roundRing, slant, walkCosts, type Costing, type Costs, type Net } from './cost';
 
 /** Lines of the grid of doors nearer than this are one; a door keeps its own way on to it. */
 const ONE_LINE = 3;
@@ -346,7 +346,7 @@ export class Scorer {
   constructor(graph: Graph, costs: Costs) {
     this.graph = graph;
     this.costs = costs;
-    this.pathCost = costs.pathCost;
+    this.pathCost = layingCosts(costs);
     this.E = graph.a.length;
     this.N = graph.spots.length;
     this.P = graph.places;

@@ -27,7 +27,7 @@ import { MAIN_LOOP_WIDTH } from '../../../src/core/constants';
 import { RING_RADIUS } from '../../../src/world/parkLayout';
 import { PLAZA, type PathEdge, type PathGraph, type RouteDefinition } from '../../../src/world/paths';
 import { arrivals } from './arrivals';
-import { Costing, LEAST, LOOSE_COSTS, USUAL, improve, netOf, pathsOf, paysAt, widthFor, type Costs, type Net } from './cost';
+import { Costing, LEAST, LOOSE_COSTS, USUAL, improve, layingCosts, netOf, pathsOf, paysAt, widthFor, type Costs, type Net } from './cost';
 import { bridges, groundFor, type Refused } from './ground';
 import { along, far, lengthOf, lineOf, straightened, type Spot } from './lines';
 import { chooseLawns } from './lawns';
@@ -39,12 +39,12 @@ export const PATH_COST = 2;
 /** What a path at 45 degrees costs, to one along x or z: a mild preference, "not banning diagonal, but discouraging them". */
 export const DIAGONAL_COST = 1.6;
 /** What a park's paths are judged by. */
-export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 40 };
+export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 20, narrow: LEAST / USUAL };
 /** The heat, in walks, at which grass is half way to being as easy to walk on as paving. */
 const PULL = 40;
 /** Changes tried from each start, and in tidying. */
 const TRIES = 10_000;
-const TIDY_TRIES = 9_000;
+const TIDY_TRIES = 20_000;
 /** …and where only a spot has been shut since the last time. */
 const AGAIN_TRIES = 2_500;
 
@@ -92,7 +92,7 @@ export function* cheapestPaths(refused: readonly Refused[], before: Net | null =
     const starts: [string, Uint8Array][] = [
       ['nothing', new Uint8Array(E)],
       ['everything', new Uint8Array(E).fill(1)],
-      ['the heat', along2(graph, hotLines(ground, heat.last, paysAt(costs.pathCost), places), 2)],
+      ['the heat', along2(graph, hotLines(ground, heat.last, paysAt(layingCosts(costs)), places), 2)],
     ];
     let chosen: ReturnType<typeof anneal> | null = null;
     for (const [i, [name, set]] of starts.entries()) {
