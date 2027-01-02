@@ -74,6 +74,10 @@ export function chipKeyHtml(key: string, padLabel: string | null): string {
  * The Cute-o-dex's key: C on a keyboard, a "Start" pill on a controller
  * (`GAMEPAD_ACTION_BINDINGS` button 9). Same two-spans-and-CSS trick as the use key.
  */
+/** The hop button, on a chip that it works (`ZoneAction.hop`): Space, or A. */
+export const HOP_KEY_LABEL = 'Space';
+export const HOP_PAD_BUTTON_LABEL = 'A';
+
 export const DEX_PAD_BUTTON_LABEL = 'Start';
 
 export function dexKeyHtml(): string {

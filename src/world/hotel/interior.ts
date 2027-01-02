@@ -2286,7 +2286,7 @@ export class HotelInterior {
                 // chip has to say what leaving *this* is, because a child sat
                 // at a table reads "Hop down" as another thing to do at the
                 // table rather than as the way out of it.
-                { id: 'hop-down', label: 'Leave breakfast', run: (her?: Actor) => this.standUp(this.stayFor(her)) },
+                { id: 'hop-down', label: 'Leave breakfast', ...(by !== undefined && by.index > 0 && { hop: true as const }), run: (her?: Actor) => this.standUp(this.stayFor(her)) },
               ]
             : pressAction('Have breakfast', (her) => this.sitAt(chair, her), 'seat', BREAKFASTS[0]?.thing),
       });

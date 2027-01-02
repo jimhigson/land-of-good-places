@@ -345,11 +345,10 @@ export function buildingInteractZones(state: BuildingZoneState, by?: Actor): Int
   // offers nothing, which is the same mechanism the hotel's `chair.taken` is:
   // a chip that appears and then refuses teaches a six-year-old that chips
   // sometimes lie.
-  // **A child who is not player one has three keys and no way-out button of
-  // her own yet** (E, F and R; the corner's Leave button is player one's), so
-  // her row is two dishes and the way back up: a fourth chip would have no
-  // key, and it would be the one that lets her leave the table.
-  const feastFoods = by !== undefined && by.index > 0 ? FEAST_FOODS.slice(0, 2) : FEAST_FOODS;
+  // **A child who is not player one** has all three dishes too, on her three
+  // keys (E, F and R), and gets up with her hop button, which the fourth chip
+  // names: the corner's Leave button is player one's (`Building.update`).
+  const hers = by !== undefined && by.index > 0;
   state.banquetSeats.forEach((seat, index) => {
     if (!seat.free || state.banquetSeatTaken(index)) return;
     zones.push({
@@ -374,14 +373,14 @@ export function buildingInteractZones(state: BuildingZoneState, by?: Actor): Int
       actions: () =>
         state.banquetSeat === index
           ? [
-              ...feastFoods.map((food) => ({
+              ...FEAST_FOODS.map((food) => ({
                 id: `feast-${food.kind}`,
                 label: food.label,
                 glyph: food.glyph,
                 thing: food.thing,
                 run: (by?: Actor) => state.eatAtFeast(food.kind, by),
               })),
-              { id: 'leave-feast', label: 'Leave the feast', run: (by?: Actor) => state.leaveFeast(by) },
+              { id: 'leave-feast', label: 'Leave the feast', ...(hers && { hop: true as const }), run: (by?: Actor) => state.leaveFeast(by) },
             ]
           : pressAction('Sit down and eat', (by) => state.sitAtFeast(index, by), 'bowl', FEAST_FOODS[0]?.thing),
     });

@@ -413,15 +413,35 @@ describe('the mall and the great hall, for each child', () => {
     another.actions!(first)[0]!.run(first);
     expect(one.riding, 'player one sits in another').toBe(true);
     const row = zoneFor(second, herPlace.id)!.actions!(second);
-    // Three chips, for her three keys, and the last is the way back up: she can always leave by a key.
-    expect(row.map((action) => action.id)).toEqual(['feast-roast', 'feast-pie', 'leave-feast']);
+    // The whole menu on her three keys, and the last chip is the way back up, by her hop button: she can always leave by a key.
+    expect(row.map((action) => action.id)).toEqual(['feast-roast', 'feast-pie', 'feast-loaf', 'leave-feast']);
+    expect(row.map((action) => action.hop === true)).toEqual([false, false, false, true]);
     const hersNow = world.interactZones(first).find((zone) => zone.id === another.id)!;
     expect(hersNow.actions!(first).map((action) => action.id), "player one's row is the whole menu").toEqual(['feast-roast', 'feast-pie', 'feast-loaf', 'leave-feast']);
     row[0]!.run(second);
     expect(two.eating.active, 'player two is eating').toBe(true);
     expect(one.eating.active, 'player one is not').toBe(false);
-    row.find((action) => action.id === 'leave-feast')!.run(second);
-    expect(two.riding, 'player two is up').toBe(false);
+    // Both children's pets at the one pets' table: no two sent to one bowl.
+    const sent: { x: number; z: number }[][] = [[], []];
+    const line = (index: number) => ({ sendPetsToTable: (places: readonly { x: number; z: number }[]) => ((sent[index] = [...places]), places.length), callPetsBackFromTable: () => undefined });
+    const was = world.building.petParade;
+    world.building.petParade = line(0) as never;
+    let hop = false;
+    const controls = { justPressed: (action: string) => action === 'jump' && hop };
+    world.players.seat(second, { store: hers, walkTo: () => false, parade: line(1), controls } as unknown as ActorParts);
+    frame();
+    expect(sent[0]!.length > 0 && sent[1]!.length > 0, "each child's pets have places").toBe(true);
+    // Seen red with the places only turned round for the second child: "expected true to be false".
+    expect(sent[0]!.some((place) => sent[1]!.includes(place)), 'and never the same one').toBe(false);
+    // Seen red without her hop button heard: "expected true to be false".
+    hop = true;
+    frame();
+    hop = false;
+    expect(two.riding, 'player two is up, by her hop button').toBe(false);
+    frame();
+    expect(sent[0]!.length, "the whole table is player one's pets' again").toBeGreaterThan(sent[1]!.length);
+    world.building.petParade = was;
+    world.players.seat(second, { store: hers, walkTo: () => false } as unknown as ActorParts);
     expect(one.riding, 'player one is still at the table').toBe(true);
     expect(world.interactZones(first).some((zone) => zone.id === herPlace.id), 'and her place is free again').toBe(true);
     one.rideHolder!.letGo();

@@ -206,6 +206,12 @@ export interface ZoneAction {
    * action under her finger.
    */
   readonly second?: true;
+  /**
+   * Her hop button does this too, and it is the button the chip names (Space,
+   * or A on a pad): a fourth chip's way up from a table, past the three chips'
+   * own keys. Whoever offers it hears the button itself.
+   */
+  readonly hop?: true;
   /** Every word this chip may say here: it is as wide as the longest, so that no button moves as she goes from thing to thing. */
   readonly wideAs?: readonly string[];
   /** Another child has it (`players/Busy.ts`): the chip is drawn faint, names no key and does nothing. See {@link takenChip}. */

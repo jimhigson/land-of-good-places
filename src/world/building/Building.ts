@@ -1020,8 +1020,10 @@ export class Building implements GameSystem, VisitorHost {
   private readonly banquetSeats: (number | null)[] = [];
   /** What each child chose to eat, on the table in front of her. See `eatAtFeast`. */
   private readonly feastDishes: (Object3D | null)[] = [];
-  /** The pets' table's places for a child who is not player one: from its other end, so two children's pets are not sent to one bowl. */
-  private otherPetPlaces: readonly PetTablePlace[] | null = null;
+  /** The pets' table's two ends, player one's pets' and the other child's, for while both are eating. */
+  private petTableEnds: readonly [readonly PetTablePlace[], readonly PetTablePlace[]] | null = null;
+  /** Both children are at the feast, so the pets' table is shared between their pets. */
+  private petTableShared = false;
   /**
    * The child the slide has, from her step onto its platform until she is
    * off it at the bottom: one at a time, first come, first served. Another
@@ -1612,8 +1614,17 @@ export class Building implements GameSystem, VisitorHost {
   private sendPetsToTheirTable(visitor: Visitor): void {
     const castle = this.castle;
     if (!castle) return;
-    const places = visitor.index === 0 ? castle.petTablePlaces : (this.otherPetPlaces ??= [...castle.petTablePlaces].reverse());
-    this.paradeOf(visitor)?.sendPetsToTable(places);
+    // Both children eating: each has one end of the pets' table, so that no two pets are at one bowl, and whoever there is no bowl for stays beside her.
+    const all = castle.petTablePlaces;
+    const shared = this.banquetSeats.filter((seat) => seat !== null).length > 1;
+    if (shared !== this.petTableShared) {
+      // Somebody has joined them, or got up: everybody is asked afresh.
+      this.petTableShared = shared;
+      for (const each of this.occupancy.all) this.paradeOf(each)?.callPetsBackFromTable();
+    }
+    const half = Math.ceil(all.length / 2);
+    const ends = (this.petTableEnds ??= [all.slice(0, half), all.slice(half).reverse()]);
+    this.paradeOf(visitor)?.sendPetsToTable(shared ? ends[visitor.index === 0 ? 0 : 1] : all);
   }
 
   /**
@@ -1912,7 +1923,12 @@ export class Building implements GameSystem, VisitorHost {
     }
     // Companions that joined the line since she sat down go and eat too. See
     // `sendPetsToTheirTable`.
-    for (let i = 0; i < visitors.length; i += 1) if ((this.banquetSeats[i] ?? null) !== null) this.sendPetsToTheirTable(visitors[i]!);
+    for (let i = 0; i < visitors.length; i += 1) {
+      if ((this.banquetSeats[i] ?? null) === null) continue;
+      // Her own hop button gets a second child up: player one has the corner's Leave button.
+      if (i > 0 && this.players?.of(visitors[i]!.player)?.controls?.justPressed('jump')) this.leaveFeast(visitors[i]!);
+      else this.sendPetsToTheirTable(visitors[i]!);
+    }
 
     if (this.doorBubbleFor > 0) {
       this.doorBubbleFor -= dt;

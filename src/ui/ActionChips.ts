@@ -76,7 +76,7 @@ const MAX_LIFT = 2.6;
 const EDGE_MARGIN = 14;
 
 /** Keys the chips name, in order. The first is the ordinary interact key. */
-import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL, useKeyHtml, type HintDevice } from './useKey';
+import { chipKeyHtml, HOP_KEY_LABEL, HOP_PAD_BUTTON_LABEL, SECOND_PAD_BUTTON_LABEL, useKeyHtml, type HintDevice } from './useKey';
 
 const ACTION_KEYS = ['E', 'F', 'R'] as const;
 
@@ -475,7 +475,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
         (key === ACTION_KEYS[0]
           ? useKeyHtml()
           : key
-            ? chipKeyHtml(key, key === ACTION_KEYS[1] ? SECOND_PAD_BUTTON_LABEL : null)
+            ? chipKeyHtml(key, key === ACTION_KEYS[1] ? SECOND_PAD_BUTTON_LABEL : key === HOP_KEY_LABEL ? HOP_PAD_BUTTON_LABEL : null)
             : '');
     });
 
@@ -503,6 +503,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // A mouse names no key (Jim, 1 Jan 2027), and nor does a chip that only says another child has it.
     if (action.taken || this.hint?.() === 'none') return '';
     if (!this.selection.inReach) return '';
+    if (action.hop) return HOP_KEY_LABEL;
     if (action.second) return ACTION_KEYS[1];
     if (action.id === PRIMARY_ACTION || index === 0) return ACTION_KEYS[0];
     return ACTION_KEYS[Math.min(index, ACTION_KEYS.length - 1)] ?? '';
