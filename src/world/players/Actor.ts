@@ -6,6 +6,7 @@ import type { FrameContext } from '../../core/types';
 import type { Parade } from '../../entities/parade/Parade';
 import type { Player } from '../../entities/Player';
 import type { CharacterStore } from '../../state/store';
+import type { HintDevice } from '../../ui/useKey';
 
 /**
  * **One child playing, as the park knows her**: the one type every subsystem
@@ -36,6 +37,8 @@ export interface Actor {
   readonly frame: FrameContext | null;
   /** Her part of the screen: where her panels go, her iris, and her picture's camera. */
   readonly screen: ActorScreen | null;
+  /** Which of her devices' buttons her hints name; `none` for a mouse or a finger. */
+  readonly hint: HintDevice | null;
   /** Walks her there by the paths, as a tap does. False if she cannot. */
   walkTo(x: number, y: number, z: number): boolean;
 }

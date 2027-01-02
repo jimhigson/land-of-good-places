@@ -43,6 +43,18 @@ describe('LabelManager, two pictures', () => {
     expect(name.granted).toBe(true);
   });
 
+  it('the one label a scene of player one\'s leaves up is the only one in her picture, and not in the other child\'s', () => {
+    // Seen red with `solo` asked in every picture: "expected 'unwanted' to be 'shown'".
+    const manager = new LabelManager();
+    const bubble = manager.add(new ScriptedLabel('bubble', 'keeper', 'speech', []).at(10, 10));
+    const name = manager.add(new ScriptedLabel('name', 'child', 'name', []).at(300, 300));
+    manager.solo = bubble;
+    manager.resolve(VIEW, 1 / 60);
+    manager.resolve(SECOND, 1 / 60);
+    expect([manager.verdictOf(name, 0), manager.verdictOf(bubble, 0)]).toEqual(['unwanted', 'shown']);
+    expect(manager.verdictOf(name, 1)).toBe('shown');
+  });
+
   it('resolving another picture tells the labels nothing: only the first picture and apply do', () => {
     const log: string[] = [];
     const manager = new LabelManager();

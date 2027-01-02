@@ -123,6 +123,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/padsInPlay.test.ts',
     // Player one's own part of the screen, for what is still the page's (the stall keeper's talk): milliseconds.
     'test/multiplayer/ownPart.test.ts',
+    // mp/s3-ferris: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about ten seconds.
+    'test/multiplayer/ferrisForBoth.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

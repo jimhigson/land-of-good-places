@@ -199,7 +199,10 @@ export class LabelManager {
    * child's. Whoever sets an entry puts it back (`game/menus/PlayerMenus.ts`).
    */
   readonly hushed: boolean[] = [];
-  /** The only label drawn while this is set: what she asks a pet (`world/petInvite/`). */
+  /**
+   * The only label drawn while this is set: what she asks a pet (`world/petInvite/`), and the wheel's keeper talking.
+   * Player one's own, so with a picture each only hers has the others away.
+   */
   solo: ManagedLabel | null = null;
   private clock = 0;
   private nextSeq = 0;
@@ -332,7 +335,7 @@ export class LabelManager {
         !this.quiet &&
         this.hushed[slot] !== true &&
         (entry.only === undefined || entry.only === slot) &&
-        (this.solo === null || this.solo === entry.label) &&
+        (this.solo === null || slot !== 0 || this.solo === entry.label) &&
         entry.label.measure(view, entry.rect) &&
         onScreen(entry.rect, view);
       entry.verdict = 'unwanted';

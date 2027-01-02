@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { rideWords } from '../../src/minigames/ferrisWheel/rideWords';
 import { BACK_TO_THE_PARK, hintWords, type HintWords } from '../../src/minigames/hintWords';
 
 /**
@@ -33,5 +34,23 @@ describe('a game\'s words, for what she holds', () => {
     expect(hintWords({ touch: false }, WORDS)).toBe('press W');
     expect(hintWords({ touch: true }, WORDS)).toBe('tap');
     expect(hintWords(null, WORDS)).toBe('press W');
+  });
+});
+
+describe('the Space Ferris Wheel\'s words, for whoever is in the car', () => {
+  it('one player: what they always were', () => {
+    expect(rideWords(false, [])).toMatchObject({ look: 'use the arrows or a stick to look around!', back: 'Press Space to go back to the park' });
+    expect(rideWords(false, []).wave('RiPika')).toBe('Press Space or A, or click RiPika');
+    expect(rideWords(true, [])).toMatchObject({ look: 'drag to look around!', back: 'Tap to go back to the park' });
+    expect(rideWords(true, []).wave('RiPika')).toBe('Tap RiPika');
+  });
+
+  it('two players: each car\'s own riders\', each way said once', () => {
+    // Seen red by answering the one player's words: "expected 'Press Space or A, or click RiPika' to be 'Click RiPika'".
+    expect(rideWords(false, ['none']).wave('RiPika')).toBe('Click RiPika');
+    expect(rideWords(false, ['none']).back).toBe('Click to go back to the park');
+    expect(rideWords(false, ['none', 'keyboard']).wave('RiPika')).toBe('Click RiPika or press Space');
+    expect(rideWords(false, ['gamepad', 'gamepad']).back).toBe('Press A to go back to the park');
+    expect(rideWords(true, ['none', 'none']).wave('RiPika')).toBe('Tap RiPika');
   });
 });

@@ -12,6 +12,8 @@ import type { CloudBand } from './clouds';
 import type { Dust } from './dust';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { FIRE_LEFT_BEHIND, HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
+import { rideWords, type RideWords } from '../../minigames/ferrisWheel/rideWords';
+import type { HintDevice } from '../../ui/useKey';
 import { closeBy, justBefore, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
 import { FERRIS_TALK, FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
 import { fitOutsideView, frameBothFromOutside, frameFromOutside } from '../../minigames/ferrisWheel/outsideView';
@@ -940,6 +942,8 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     if (mate && !(this.second?.held() ?? false) && !stillAtTheKiosk(mate.player, this.mateFrom)) this.mate = null;
     if (!this.held() && !stillAtTheKiosk(this.player, coming.from)) {
       this.coming = null;
+      // The child who was coming with her has not walked off: she still gets her car, and has it to herself.
+      if (this.mate && this.second) this.second.coming = { kind: coming.kind, from: this.mateFrom.clone(), sent: false };
       this.mate = null;
       this.share?.broughtFor(this);
     } else if (coming.sent && !this.world.bringingCar() && !this.walkingIn() && !(this.mate && this.second?.walkingIn())) {
@@ -967,9 +971,12 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
         () => {
           this.fetchingShow = false;
           if (stillAtTheKiosk(this.player, pressedAt)) this.board();
+          // No ride after all: the child who was coming with her may ask again.
+          else this.mate = null;
         },
         (error: unknown) => {
           this.fetchingShow = false;
+          this.mate = null;
           console.error('Land of Good Places: the ferris wheel\'s sky show failed to load', error);
         },
       );
@@ -1274,9 +1281,15 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     this.leave();
   }
 
+  /** What to press, for whoever is in this car. */
+  private get words(): RideWords {
+    const devices: HintDevice[] = [];
+    if (this.share) for (const rider of [this.by, this.mate]) if (rider?.hint) devices.push(rider.hint);
+    return rideWords(this.touch, devices);
+  }
+
   private buildCues(): void {
-    const lookHint = this.touch ? 'drag to look around!' : 'use the arrows or a stick to look around!';
-    const wave = (who: string): string => (this.touch ? `Tap ${who}` : `Press Space or A, or click ${who}`);
+    const { look: lookHint, wave } = this.words;
     this.cues = [
       { at: TURN_FROM + 6, say: `Try it — ${lookHint}` },
       { at: LET_GO_AT, say: 'And off we fly!' },
@@ -1462,7 +1475,7 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
       kind: 'card',
       title: 'What a ride!',
       line: wavesLine(this.waves),
-      hint: this.touch ? 'Tap to go back to the park' : 'Press Space to go back to the park',
+      hint: this.words.back,
     });
   }
 

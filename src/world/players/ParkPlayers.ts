@@ -4,6 +4,7 @@ import type { FrameContext } from '../../core/types';
 import type { Parade } from '../../entities/parade/Parade';
 import type { Player } from '../../entities/Player';
 import { gameStore, type CharacterStore } from '../../state/store';
+import type { HintDevice } from '../../ui/useKey';
 import type { Actor, ActorScreen } from './Actor';
 
 /**
@@ -18,6 +19,7 @@ export interface ActorParts {
   readonly store: CharacterStore;
   readonly frame: FrameContext;
   readonly screen: ActorScreen;
+  readonly hint: HintDevice;
   walkTo(x: number, y: number, z: number): boolean;
 }
 
@@ -66,6 +68,10 @@ class ParkPlayer implements Actor {
 
   get screen(): ActorScreen | null {
     return this.parts?.screen ?? null;
+  }
+
+  get hint(): HintDevice | null {
+    return this.parts?.hint ?? null;
   }
 
   walkTo(x: number, y: number, z: number): boolean {

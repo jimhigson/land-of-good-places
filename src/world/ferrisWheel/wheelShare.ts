@@ -150,10 +150,30 @@ export class WheelShare {
     for (const flight of this.flights) flight.group.visible = flight.onScreen && flight.carries(0);
   }
 
+  /** Children whose own bodies are kept out of the picture being drawn: they sit in a car that is not in it. */
+  private readonly away: Object3D[] = [];
+
+  /** A child in a car that is not in `mine`'s picture is not in it either: she would sit in the sky with nothing round her. */
+  private hideRidersApartFrom(mine: SharedFlight | null): void {
+    for (const { index, player } of this.players.all) {
+      const flight = this.flightOf(index);
+      if (flight === null || flight === mine || !player.group.visible) continue;
+      player.group.visible = false;
+      this.away.push(player.group);
+    }
+  }
+
+  private showRiders(): void {
+    for (const body of this.away) body.visible = true;
+    this.away.length = 0;
+  }
+
   /** Picture `index` is about to be drawn: its own child's car and wheel. Answers what else is hers ({@link FlightSky}). */
   enter(index: number): Readonly<FlightSky> {
+    this.showRiders();
     if (!this.live) return ON_FOOT;
     const mine = this.flightOf(index);
+    this.hideRidersApartFrom(mine);
     for (const flight of this.flights) flight.group.visible = flight === mine;
     const sky = mine?.sky ?? ON_FOOT;
     this.real.setParkWheelVisible(sky.wheel);
@@ -163,6 +183,7 @@ export class WheelShare {
 
   /** After the last picture: the frame's own again. */
   leave(): void {
+    this.showRiders();
     this.pictureAway = false;
     if (!this.live) return;
     this.real.setParkWheelVisible(this.frameWheel);
