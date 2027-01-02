@@ -16,9 +16,12 @@
  * `null` in any world that does not have one.
  */
 
-/** Where a station is, and where a child stands to wait for the train. */
+/** One platform of a station, and where a child stands on it to wait for the train. */
 export interface TrainStop {
+  /** Its place in {@link TrainService.stops}. */
   readonly index: number;
+  /** Which station it is at ({@link TrainService.stoppedAt}): two platforms share one. */
+  readonly station: number;
   readonly name: string;
   /** Centre of the platform. */
   readonly x: number;
@@ -57,7 +60,7 @@ export interface TrainPassenger {
 export interface TrainService {
   readonly stops: readonly TrainStop[];
 
-  /** The nearest station to a point, or `null` if there are none. */
+  /** The nearest platform to a point, or `null` if there are none. */
   nearestStop(x: number, z: number): TrainStop | null;
 
   /**
@@ -69,7 +72,7 @@ export interface TrainService {
   /** Still yours? Goes false if the train is rebuilt underneath you. */
   seatValid(seat: number): boolean;
 
-  /** The stop the train carrying `seat` is standing at right now, or `null` while it moves. */
+  /** The station ({@link TrainStop.station}) the train carrying `seat` is standing at right now, or `null` while it moves. */
   stoppedAt(seat: number): number | null;
 
   /** Gives the seat up. Safe to call twice. */

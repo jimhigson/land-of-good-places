@@ -67,13 +67,9 @@ import {
   pairKey,
   type ParkFacts,
 } from './parkFacts.ts';
-import { offAxisGround, recutCarriers, type OffAxisGround } from '../../src/world/gridAxes.ts';
 import {
   describeStep,
   needlessSteps,
-  longDiagonals,
-  offLatticeStreetRuns,
-  railwayGeometryTest,
   type PavingGround,
 } from '../../src/world/pavingLegibility.ts';
 // A leaf module: `Geo.ts` imports `three` and `core/constants` and nothing
@@ -2783,20 +2779,17 @@ const noDrawnPavingInTheRailCorridor: Invariant = (facts) => {
   let platform = 0;
   // A station's platform is the one stretch inside the fence line a child
   // stands on: the fence leaves {@link STATION_GAP} open either side of the
-  // platform's centre, on the platform's own side (`fence.ts`'s `stationRun`),
-  // and the paths arrive there. Its far side stays sealed, and is judged.
+  // platform's centre, on both sides of the track, with a platform on each
+  // (`fence.ts`'s `stationRun`), and the paths arrive there.
   const route = facts.world.train.route;
   const railPoint = new Vector3();
-  const stationPoint = new Vector3();
   const onAPlatform = (x: number, z: number): boolean => {
     const along = route.distanceNear(x, z);
     route.flatPointAt(along, railPoint);
     for (const station of facts.world.train.stations) {
       const gap = Math.abs(((along - station.distance + route.length * 1.5) % route.length) - route.length / 2);
-      if (gap > STATION_GAP) continue;
-      route.flatPointAt(station.distance, stationPoint);
-      const side = (x - railPoint.x) * (station.standX - stationPoint.x) + (z - railPoint.z) * (station.standZ - stationPoint.z);
-      if (side > 0) return true;
+      // Up to either platform, and never over the rails between them.
+      if (gap <= STATION_GAP && Math.hypot(x - railPoint.x, z - railPoint.z) > 0.3) return true;
     }
     return false;
   };
@@ -2902,7 +2895,7 @@ const STATION_EDGE_AIR = 0.06;
  */
 const stationPlatformsAreWalkedWhereTheyAreDrawn: Invariant = (facts) => {
   const complaints: string[] = [];
-  const stations = facts.world.train.stations;
+  const stations = facts.world.train.stations.flatMap(({ platforms }) => platforms);
   if (stations.length === 0) return ['the park has no railway station — this measured nothing'];
   const physics = facts.world.physics;
   physics.flush();
@@ -3522,16 +3515,6 @@ const plazaOf = (facts: ParkFacts): { x: number; z: number } => {
   return plaza ? { x: plaza.x, z: plaza.z } : { x: 0, z: 0 };
 };
 
-const describeGround = (ground: OffAxisGround): string =>
-  `the paving from ${fmt(ground.from)} to ${fmt(ground.to)} runs diagonally for ` +
-  `${ground.extent.toFixed(1)} m — longer than a doorway approach or a platform turn should ` +
-  `ever need (drawn by ${ground.carriers.join(', ')})`;
-
-const pathsRunOnGridAxes: Invariant = (facts) =>
-  // The measure is `pavingLegibility.ts`'s, shared with the path graph's own
-  // screen — see {@link longDiagonals}.
-  longDiagonals(facts.pathEdges, builtPavingGround(facts, plazaOf(facts))).map((piece) => describeGround(piece));
-
 /**
  * **No path steps aside for nothing**: two right-angled corners, one the other
  * way from the other, within {@link STEP_LEG_MOST} of each other, where a
@@ -3540,140 +3523,6 @@ const pathsRunOnGridAxes: Invariant = (facts) =>
  */
 const noPathStepsAsideForNothing: Invariant = (facts) =>
   needlessSteps(facts.pathEdges, builtPavingGround(facts, plazaOf(facts))).map((step) => describeStep(step));
-
-/**
- * **The grid verdict is a property of the paving, not of the route object
- * that happens to carry it.**
- *
- * `pathsRunOnGridAxes` used to answer differently about one piece of painted
- * ground depending on which ribbon you asked — see `gridAxes.ts`'s header for
- * the seed 225 measurement that pinned it down, where the same diagonal at the
- * `building` door was "two short approach runs" to `spur-building` and the
- * first 3 m of a 15.89 m failure to `connector-building-ballPit`. A check that
- * changes its answer with the observer is not a check, so this asserts the
- * property directly rather than leaving it to be inferred from the fix.
- *
- * {@link recutCarriers} re-cuts every edge into two carriers through the
- * middle of its longest off-axis stretch. **Not one metre of paving moves** —
- * the sample points are the same points, in the same order, with the same
- * classification — so the only thing that changed is which route object owns
- * which metres, and the answer must be identical, extent for extent.
- *
- * It is deliberately not a comparison of *counts*: two runs with the same
- * number of violations can be a swap, and only the set says which.
- */
-const gridAxisVerdictsIgnoreTheCarrier: Invariant = (facts) => {
-  const railwayGeometry = railwayGeometryTest(builtPavingGround(facts, plazaOf(facts)));
-  const asBuilt = offAxisGround(facts.pathEdges, railwayGeometry);
-  const recut = offAxisGround(recutCarriers(facts.pathEdges, railwayGeometry), railwayGeometry);
-
-  // Geometry only: the carrier *names* are expected to differ, since that is
-  // the whole variable being changed.
-  const shape = (ground: readonly OffAxisGround[]): string[] =>
-    ground.map((piece) => `${piece.extent.toFixed(2)} ${fmt(piece.from)} -> ${fmt(piece.to)}`).sort();
-
-  const before = shape(asBuilt);
-  const after = shape(recut);
-  const missing = before.filter((line) => !after.includes(line));
-  const extra = after.filter((line) => !before.includes(line));
-  if (missing.length === 0 && extra.length === 0) {
-    // A passing run must still say what it covered — CLAUDE.md's "a check that
-    // stops covering something must say so on every run". stderr, because
-    // vitest's default reporter shows console output from failing tests only.
-    process.stderr.write(
-      `    gridAxisVerdictsIgnoreTheCarrier: ${asBuilt.length} pieces of off-axis paving, ` +
-        `longest ${(asBuilt[0]?.extent ?? 0).toFixed(1)} m, unchanged when every edge is re-cut ` +
-        `into two carriers\n`,
-    );
-    return [];
-  }
-  return [
-    `re-cutting the same paving into different route objects changed the answer: ` +
-      `${missing.length} piece(s) only the as-built carriers see (${missing.join(' | ')}), ` +
-      `${extra.length} only the re-cut ones do (${extra.join(' | ')})`,
-  ];
-};
-
-/**
- * The street lattice's pitch — Decision 1's "grid pitch 12 m", the same
- * number `paths.ts`'s `STREET_PITCH` builds with. Duplicated as a literal
- * deliberately: this invariant asks whether the *built park* sits on a
- * 12 m lattice, and importing the generator's own constant would make the
- * check true by definition whenever someone changed the pitch — measuring
- * the rules that built the park instead of the park (CLAUDE.md's procgen
- * rule, and the exact "check that cannot fail" disease this file exists
- * to prevent).
- */
-const STREET_LATTICE_PITCH = 12;
-
-
-
-
-/**
- * **Every street sits on the shared 12 m lattice through the plaza** —
- * the invariant that actually checks "reads as a grid", where
- * {@link pathsRunOnGridAxes} above only ever bounded one continuous
- * diagonal's length. The lesson of 23 August 2026 (Jim, on a top-down
- * screenshot of a park where that older invariant passed clean on every
- * seed: *"that top-down view looks nothing like how we discussed"*): a
- * network can be axis-aligned segment by segment and still read as
- * organic wandering, because "reads as a grid" is a property of the *set
- * of lines* the segments share — the old elbow-folding router put its
- * north-south runs on 19 different x-positions with nothing lining up
- * with anything. So this measures exactly that: every axis-aligned drawn
- * run long enough to read as a street (`MIN_STREET_RUN`) must sit
- * within `STREET_LINE_TOLERANCE` of a lattice line at
- * {@link STREET_LATTICE_PITCH} through the plaza (the lattice is anchored
- * there so the statue circle's four compass streets are lattice lines by
- * construction, whatever the seed).
- *
- * Exemptions, all measured shapes rather than escape hatches:
- * - **Railway geometry** ({@link railwayGeometryTest}) — a crossing's
- *   ramp corridor and a fence-follow leg take the railway's shape.
- * - **The gate corridor** — `gate-approach`'s authored `x = 0` run: the
- *   park gate is a world-fixed landmark (`[0, 54]`, the cat-bus's own
- *   arrival ground) and the lattice is plaza-anchored, so the corridor
- *   is on-lattice only by coincidence of seed.
- * - **`fountain-approach`** — the plaza spoke inside the statue circle,
- *   deliberately radial.
- * - **A route's own door approach** (`DOOR_APPROACH_REACH`): the
- *   final metres of an edge run where the *door* is — the doormat, its
- *   arrival lead and the into-the-plot-mouth extension all sit on the
- *   destination's own line (Decisions 7/8: one entrance node strictly in
- *   front, pavement to the doorstep), and a door is only ever on a
- *   lattice line by coincidence. Bounded: a run must fit *entirely*
- *   inside the reach to be exempt, so it can never also be street-length
- *   paving that merely ends at a door.
- * - **A run threading ground the lattice does not serve**: when *both*
- *   lattice lines either side of the run are obstructed over the run's own
- *   span — by a plot's real footprint, the boundary, or the rail corridor,
- *   measured off the built park — there is no street line for this paving
- *   to sit on, and threading the gap between plots is the router doing its
- *   job (the layout solver does not yet keep street lines clear — Decision
- *   4's joint solve is the eventual owner of removing this case). A run
- *   with even one clear neighbouring line stays a violation: it could have
- *   been there, and was not.
- * - **Station spurs' own platform tails** are *not* name-exempted: their
- *   fence-follows and platform turns are already railway geometry by
- *   measurement, and any straight run they keep beyond that is a street
- *   like any other.
- */
-const streetsShareLatticeLines: Invariant = (facts) => {
-  const plaza = facts.pathNodes.find((node) => node.kind === 'plaza');
-  if (!plaza) {
-    return ['no plaza node in the path graph — cannot anchor the street lattice'];
-  }
-  // The measure is `pavingLegibility.ts`'s, shared with the path graph's own
-  // screen — see {@link offLatticeStreetRuns} for the exemptions listed above.
-  return offLatticeStreetRuns(facts.pathEdges, builtPavingGround(facts, plaza), STREET_LATTICE_PITCH).map(
-    (run) =>
-      `${run.edge} runs ${run.axis === 'z' ? 'north-south' : 'east-west'} for ` +
-      `${run.length.toFixed(1)} m on ${run.axis === 'z' ? 'x' : 'z'} = ${run.line.toFixed(2)}, ` +
-      `${run.off.toFixed(2)} m off the nearest ${STREET_LATTICE_PITCH} m lattice line through ` +
-      `the plaza (${plaza.x.toFixed(2)}, ${plaza.z.toFixed(2)}) — a street on its own ` +
-      `private line is what makes the network read as wandering instead of a grid`,
-  );
-};
 
 /**
  * How far the drawn backbone ring's radius (measured from the plaza/statue
@@ -10799,6 +10648,33 @@ const stationsStandWellApart: Invariant = (facts) => {
   return complaints;
 };
 
+/**
+ * **Every station has a platform on each side of the track, and a path to
+ * both** (Jim, 1 January 2027: *"all train stations have a platform on both
+ * sides of the track, which means they are a path destination on both sides"*).
+ */
+const everyStationIsReachedFromBothSides: Invariant = (facts) => {
+  const { stations, route } = facts.world.train;
+  const complaints: string[] = [];
+  const rail = new Vector3();
+  const tangent = new Vector3();
+  for (const station of stations) {
+    route.pointAt(station.distance, rail);
+    route.tangentAt(station.distance, tangent);
+    const sides = station.platforms.map(({ standX, standZ }) => Math.sign(tangent.z * (standX - rail.x) - tangent.x * (standZ - rail.z)));
+    if (sides[0] === sides[1]) complaints.push(`${station.name} has both its platforms on one side of the track`);
+    for (const { standX, standZ } of station.platforms) {
+      const off = Math.min(...facts.pathEdges.flatMap(({ points }) => points.map(([x, z]) => Math.hypot(x - standX, z - standZ))));
+      if (!(off < 1)) complaints.push(`${station.name}: the nearest paving to its platform at ${fmt([standX, standZ])} is ${off.toFixed(1)} m away`);
+      // A path ends there; only its last steps are laid whatever else is.
+      const comes = facts.chosenPathCorners.some(({ corners }) => corners.some(([x, z]) => Math.hypot(x - standX, z - standZ) < 8));
+      if (!comes) complaints.push(`${station.name}: no path comes to its platform at ${fmt([standX, standZ])}`);
+    }
+  }
+  if (stations.length === 0) complaints.push('the park has no railway station: this measured nothing');
+  return complaints;
+};
+
 const crossingsArePlannedAndWalkable: Invariant = (facts) => {
   const complaints: string[] = [];
   const train = facts.world.train;
@@ -15786,6 +15662,45 @@ const everyPathEarnsItsPaving: Invariant = (facts) => {
   return wrong;
 };
 
+/** What taking up a path may save, seconds of everybody's walking and laying together, before it is for nothing: the search stops at 1, and the lines are drawn a little off its knots. */
+const WORTH_NOTHING = 10;
+
+/**
+ * **Every path is worth what it costs.** Jim, 1 January 2027: *"compromise
+ * between number of paths and walk time. Both having a tunable cost"*. Each
+ * chosen path is taken up in turn: everybody's walks must then cost more than
+ * the path did. The control is ten metres of path to nowhere.
+ */
+const everyPathIsWorthItsCost: Invariant = (facts) => {
+  const { paths, useless } = facts.pathsWorth;
+  const least = [...paths].sort((a, b) => a.worth - b.worth)[0];
+  process.stderr.write(
+    `everyPathIsWorthItsCost: seed ${facts.seed}: ${paths.length} paths, the least worth ${least ? `${least.name}, ${least.worth.toFixed(0)} s` : 'none'}; ` +
+      `the control ${useless === null ? 'not laid' : `${useless.toFixed(0)} s`}\n`,
+  );
+  const wrong = paths.filter(({ worth }) => !(worth >= -WORTH_NOTHING)).map(({ name, worth, metres }) => `seed ${facts.seed}: ${name}, ${metres.toFixed(0)} m, costs ${(-worth).toFixed(0)} s more than the walks it saves`);
+  if (paths.length < 10) wrong.push(`seed ${facts.seed}: only ${paths.length} chosen paths: this measured nothing`);
+  if (useless === null || !(useless < -WORTH_NOTHING)) wrong.push(`seed ${facts.seed}: a path to nowhere came out worth ${useless} s: this cannot tell a path worth having`);
+  return wrong;
+};
+
+/** A stretch this long, metres, reads as a line; and off its axis by less than this share of it, as one that was meant to be straight. */
+const READS_AS_A_LINE = 4;
+const MEANT_TO_BE_STRAIGHT = 0.15;
+
+/** **No path runs a few degrees off square**: straight along x or z, or plainly on the slant (Jim, 1 January 2027: *"Not banning diagonal, but discouraging them"*). */
+const noPathIsSlightlyAskew: Invariant = (facts) => {
+  const stretches = facts.chosenPathCorners.flatMap(({ name, corners }) => corners.slice(1).map((to, i) => ({ name, from: corners[i]!, to })));
+  const long = stretches.filter(({ from, to }) => Math.hypot(to[0] - from[0], to[1] - from[1]) > READS_AS_A_LINE);
+  const wrong = long.flatMap(({ name, from, to }) => {
+    const [least, most] = [Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])].sort((a, b) => a - b) as [number, number];
+    return least > 0.1 && least < most * MEANT_TO_BE_STRAIGHT ? [`seed ${facts.seed}: ${name} from ${fmt(from)} to ${fmt(to)} is ${least.toFixed(2)} m off square over ${most.toFixed(1)} m`] : [];
+  });
+  process.stderr.write(`noPathIsSlightlyAskew: seed ${facts.seed}: ${long.length} stretches over ${READS_AS_A_LINE} m looked at\n`);
+  if (long.length < 10) wrong.push(`seed ${facts.seed}: only ${long.length} stretches: this measured nothing`);
+  return wrong;
+};
+
 /** A patch of grass smaller than this, square metres, is a slit between two kerbs, not a piece of lawn. */
 const LAWN_SEEN = 0.5;
 
@@ -17441,6 +17356,9 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ["the ferris wheel's gate is part of the wheel, big, open to walk in by, with the path right up to it and her put down beside it", theFerrisGateIsPartOfTheWheel],
   ['every path leads to something', everyPathLeadsToSomething],
   ['no path is laid beside one that goes there already', everyPathEarnsItsPaving],
+  ['every station has a platform and a path on both sides of the track', everyStationIsReachedFromBothSides],
+  ['every path is worth what it costs', everyPathIsWorthItsCost],
+  ['no path runs a few degrees off square', noPathIsSlightlyAskew],
   ['no scrap of lawn is shut in by the paving', noScrapOfLawnInThePaving],
   ['every booth fits the plot the layout made room for', boothsFitTheirPlots],
   ["a ground ride's ticket booth stands beside it, in plain sight and walkable all round", rideBoothsStandByTheirRides],
@@ -17486,9 +17404,6 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['no paved path stops anywhere but a destination', noPathEndsNowhere],
   ['every spur starts on the drawn centre line of the path it branches from', everySpurStartsOnTheDrawnCentreLine],
   ['every plot faces exactly the camera axis', buildingsFaceTheCameraAxis],
-  ['every paved path runs on grid axes', pathsRunOnGridAxes],
-  ['the grid verdict does not depend on which route object carries the paving', gridAxisVerdictsIgnoreTheCarrier],
-  ['every street sits on the shared 12 m lattice', streetsShareLatticeLines],
   ['no path steps aside for nothing', noPathStepsAsideForNothing],
   ['the ring road is one true circle round the statue', ringIsATrueCircleRoundTheStatue],
   ['every place a child can be served is a node in the path graph', everyDestinationIsANode],

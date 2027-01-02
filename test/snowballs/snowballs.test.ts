@@ -108,6 +108,8 @@ function stand(room: number, onPath = false): void {
       const z = cos(a) * r;
       let good = park.grassAt(x, z) !== onPath;
       for (let i = 1; good && i <= 12; i += 1) good = park.grassAt(x + sin(i * 2.4) * room * (i / 12), z + cos(i * 2.4) * room * (i / 12)) !== onPath;
+      // And nothing stands there for a ball to hit: no bush, lamp or wall.
+      for (let i = 0; good && i < 60; i += 1) good = world.physics.groundClear(x + sin(i * 2.4) * room * Math.sqrt(i / 60), z + cos(i * 2.4) * room * Math.sqrt(i / 60), 0.3, 1);
       if (!good) continue;
       player.teleport(x, z, 0);
       if (hypot(player.position.x - x, player.position.z - z) < 0.05 && park.feetOnGround(player.position)) return;

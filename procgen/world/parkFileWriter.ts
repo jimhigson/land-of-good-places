@@ -98,7 +98,7 @@ function writeRoute(route: SolvedRailRoute, path: string): RouteRecord {
 
 /** The decided plan as a park file. `build` is stamped later, by the bundle that ships it. */
 export function encodeParkFile(seed: number, restart: number, plan: DecidedPlan, build = 'unstamped'): ParkFile {
-  const { layout, cruiser, train, slide, railRaceBars, crossings, pathGraph, pathLattice, planOrder, world, built } = plan;
+  const { layout, cruiser, train, slide, railRaceBars, crossings, pathGraph, planOrder, world, built } = plan;
 
   const entries: Json[] = [];
   for (const [id, entry] of layout.entries) {
@@ -158,7 +158,7 @@ export function encodeParkFile(seed: number, restart: number, plan: DecidedPlan,
         laneShift: railRaceBars.bars.laneShift,
       },
       crossings: plain(crossings, 'crossings'),
-      pathGraph: { graph: plain(pathGraph, 'pathGraph'), lattice: plain(pathLattice, 'pathGraph.lattice') },
+      pathGraph: { graph: plain(pathGraph, 'pathGraph') },
       world: writeWorld(world),
       built: Object.fromEntries(Object.entries(built).map(([key, value]) => [key, plain(value, `built.${key}`)])),
     },

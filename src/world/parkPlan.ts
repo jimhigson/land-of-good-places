@@ -47,10 +47,6 @@ import type { PlannedSlide } from './slide/planned';
 import type { SolvedCrossingSites } from './train/crossingSite';
 import type { RailRaceDecision } from './railRace/plan';
 import {
-  latticeStateSnapshot,
-  resetPathsState,
-  restoreLatticeState,
-  type LatticeStateSnapshot,
   type PathGraph,
 } from './paths';
 import { entranceRoadClaims, ROAD_FEATURE } from './entrance/roadCorridor';
@@ -79,7 +75,6 @@ interface PlanState {
   crossings?: SolvedCrossingSites;
   pathGraph?: PathGraph;
   /** The street paving `pathGraphSearch` left in `paths.ts`, captured when the graph was decided. */
-  pathLattice?: LatticeStateSnapshot;
 }
 
 // `var`, deliberately: this module is imported by `parkLayout.ts`, so it is
@@ -210,7 +205,7 @@ export function shapeGroundToTry(tried: ToTry = {}): void {
 export function setLayout(layout: ParkLayout, file: ParkFile | null = null): void {
   state.layout = layout;
   if (file) {
-    const { graph } = readPathGraph(file.features.pathGraph);
+    const graph = readPathGraph(file.features.pathGraph);
     const train = readTrain(file.features.train);
     shapeGround(
       [...padsOfLayout(layout), ...padsOfStations(train.stations)],
@@ -225,7 +220,6 @@ export function setLayout(layout: ParkLayout, file: ParkFile | null = null): voi
 
 export function setPathGraph(graph: PathGraph): void {
   state.pathGraph = graph;
-  state.pathLattice = latticeStateSnapshot();
   if (!hydrateFrom) shapeForDecisions();
 }
 
@@ -243,10 +237,6 @@ export function decidedSoFar<K extends keyof PlanState>(key: K): PlanState[K] {
 /** Forget a decision the plan search has withdrawn. */
 export function clearPlanDecision(key: keyof PlanState): void {
   delete state[key];
-  if (key === 'pathGraph') {
-    delete state.pathLattice;
-    resetPathsState();
-  }
   if (key === 'layout' || key === 'pathGraph' || key === 'train') shapeForDecisions();
 }
 
@@ -276,10 +266,7 @@ function hydrateFeature(feature: string, file: ParkFile): FeatureContribution {
       state.crossings = readCrossings(file.features.crossings);
       break;
     case 'pathGraph': {
-      const { graph, lattice } = readPathGraph(file.features.pathGraph);
-      resetPathsState();
-      restoreLatticeState(lattice);
-      setPathGraph(graph);
+      setPathGraph(readPathGraph(file.features.pathGraph));
       break;
     }
     case ROAD_FEATURE:

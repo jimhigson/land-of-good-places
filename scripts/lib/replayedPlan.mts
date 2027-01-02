@@ -7,7 +7,6 @@
  */
 import { readFileSync } from 'node:fs';
 import type { FeatureBuilder } from '../../procgen/boot/featureBuilder.ts';
-import type { RouteDefinition } from '../../src/world/paths.ts';
 import type { ParkFile } from '../../src/world/prebuilt/parkFile.ts';
 
 /** Call before anything drives the plan. */
@@ -18,18 +17,17 @@ export async function replayUpToThePaths(seed: number): Promise<void> {
   (globalThis as { __LGP_RESOLVE_PARK_FILE__?: unknown }).__LGP_RESOLVE_PARK_FILE__ = () => null;
   const { replayDecision } = await import('../../src/world/parkPlan.ts');
   const { setParkPlanSeams } = await import('../../procgen/world/planSolver.ts');
-  // And its paths are the first way tried to each place, so that it stays the
-  // park it is wherever they still do.
-  const { tryWaysFirst } = await import('../../procgen/world/paths.ts');
-  const ways = new Map<string, RouteDefinition['points']>();
-  const find = (at: unknown): void => {
-    if (!at || typeof at !== 'object') return;
-    const route = at as Partial<RouteDefinition>;
-    if (typeof route.name === 'string' && Array.isArray(route.points) && !route.closed) ways.set(route.name, route.points);
-    else for (const inside of Object.values(at)) find(inside);
-  };
-  find(file.features.pathGraph);
-  tryWaysFirst(ways);
+  // The balloon and the picnic stay on their lawns too.
+  const { BALLOON_RADIUS, keepLawns } = await import('../../procgen/world/cheapestPaths/lawns.ts');
+  const { PICNIC_LAYOUTS } = await import('../../src/world/fireworks/picnicPlan.ts');
+  const { balloonSite, picnicSite } = file.answers as unknown as Record<'balloonSite' | 'picnicSite', { x: number; z: number; layout: number } | null>;
+  keepLawns([
+    ...(balloonSite ? [{ id: 'lawn-balloon' as const, x: balloonSite.x, z: balloonSite.z, radius: BALLOON_RADIUS }] : []),
+    ...(picnicSite ? [{ id: 'lawn-picnic' as const, x: picnicSite.x, z: picnicSite.z, radius: PICNIC_LAYOUTS[picnicSite.layout]!.radius }] : []),
+  ]);
+  // `LGP_PATHS_FROM=<file.json>`: a net of paths chosen off a map, which this park's are to be.
+  const from = process.env['LGP_PATHS_FROM'];
+  if (from) (await import('../../procgen/world/cheapestPaths/index.ts')).beginAt((JSON.parse(readFileSync(from, 'utf8')) as { net: Parameters<typeof import('../../procgen/world/cheapestPaths/index.ts').beginAt>[0] }).net);
   const replayed = (real: FeatureBuilder): FeatureBuilder => {
     let placed = false;
     return {

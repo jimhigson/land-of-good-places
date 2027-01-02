@@ -10,7 +10,7 @@ import {
 import type { TrainRoute } from './route';
 import { TRACK_CLEARANCE } from './route';
 import type { Bridge } from './bridges';
-import { FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
+import { BETWEEN_PLATFORMS, FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
 import { COPLANAR_SEAM_BAND, PLAYER_RADIUS } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { PALETTE } from '../../core/palette';
@@ -589,49 +589,22 @@ export function buildRailFence(
     }
   }
 
-  // --- 3. the far rail of every platform stays fenced ----------------------
-  // A station's gap exists so a child can board from the platform — the
-  // *park* side. Open on both sides (as it first shipped), the gap was also
-  // the cheapest way ACROSS the railway, and the tap-to-move router found
-  // it: once issue #241 spread the plots to both sides of the loop, walks
-  // to anything beyond it cut straight over the rails at a platform
-  // (`check:park`'s route.crossesRail). Crossing belongs to bridges;
-  // boarding belongs to platforms; so the platform's far side carries the
-  // same fence as any closed stretch, with no break — if a bridge happens to
-  // stand in a platform's window, the run goes on under its deck as it does
-  // anywhere else a deck crosses it.
-  //
-  // **And the track along it is closed to routes** (`linkClosure`), on that
-  // far half. The fence alone kept them out only until her own routes could
-  // hop it (#979): then the station was the cheapest way across again, and a
-  // tap across the park took her over this fence and down between it and the
-  // train standing at the platform, where she stuck (`check:tap-dash`, parks 5
-  // and 13). A closure is a sink to her map (`NavGrid`'s `CLOSED_COST`): she
-  // may still tap the track and go there, and no route passes through. Every
-  // hop over this fence lands on it, and it stops short of the platform.
+  // --- 3. nobody is sent over the track between two platforms --------------
+  // A station has a platform either side of the track, and its fence is open on
+  // both: a child boards from either. Open on both sides, the gap is also the
+  // cheapest way ACROSS the railway, and the tap-to-move router found it once
+  // (`check:park`'s route.crossesRail). Crossing belongs to bridges, so **the
+  // track between the platforms is closed to routes** (`linkClosure`) from one
+  // platform's edge to the other's. A closure is a sink to her map (`NavGrid`'s
+  // `CLOSED_COST`): she may still tap the track and go there, and no route
+  // passes through.
   const stationRun = (station: StationSpan) => {
-    route.pointAt(station.distance, point);
-    route.tangentAt(station.distance, tangent);
-    // Same side math as `train/plan.ts`'s `stationStand`: the platform is on
-    // the park side (towards the origin); the fence goes opposite.
-    const parkIsRight = tangent.z * -point.x - tangent.x * -point.z >= 0;
-    const farSide = parkIsRight ? -1 : 1;
     let previous: Post | null = null;
-    let previousTrack: Post | null = null;
     const steps = Math.max(2, Math.ceil((STATION_GAP * 2) / STEP));
     for (let i = 0; i <= steps; i += 1) {
-      const distance = route.wrap(station.distance - STATION_GAP + (STATION_GAP * 2 * i) / steps);
-      route.pointAt(distance, point);
-      route.tangentAt(distance, tangent);
-      const x = point.x + tangent.z * farSide * FENCE_OFFSET;
-      const z = point.z - tangent.x * farSide * FENCE_OFFSET;
-      const post: Post = { x, z, y: terrainHeight(x, z) };
-      posts.push(post);
-      if (previous) link(previous, post);
-      previous = post;
-      const track = beside(distance, farSide * (FENCE_OFFSET / 2));
-      if (previousTrack) linkClosure(previousTrack, track, FENCE_OFFSET / 2 - FENCE_HALF_THICKNESS);
-      previousTrack = track;
+      const here = beside(route.wrap(station.distance - STATION_GAP + (STATION_GAP * 2 * i) / steps), 0);
+      if (previous) linkClosure(previous, here, BETWEEN_PLATFORMS);
+      previous = here;
     }
   };
   for (const station of stations) stationRun(station);

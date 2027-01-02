@@ -12,7 +12,7 @@ import { ANCHORS } from '../../world/anchors';
 import { PLAZA, type RouteDefinition } from '../../world/paths';
 import { ROUTES, routeCurve } from '../../world/pathGraph';
 import { STALL_STANDS } from '../../minigames/stallPlacement';
-import { TRAIN_PLAN } from '../../world/train/plan';
+import { TRAIN_PLAN, platformsOf } from '../../world/train/plan';
 import { SPACE_GARDEN, spaceAt, type SpaceId } from '../../world/spaces';
 import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../../world/entrance/layout';
 import { STAND_SEARCH_REACH, TOP_REFERENCE, type NavGrid } from '../../world/NavGrid';
@@ -202,7 +202,7 @@ function buildSeeds(): NodeSeed[] {
 
   // 4. The train stations: the stand (a place worth waiting at) and its
   // approach point, where the spur turns onto the platform.
-  for (const station of TRAIN_PLAN.stations) {
+  for (const station of TRAIN_PLAN.stations.flatMap(platformsOf)) {
     add(station.approachX, station.approachZ, false);
     add(station.standX, station.standZ, true);
   }

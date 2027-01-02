@@ -850,7 +850,7 @@ function isPlantable(
  * ground (`scripts/measure-bush-space.mts`) asks the same gate rather than a
  * copy of it. `null` means plantable.
  */
-function plantableRefusal(
+export function plantableRefusal(
   x: number,
   z: number,
   clearance: number,
@@ -898,7 +898,7 @@ function insideAnyAnchor(x: number, z: number, margin: number): boolean {
  * built park; on the canonical seed the nearest pink wall stood **0.14 m** from
  * the centre line, which is a wall through the train.
  */
-function runIsClear(x1: number, z1: number, x2: number, z2: number): boolean {
+export function runIsClear(x1: number, z1: number, x2: number, z2: number): boolean {
   const steps = Math.max(4, Math.ceil(Math.hypot(x2 - x1, z2 - z1) / 0.5));
   for (let i = 0; i <= steps; i += 1) {
     const t = i / steps;
@@ -1264,7 +1264,7 @@ interface BorderAnchor {
  * 3.2 m it kept from a plot and no wall in any park could come nearer than
  * that. See {@link isPlantable}'s own `pathClearance` parameter.
  */
-const WALL_PAVING_CLEARANCE = WALL_HALF_WIDTH.stone + 0.04;
+export const WALL_PAVING_CLEARANCE = WALL_HALF_WIDTH.stone + 0.04;
 
 
 /**

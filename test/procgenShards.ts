@@ -127,7 +127,6 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/geo/boundaryDistance.test.ts',
     'test/procgen/acceptedPark.test.ts',
     'test/procgen/pooledAttempts.test.ts',
-    'test/procgen/gridAxes.test.ts',
     'test/procgen/pavingLegibility.test.ts',
     'test/spookyJumpscare.test.ts',
     'test/keebDinner.test.ts',

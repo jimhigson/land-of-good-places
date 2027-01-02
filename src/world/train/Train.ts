@@ -8,7 +8,7 @@ import type { Physics } from '../../physics/Physics';
 import type { RideCamera } from '../../core/RideCamera';
 import type { TrainRoute } from './route';
 import { TRACK_CLEARANCE } from './route';
-import type { Station } from './station';
+import type { Platform, Station } from './station';
 import { rideFrame } from '../rail/sweptRail';
 import { SmokePuffs } from './puffs';
 import {
@@ -254,6 +254,8 @@ export class Train {
   private clearFor = Infinity;
   private dwellRemaining = 0;
   private stoppedStop: number | null = null;
+  /** Which side of the track she got on from: the side she gets off on, unless she says ({@link Platform.side}). */
+  private boardedFrom: 1 | -1 = 1;
   private nextStop = 0;
   /** Seconds it has stood still behind the train ahead, short of its platform. */
   private heldFor = 0;
@@ -470,6 +472,7 @@ export class Train {
     if (!station || !standsOn(station)) return false;
 
     seat.taken = 'player';
+    this.boardedFrom = station.platformNear(player.position.x, player.position.z).side;
     this.playerRiding = true;
     this.playerBoardedAt = elapsed;
     // Her eye goes into this train's seat: one view, mounted in whichever train she boards.
@@ -511,11 +514,11 @@ export class Train {
     this.alight(player);
   }
 
-  /** "Get off, please." Ignored while the train is moving — there is nowhere to step. */
-  requestAlight(): void {
+  /** "Get off, please", on to `platform` if she chose one. Ignored while the train is moving — there is nowhere to step. */
+  requestAlight(platform?: Platform): void {
     const player = this.line.rider;
     if (!player || !this.playerRiding || this.stoppedStop === null) return;
-    this.alight(player);
+    this.alight(player, true, platform);
   }
 
   /** Its run along the loop, this frame: speed, the stations, the line ahead. */
@@ -644,7 +647,9 @@ export class Train {
       }
       if (!station) continue;
       this.route.pointAt(station.distance, this.point);
-      character.setCarriedPose(this.seatWorld.x + station.standX - this.point.x, this.seatWorld.z + station.standZ - this.point.z);
+      // Some off one side and some off the other, by their seats.
+      const { standX, standZ } = station.platforms[seatNumber % 2]!;
+      character.setCarriedPose(this.seatWorld.x + standX - this.point.x, this.seatWorld.z + standZ - this.point.z);
     }
     for (const character of characters) {
       const seatNumber = (character.driver as Partial<TrainPassenger>).trainSeat;
@@ -763,17 +768,18 @@ export class Train {
    * along. `lock` keeps her from being put straight back on until it pulls
    * out; not when the train is not there to pull out.
    */
-  private alight(player: Player, lock = true): void {
+  private alight(player: Player, lock = true, chosen?: Platform): void {
     const seat = this.seats[PLAYER_SEAT];
     if (seat) seat.taken = null;
     this.playerRiding = false;
     this.boardingLocked = lock;
     const station = this.line.stations[this.stoppedStop ?? this.nextStop] ?? null;
+    const platform = chosen ?? station?.platforms.find(({ side }) => side === this.boardedFrom);
     // The platform stand is already a genuine exit — `train/plan.ts` solves it
     // clear of every plot — and `endRide`'s put-down rule still checks it.
     player.endRide(
-      station
-        ? { x: station.standX, y: station.surfaceY, z: station.standZ, facing: Math.atan2(-station.standX, -station.standZ) }
+      platform
+        ? { x: platform.standX, y: platform.surfaceY, z: platform.standZ, facing: platform.facing }
         : { x: player.position.x, y: player.position.y, z: player.position.z },
     );
     this.line.onRideChange?.(false);

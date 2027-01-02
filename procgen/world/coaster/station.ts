@@ -54,7 +54,7 @@ const LEVEL_TOLERANCE = 0.05;
 export class NoRoomForCruiserStation extends Error {}
 
 /** How far either way along the station's flat the deck may sit from where the loop stops. */
-const SHIFTS = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5] as const;
+export const STATION_SHIFTS = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5] as const;
 /** How finely the areas are sampled, and the radius each sample asks. */
 const SAMPLE_STEP = 0.5;
 const SAMPLE_RADIUS = 0.3;
@@ -71,6 +71,8 @@ export function planCruiserStation(
    * the loop's stop was derived from it, so one pose stands squarely on it.
    */
   plot?: { readonly x: number; readonly z: number },
+  /** Where the path from its way out begins (`wayOut.ts`). */
+  leave: { readonly x: number; readonly z: number } = arrive,
 ): CruiserStationPose {
   const at0 = route.stationDistance;
   const p0 = route.pointAt(at0);
@@ -82,7 +84,7 @@ export function planCruiserStation(
   const pick: { best: { pose: CruiserStationPose; walk: number } | null } = { best: null };
   for (const side of [arriveSide, -arriveSide as 1 | -1]) {
     if (!plot) pick.best = null;
-    for (const shift of SHIFTS) {
+    for (const shift of STATION_SHIFTS) {
       // The deck must ride the flat; the staircase may reach past it (it is beside the track, below it).
       if (Math.abs(shift) + STATION_PLATFORM_HALF_LENGTH > STATION_FLAT - 0.2) continue;
       // The track must be level with the deck all along it. Off the station
@@ -102,7 +104,7 @@ export function planCruiserStation(
           refusals.push(`side ${side} shift ${shift} end ${end}: the track bends too much between the two platforms there`);
           continue;
         }
-        const why = refusal(pose, arrive, world, route.pointAt(pose.at).y - STATION_HEIGHT, route, cartHalfWidth);
+        const why = refusal(pose, arrive, world, route.pointAt(pose.at).y - STATION_HEIGHT, route, cartHalfWidth, leave);
         if (typeof why === 'string') {
           refusals.push(`side ${side} shift ${shift} end ${end}: ${why}`);
           continue;
@@ -176,6 +178,7 @@ function refusal(
   base: number,
   route: StationRoute,
   cartHalfWidth: number,
+  leave: { readonly x: number; readonly z: number },
 ): string | StationWalks {
   const spot = { x: 0, z: 0 };
   const footRefused = stairFootRefusal(pose, base, world.groundAt);
@@ -230,8 +233,8 @@ function refusal(
       }
     }
     return walkClimbs(way);
-  }, (paving, side) => approachPavingRefusal(paving, side, world));
-  return typeof walks === 'string' ? walks : (pathEndLeftBehind(walks, arrive, world) ?? walks);
+  }, (paving, side) => approachPavingRefusal(paving, side, world), [leave.x, leave.z]);
+  return typeof walks === 'string' || leave !== arrive ? walks : (pathEndLeftBehind(walks, arrive, world) ?? walks);
 }
 
 /**

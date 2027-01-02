@@ -12,7 +12,7 @@ import { railRacePlanFrom, type RailRaceDecision } from '../railRace/plan';
 import type { SolvedCrossingSites } from '../train/crossingSite';
 import { TrainRoute } from '../train/route';
 import type { PlannedStation } from '../train/plan';
-import type { LatticeStateSnapshot, PathGraph } from '../paths';
+import type { PathGraph } from '../paths';
 import type { WorldDecisions } from '../worldPhase';
 import type { BridgeDecision } from '../train/bridgeFootprint';
 import type { Claim, ClaimKind, FeatureContribution } from '../../boot/groundClaims';
@@ -70,8 +70,6 @@ export interface SlideRecord {
 
 export interface PathGraphRecord {
   readonly graph: Json;
-  /** The street paving the path search left in `paths.ts`, which the drawn paths read. */
-  readonly lattice: Json;
 }
 
 export interface ParkFile {
@@ -161,7 +159,6 @@ export interface DecidedPlan {
   readonly railRaceBars: RailRaceDecision;
   readonly crossings: SolvedCrossingSites;
   readonly pathGraph: PathGraph;
-  readonly pathLattice: LatticeStateSnapshot;
   readonly planOrder: readonly string[];
   readonly world: WorldDecisions;
   /** Every {@link BUILT_DECISIONS} value, as the searches returned it. */
@@ -290,11 +287,8 @@ export function readCrossings(record: Json): SolvedCrossingSites {
   return unplain(record, 'crossings') as SolvedCrossingSites;
 }
 
-export function readPathGraph(record: PathGraphRecord): { graph: PathGraph; lattice: LatticeStateSnapshot } {
-  return {
-    graph: unplain(record.graph, 'pathGraph') as PathGraph,
-    lattice: unplain(record.lattice, 'pathGraph.lattice') as LatticeStateSnapshot,
-  };
+export function readPathGraph(record: PathGraphRecord): PathGraph {
+  return unplain(record.graph, 'pathGraph') as PathGraph;
 }
 
 // -------------------------------------------------------------- the world

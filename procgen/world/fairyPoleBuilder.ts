@@ -9,7 +9,7 @@ import { distanceToBuiltSolids, pointStandsOnABridgeRamp } from '../../src/world
 import { PLAYER_RADIUS } from '../../src/core/constants';
 import { CatmullRomCurve3, Vector3 } from 'three';
 import { terrainHeight, upAt } from '../../src/world/terrain';
-import { plazaVerge } from './paths';
+import { plazaVerge } from './pathGround';
 import { TAU } from '../../src/core/mathUtils';
 import { PLAZA } from '../../src/world/paths';
 import { isOnPath, pathCentreline } from '../../src/world/pathGraph';
@@ -190,7 +190,7 @@ function fairyRingRadius(): number {
  * than the number it replaces (1.52 m against 1.20 m), so no pole that used to
  * be refused is now allowed through.
  */
-const POLE_PAVING_CLEARANCE = POLE_RADIUS + PLAYER_RADIUS * 2;
+export const POLE_PAVING_CLEARANCE = POLE_RADIUS + PLAYER_RADIUS * 2;
 
 
 /**

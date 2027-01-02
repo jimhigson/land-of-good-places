@@ -63,7 +63,7 @@ const ENVELOPE_ROOM = BALLOON_ENVELOPE_RADIUS + 1.5;
 /** The most the lawn may rise or fall across the deck, metres. */
 const MOST_UNEVEN = 0.3;
 /** The share of the way out to the wall the best spot stands at: out towards the edge, with room round it. */
-const BEST_SHARE = 0.78;
+export const BEST_SHARE = 0.78;
 /** The grid the spots are tried on, metres. */
 const GRID = 1;
 
@@ -84,8 +84,12 @@ export interface SiteAsk {
   readonly claims: GroundClaims | null;
   /** What is drawn, and how tall (`obstacles.ts`). */
   readonly drawn: ObstacleTops;
+  /** Of that, only what can hang over ground no one else may stand on: garlands and rails. Asked on the ground kept for it. */
+  readonly overhead?: ObstacleTops;
   /** Every other tap target in the park, to keep off. */
   readonly targets: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[];
+  /** Where its lawn was chosen, before the paths. */
+  readonly near?: { readonly x: number; readonly z: number };
   /** Points along rails that run overhead (the Skyride's), to keep from under. */
   readonly rails: readonly { readonly x: number; readonly z: number }[];
 }
@@ -95,6 +99,11 @@ export interface SiteSearch {
   readonly site: BalloonSite | null;
   readonly tried: number;
   readonly refusals: Readonly<Record<string, number>>;
+}
+
+/** The middle of a round piece of claimed ground. */
+export function middleOf(claim: Claim | undefined): { readonly x: number; readonly z: number } | null {
+  return claim?.shape.shape === 'disc' ? claim.shape : null;
 }
 
 export function findBalloonSite(ask: SiteAsk): SiteSearch {
@@ -111,6 +120,9 @@ export function findBalloonSite(ask: SiteAsk): SiteSearch {
       spots.push({ x, z, score: Math.abs(share - BEST_SHARE) });
     }
   }
+  // Where ground is kept for it already, there or as near as will do: a path leads there.
+  const keptFor = ask.near ?? middleOf(ask.claims?.claimsOf(BALLOON_FEATURE)[0]);
+  if (keptFor) for (const spot of spots) spot.score = Math.hypot(spot.x - keptFor.x, spot.z - keptFor.z);
   spots.sort((a, b) => a.score - b.score);
   let tried = 0;
   for (const spot of spots) {
@@ -263,9 +275,13 @@ function refusalAt(ask: SiteAsk, x: number, z: number): string | null {
     const a = (k / 8) * Math.PI * 2;
     if (Math.abs(groundRadiusAt(x + Math.sin(a) * DECK_RADIUS, z + Math.cos(a) * DECK_RADIUS) - middle) > MOST_UNEVEN) return 'not level';
   }
-  // Nothing drawn over the deck taller than a tuft, nor anything in the envelope's way.
-  if (ask.drawn.topNear(x, z, DECK_RADIUS + 0.5) > middle + 1) return 'something drawn on it';
-  if (ask.drawn.topNear(x, z, ENVELOPE_ROOM) > middle + 2.5) return 'something drawn over it';
+  // Nothing drawn over the deck taller than a tuft, nor anything in the envelope's way. The reading is by 2 m cells, and
+  // takes in what stands up to 3 m outside the round asked about: where the ground was kept for it before anything was
+  // planted, the claims have kept it clear to the centimetre, so only what hangs over it is left to ask.
+  const kept = middleOf(ask.claims?.claimsOf(BALLOON_FEATURE)[0]);
+  const drawn = ask.overhead && kept?.x === x && kept.z === z ? ask.overhead : ask.drawn;
+  if (drawn.topNear(x, z, DECK_RADIUS + 0.5) > middle + 1) return 'something drawn on it';
+  if (drawn.topNear(x, z, ENVELOPE_ROOM) > middle + 2.5) return 'something drawn over it';
   if (!ask.physics.groundClear(x, z, DECK_RADIUS + ROOM_ROUND_IT, COLUMN)) return 'something solid round it';
   return null;
 }

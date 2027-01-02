@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { registerPlanCache } from '../../boot/planCaches';
 import type { TrainRoute } from './route';
 import { planPart } from '../parkPlan';
+import { PLATFORM_OFFSET } from './clearance';
 
 /**
  * The rail plan — the railway as *data*, solved at module load from the park
@@ -48,6 +49,41 @@ export interface PlannedStation {
   readonly leadZ: number;
 }
 
+/** How much further from the track a path turns on to the far platform, metres: the track may bend towards it there. */
+const OFF_THE_BEND = 0.6;
+
+/** One side of a station, as a place to walk to: a {@link PlannedStation}'s own fields say what each is. */
+export interface PlannedPlatform {
+  /** `station-0`, and `station-0-far` across the track from it. */
+  readonly id: string;
+  readonly standX: number;
+  readonly standZ: number;
+  readonly approachX: number;
+  readonly approachZ: number;
+  readonly leadX: number;
+  readonly leadZ: number;
+}
+
+/**
+ * **A station's two platforms, one each side of the track** (Jim, 1 January
+ * 2027: *"all train stations have a platform on both sides of the track, which
+ * means they are a path destination on both sides"*). The planned one is on the
+ * side of the middle of the park; the other is the same across the rails.
+ */
+export function platformsOf(station: PlannedStation): readonly [PlannedPlatform, PlannedPlatform] {
+  const { index, standX, standZ, approachX, approachZ, leadX, leadZ } = station;
+  const out = Math.hypot(leadX - standX, leadZ - standZ);
+  const [x, z] = [(leadX - standX) / out, (leadZ - standZ) / out];
+  const over = (px: number, pz: number, by: number): [number, number] => [px - x * by, pz - z * by];
+  const [farX, farZ] = over(standX, standZ, PLATFORM_OFFSET * 2);
+  const [farApproachX, farApproachZ] = over(approachX, approachZ, PLATFORM_OFFSET * 2 + OFF_THE_BEND);
+  const [farLeadX, farLeadZ] = over(farX, farZ, out);
+  return [
+    { id: `station-${index}`, standX, standZ, approachX, approachZ, leadX, leadZ },
+    { id: `station-${index}-far`, standX: farX, standZ: farZ, approachX: farApproachX, approachZ: farApproachZ, leadX: farLeadX, leadZ: farLeadZ },
+  ];
+}
+
 /** Clear of every plot's bounding circle by `radius` — the pure counterpart
  * of the old `collision.isClearCircle`. Trees no longer count: they are
  * seeded *after* this plan now, and keep off the railway rather than the
@@ -59,7 +95,7 @@ export interface PlannedStation {
 export { clearOfPlots } from '../parkLayout';
 
 /** The waiting spot beside the platform at `distance` — same side math the
- * station builder uses: the park side, 2.15 m off the centre line. */
+ * station builder uses: the park side, {@link PLATFORM_OFFSET} off the centre line. */
 export function stationStand(
   route: TrainRoute,
   distance: number,
@@ -71,8 +107,8 @@ export function stationStand(
   const parkIsRight = rightX * -centre.x + rightZ * -centre.z >= 0;
   const side = parkIsRight ? 1 : -1;
   return {
-    standX: centre.x + rightX * side * 2.15,
-    standZ: centre.z + rightZ * side * 2.15,
+    standX: centre.x + rightX * side * PLATFORM_OFFSET,
+    standZ: centre.z + rightZ * side * PLATFORM_OFFSET,
   };
 }
 

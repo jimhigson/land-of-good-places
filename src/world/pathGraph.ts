@@ -7,7 +7,6 @@ import {
   WIDEST_SPUR_WIDTH,
 } from '../core/constants';
 import {
-  addPathRibbon,
   addRibbonStrip,
   GeometryBuilder,
   KERB_SHOWS,
@@ -21,7 +20,8 @@ import {
   standsOnEdge,
 } from './pathSurface';
 import { kerbRuns, madeRoom, type KerbRun } from './kerbLine';
-import { kerbAt, kerbStrip, kerbUnderfoot } from './kerbStones';
+import { PavedShape, discStrip, stripsOf, tapered, type Strip } from './pavedShape';
+import { kerbStrip, kerbUnderfoot } from './kerbStones';
 import { smoothstep } from '../core/mathUtils';
 import { dustsKerb, snowDriftsOn } from './lyingSnow';
 import { terrainHeight, upAt } from './terrain';
@@ -36,7 +36,6 @@ import {
   PLAZA,
   pointStandsOnABridgeRamp,
   routeCurve,
-  type LatticeStateSnapshot,
   type PathEdge,
   type PathGraph,
   type PathNode,
@@ -44,6 +43,10 @@ import {
 } from './paths';
 import { PARK_LAYOUT, doorApronOf } from './parkLayout';
 import { ferrisApproach } from '../minigames/ferrisWheel/approach';
+import { boothBoxFor } from '../minigames/boothFootprint';
+import { STALL_PLACEMENTS, STALL_STANDS } from '../minigames/stallPlacement';
+import { FENCE_OFFSET } from './train/clearance';
+import { TRAIN_PLAN } from './train/plan';
 
 /**
  * **The one Catmull-Rom every consumer of a route's drawn shape builds.**
@@ -87,7 +90,6 @@ import { parkSolver } from './prebuilt/solverPort';
  */
 export interface DesireStreets {
   readonly edges: readonly PathEdge[];
-  readonly lattice: LatticeStateSnapshot;
   /** Scraps of lawn paved over once the streets were down. A park solved before they were has none. */
   readonly fills?: readonly PavedScrap[];
 }
@@ -286,8 +288,11 @@ export function distanceToPath(x: number, z: number): number {
     if (beyond(block, x, z, best + block.halfWidth)) continue;
     best = nearerPaving(samples, block.from, block.to, x, z, best);
   }
-  return best;
+  // The corners between paths are filled out to a curve, and the stalls stand on paving of their own.
+  return best > -0.5 && best < FILLED_WITHIN ? Math.min(best, -pavedShape().within(x, z)) : best;
 }
+/** Further from every path than this, metres, no corner between them is filled. */
+const FILLED_WITHIN = 3.5;
 
 /** Neighbours in {@link samples}, and a circle round them and the sample before them, so the strip to the first is inside it too. */
 interface SampleBlock {
@@ -302,6 +307,8 @@ interface SampleBlock {
 
 const SAMPLES_TO_A_BLOCK = 24;
 let blocks: readonly SampleBlock[] | null = null;
+/** All the paving as one shape, from {@link samples}; forgotten as {@link blocks} are. */
+let shape: PavedShape | null = null;
 
 /**
  * {@link samples} in stretches, so that a question asked tens of thousands of
@@ -403,8 +410,81 @@ export function layPaths(): void {
 function layRoutes(): void {
   samples.length = 0;
   blocks = null;
+  shape = null;
   nextRun = 0;
   for (const route of ROUTES) laySamples(route, route.width);
+  taperWidths();
+}
+
+/** A wide path comes in little by little to the narrower ones it runs on into: not at a door, whose paving is as wide, nor beside a bridge. */
+function taperWidths(): void {
+  const runs = runsOf(samples);
+  const atADoor = new Set(doorAprons().map(({ name }) => name.replace(/^(door|apron)-/, '')));
+  const doors = PATH_GRAPH.nodes.filter(({ id, kind }) => kind === 'gate' || kind === 'station' || atADoor.has(id));
+  const widths = tapered(runs, (x, z) =>
+    Math.hypot(x - PLAZA.x, z - PLAZA.z) < PLAZA.radius || doors.some((node) => Math.hypot(x - node.x, z - node.z) < 0.5) || pointStandsOnABridgeRamp(x, z, NO_TAPER_BY_A_BRIDGE));
+  const all = widths.flat();
+  samples.forEach((sample, i) => { samples[i] = { ...sample, halfWidth: all[i]! }; });
+}
+/** Metres. */
+const NO_TAPER_BY_A_BRIDGE = 12;
+
+const runsOf = (of: readonly PathSample[]): PathSample[][] => {
+  const runs: PathSample[][] = [];
+  of.forEach((sample, i) => { if (of[i - 1]?.run === sample.run) runs.at(-1)!.push(sample); else runs.push([sample]); });
+  return runs;
+};
+
+/** The paving a stall stands on, beyond it at the sides and the back, metres. */
+const ROUND_A_STALL = 0.45;
+/** A stall wider than this either side of its middle is a house, with its own door and ground. */
+const WIDEST_STALL = 2.6;
+
+/** The paving under every stall, out to where she stands at it (Jim, 2 Jan 2027: *"should be standing at the end of a path, with the path actually under it"*). */
+function stallStands(): Strip[] {
+  return STALL_STANDS.flatMap(({ id, x, z }, k): Strip[] => {
+    const box = boothBoxFor(id);
+    const { position: [px, pz], facing } = (STALL_PLACEMENTS as Readonly<Record<string, { readonly position: readonly [number, number]; readonly facing: number }>>)[id]!;
+    if (box.halfWidth > WIDEST_STALL) return [];
+    const [dx, dz] = [Math.sin(facing), Math.cos(facing)];
+    const to = Math.max(box.front + ROUND_A_STALL, (x - px) * dx + (z - pz) * dz);
+    const from = box.back - ROUND_A_STALL;
+    const half = box.halfWidth + ROUND_A_STALL;
+    return [{ ax: px + dx * from, az: pz + dz * from, bx: px + dx * to, bz: pz + dz * to, half, halfB: half, squareA: true, squareB: true, owner: STALL_STAND_OWNER_BASE - k }];
+  });
+}
+const STALL_STAND_OWNER_BASE = -200_000;
+
+/** May a corner between paths be filled here: off the bridges, the gateway, the railway and anything built. */
+function mayFill(x: number, z: number): boolean {
+  if (!discMayBeLaid(x, z, 0.1) || distanceToBuiltSolids(x, z, false) < PATH_KERB_OVERHANG) return false;
+  const route = TRAIN_PLAN.route;
+  const rail = route.flatPointAt(route.distanceNear(x, z), { x: 0, z: 0 });
+  return Math.hypot(x - rail.x, z - rail.z) > FENCE_OFFSET + PATH_KERB_OVERHANG;
+}
+
+/** Every path, door, stall and the plaza, as one ({@link PavedShape}). */
+function pavedShape(): PavedShape {
+  if (shape) return shape;
+  const runs = runsOf(samples);
+  const aprons = doorAprons();
+  const unwalked = aprons.flatMap((apron, k) => (apron.walkable ? [] : [{ k, line: drawnSamplesFor([apron]) }]));
+  const walkable = aprons.flatMap((apron, k) => (apron.walkable ? [k] : []));
+  const square = PATH_GRAPH.nodes.filter(({ kind }) => kind === 'gate' || kind === 'station');
+  const lines = [...runs, ...unwalked.map(({ line }) => line)];
+  /** A path's end is square, unless another goes on from it. */
+  const ends = (line: readonly PathSample[], p: PathSample): boolean =>
+    square.some((node) => Math.hypot(node.x - p.x, node.z - p.z) < 0.5) ||
+    !lines.some((other) => other !== line && other.some((q, i) => i > 0 && distanceToSegment(p.x, p.z, other[i - 1]!.x, other[i - 1]!.z, q.x, q.z) < 0.35));
+  const strips: Strip[] = [discStrip(PLAZA, PLAZA_OWNER), ...stallStands()];
+  runs.forEach((line, r) => {
+    const apron = walkable[r - ROUTES.length];
+    const owner = r < ROUTES.length ? r : apron !== undefined ? DOOR_APRON_OWNER_BASE - apron : JUNCTION_OWNER_BASE - r;
+    if (line.length === 1) strips.push(discStrip({ x: line[0]!.x, z: line[0]!.z, radius: line[0]!.halfWidth }, owner));
+    else strips.push(...stripsOf(line, owner, r >= ROUTES.length ? false : ends(line, line[0]!), r >= ROUTES.length ? true : ends(line, line.at(-1)!)));
+  });
+  for (const { k, line } of unwalked) strips.push(...stripsOf(line, DOOR_APRON_OWNER_BASE - k, false, true));
+  return (shape = new PavedShape(strips, mayFill));
 }
 
 const pavedScraps = (): readonly PavedScrap[] => (desire?.on === planPart('pathGraph') ? desire.fills : []);
@@ -412,6 +492,7 @@ const pavedScraps = (): readonly PavedScrap[] => (desire?.on === planPart('pathG
 function layScraps(): void {
   for (const { x, z, radius } of pavedScraps()) samples.push({ x, z, halfWidth: radius, run: nextRun++ });
   blocks = null;
+  shape = null;
 }
 
 function layDoorAprons(): void {
@@ -490,20 +571,6 @@ function kerbOpenings({ bridgeAt, crossings }: PathGround): PavedDisc[] {
   return openings;
 }
 
-/** Is `(x, z)` in the border beside the paving where one of `runs` is laid? */
-function besideStones(runs: readonly KerbRun[]): (x: number, z: number) => boolean {
-  const held = new Set<string>();
-  const cell = 0.25;
-  for (const run of runs) {
-    for (let along = 0; along <= run.long; along += cell / 2) {
-      const { x, z, outX, outZ } = kerbAt(run, along);
-      const long = Math.hypot(outX, outZ);
-      for (let off = -0.1; off <= PATH_KERB_OVERHANG + 0.1; off += cell / 2) held.add(`${Math.round((x + (outX * off) / long) / cell)},${Math.round((z + (outZ * off) / long) / cell)}`);
-    }
-  }
-  return (x, z) => held.has(`${Math.round(x / cell)},${Math.round(z / cell)}`);
-}
-
 /** The two drawn layers' triangles as feet meet them ({@link DrawnPaths.underfoot}). */
 function underfootOf(surface: BufferGeometry, kerb: BufferGeometry, camber: Camber, runs: readonly KerbRun[]): BufferGeometry {
   const positions: number[] = [];
@@ -559,44 +626,15 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   ROUTES.forEach((route, owner) => {
     const curve = routeCurve(route);
     const divisions = pathDivisions(curve);
-    addPathRibbon(surface, curve, route.width, divisions, PATH_SURFACE_LIFT, discMayBeLaid);
-    own(surfaceOwners, surface, owner);
     addRibbonKerb(kerb, curve, route.width, PATH_KERB_OVERHANG, divisions, PATH_KERB_LIFT);
     own(kerbOwners, kerb, owner);
   });
-
-  addDisc(surface, PLAZA.x, PLAZA.z, PLAZA.radius, 48, 5, PATH_SURFACE_LIFT);
-  own(surfaceOwners, surface, PLAZA_OWNER);
-  addAnnulusKerb(kerb, PLAZA.x, PLAZA.z, PLAZA.radius, PLAZA.radius + PATH_KERB_OVERHANG * 2, 48, PATH_KERB_LIFT);
-  own(kerbOwners, kerb, PLAZA_OWNER);
 
   // Where route ends meet, the paving they leave between their square-cut
   // ends — see `junctionAprons`.
   const aprons = junctionAprons(ROUTES)
     .map((apron) => clearOfBooths(apron))
     .filter((apron): apron is JunctionApron => apron !== null && discMayBeLaid(apron.x, apron.z, apron.radius));
-  aprons.forEach((apron, k) => {
-    addDisc(surface, apron.x, apron.z, apron.radius, JUNCTION_APRON_SEGMENTS, 1, PATH_SURFACE_LIFT);
-    own(surfaceOwners, surface, JUNCTION_OWNER_BASE - k);
-    addAnnulusKerb(
-      kerb,
-      apron.x,
-      apron.z,
-      apron.radius,
-      apron.radius + PATH_KERB_OVERHANG,
-      JUNCTION_APRON_SEGMENTS,
-      PATH_KERB_LIFT,
-    );
-    own(kerbOwners, kerb, JUNCTION_OWNER_BASE - k);
-  });
-
-  // Scraps of lawn between paths, paved over. All round each is paving, so it
-  // has no kerb, and it hides the kerb that was round the grass.
-  pavedScraps().forEach((scrap, k) => {
-    addDisc(surface, scrap.x, scrap.z, scrap.radius, JUNCTION_APRON_SEGMENTS, 2, PATH_SURFACE_LIFT);
-    own(surfaceOwners, surface, JUNCTION_OWNER_BASE - aprons.length - k);
-  });
-
   // Where a door stands at the back of a recess past its doormat, the paving
   // on to it — see `doorAprons`.
   // Owners of paving that is drawn but never walked on — see `doorAprons`.
@@ -615,8 +653,6 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
     }
     const curve = routeCurve(apron);
     const divisions = pathDivisions(curve);
-    addPathRibbon(surface, curve, apron.width, divisions, PATH_SURFACE_LIFT, discMayBeLaid);
-    own(surfaceOwners, surface, DOOR_APRON_OWNER_BASE - k);
     addRibbonKerb(kerb, curve, apron.width, PATH_KERB_OVERHANG, divisions, PATH_KERB_LIFT);
     own(kerbOwners, kerb, DOOR_APRON_OWNER_BASE - k);
   });
@@ -625,12 +661,26 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   layScraps();
   publishPaths();
 
-  // The stones go round the outside of all of it; the flat border is only where they are not.
-  const runs = madeRoom(kerbRuns(planOf(surface), kerbOpenings(ground)));
-  const stoned = besideStones(runs);
+  const whole = pavedShape();
+  whole.cut(
+    (x, z) => {
+      const vertex = surface.vertexCount;
+      surface.vertex(x, terrainHeight(x, z) + PATH_SURFACE_LIFT, z, x / 6, z / 6);
+      surfaceVertexOwners.push(whole.ownerAt(x, z));
+      return vertex;
+    },
+    (a, b, c) => surface.triangle(a, b, c),
+  );
+  for (let t = 0; t < surface.triangleCount; t += 1) surfaceOwners.push(surfaceVertexOwners[surface.triangleAt(t)[0]]!);
+  decorativeOwners.push(...STALL_STANDS.map((_, k) => STALL_STAND_OWNER_BASE - k));
+
+  // The stones go round the outside of all of it; the flat border is only at the openings in them.
+  const openings = kerbOpenings(ground);
+  const runs = madeRoom(kerbRuns(planOf(surface), openings));
   const plain = kerb.keep((t) => {
     const at = kerb.triangleAt(t).map((i) => kerb.planAt(i));
-    return !stoned((at[0]![0] + at[1]![0] + at[2]![0]) / 3, (at[0]![1] + at[1]![1] + at[2]![1]) / 3);
+    const [x, z] = [(at[0]![0] + at[1]![0] + at[2]![0]) / 3, (at[0]![1] + at[1]![1] + at[2]![1]) / 3];
+    return openings.some((open) => Math.hypot(x - open.x, z - open.z) < open.radius) && whole.within(x, z) < 0.01;
   }).map((t) => kerbOwners[t] as number);
   kerbOwners.splice(0, Infinity, ...plain);
 
@@ -663,7 +713,7 @@ export function buildPaths(ground: PathGround = OPEN_GROUND): DrawnPaths {
   snowDriftsOn(surfaceMesh, (x, z) => {
     let off = Infinity;
     for (const flat of busy) off = Math.min(off, Math.sqrt((x - flat.x) ** 2 + (z - flat.z) ** 2) - flat.radius);
-    return [Math.max(0, camber.within(x, z)), smoothstep(1, 4, off) + 0.5 * smoothstep(12, 30, off)];
+    return [Math.max(0, whole.within(x, z)), smoothstep(1, 4, off) + 0.5 * smoothstep(12, 30, off)];
   });
 
   // Owners: an index into `ownerNames` (a route), or negative — the plaza
@@ -723,32 +773,8 @@ function publishPaths(): void {
   // is the safe direction here: a caller stops a hair early and leaves nothing
   // behind, where understating puts two surfaces in one plane.
   // A door's own paving is drawn as well, where she is let in before she walks on it and no sample of it is kept.
-  const upToDoors = drawnSamplesFor(doorAprons().filter(({ walkable }) => !walkable));
   publishDrawnPath((x, z, layer) => {
-    const overhang = layer === 'kerb' ? PATH_KERB_OVERHANG : 0;
-    // The plaza's kerb is an annulus drawn out to `radius + OVERHANG * 2`, not
-    // one overhang — read from the same expression that draws it above rather
-    // than assuming the ribbons' reach applies here too.
-    const plazaReach = PLAZA.radius + (layer === 'kerb' ? PATH_KERB_OVERHANG * 2 : 0);
-    if (Math.hypot(x - PLAZA.x, z - PLAZA.z) < plazaReach) return true;
-    for (const block of sampleBlocks()) {
-      if (beyond(block, x, z, block.halfWidth + overhang)) continue;
-      for (let i = Math.max(1, block.from); i < block.to; i += 1) {
-        const a = samples[i - 1] as PathSample;
-        const b = samples[i] as PathSample;
-        if (a.run !== b.run) continue;
-        const reach = a.halfWidth + overhang;
-        // Beside the segment's own box by more than it reaches: most of them are.
-        const near = reach + 1e-9;
-        if ((x > a.x + near && x > b.x + near) || (x < a.x - near && x < b.x - near)) continue;
-        if ((z > a.z + near && z > b.z + near) || (z < a.z - near && z < b.z - near)) continue;
-        if (distanceToSegment(x, z, a.x, a.z, b.x, b.z) < reach) return true;
-      }
-    }
-    return upToDoors.some((b, i) => {
-      const a = upToDoors[i - 1];
-      return a?.run === b.run && distanceToSegment(x, z, a.x, a.z, b.x, b.z) < b.halfWidth + overhang;
-    });
+    return pavedShape().within(x, z) > (layer === 'kerb' ? -PATH_KERB_OVERHANG : 0);
   });
 }
 
@@ -860,6 +886,7 @@ function recordSamples(curve: CatmullRomCurve3, divisions: number, halfWidth: nu
   nextRun += 1;
   for (const sample of sampleCurve(curve, divisions, halfWidth, run)) samples.push(sample);
   blocks = null;
+  shape = null;
 }
 
 /**
@@ -1042,36 +1069,7 @@ function tuckedIn(
   return tucked;
 }
 
-/** The plaza's kerb: the same idea round a disc, so its middle is not buried. */
-function addAnnulusKerb(
-  builder: GeometryBuilder,
-  cx: number,
-  cz: number,
-  innerRadius: number,
-  outerRadius: number,
-  segments: number,
-  lift: number,
-): void {
-  const first = builder.vertexCount;
-  for (let r = 0; r <= 1; r += 1) {
-    const radiusAt = r === 0 ? innerRadius - KERB_TUCK : outerRadius;
-    for (let s = 0; s <= segments; s += 1) {
-      const angle = (s / segments) * Math.PI * 2;
-      const x = cx + Math.cos(angle) * radiusAt;
-      const z = cz + Math.sin(angle) * radiusAt;
-      // 0 at the outer edge and measured along it, as `addRibbonKerb`'s.
-      builder.vertex(x, terrainHeight(x, z) + lift, z, 1 - r, (angle * outerRadius) / PATH_KERB_OVERHANG);
-    }
-  }
-  const stride = segments + 1;
-  for (let s = 0; s < segments; s += 1) {
-    const a = first + s;
-    builder.quad(a, a + 1, a + stride, a + stride + 1);
-  }
-}
-
 /** Segments round a junction apron: a 1.3-1.8 m disc, so ~25 cm per chord. */
-const JUNCTION_APRON_SEGMENTS = 32;
 
 /** A paved disc where route ends meet. */
 export interface JunctionApron {
@@ -1273,38 +1271,6 @@ function bearingsLeaving(line: readonly PathSample[], x: number, z: number): num
     out.push(Math.atan2(far.z - z, far.x - x));
   }
   return out;
-}
-
-/** A paved circle (the fountain plaza), built as concentric rings. */
-function addDisc(
-  builder: GeometryBuilder,
-  cx: number,
-  cz: number,
-  radius: number,
-  segments: number,
-  rings: number,
-  lift: number,
-): void {
-  const first = builder.vertexCount;
-  for (let r = 0; r <= rings; r += 1) {
-    const radiusAt = (r / rings) * radius;
-    for (let s = 0; s <= segments; s += 1) {
-      const angle = (s / segments) * Math.PI * 2;
-      const x = cx + Math.cos(angle) * radiusAt;
-      const z = cz + Math.sin(angle) * radiusAt;
-      builder.vertex(x, terrainHeight(x, z) + lift, z, x / 6, z / 6);
-    }
-  }
-  const stride = segments + 1;
-  for (let r = 0; r < rings; r += 1) {
-    for (let s = 0; s < segments; s += 1) {
-      const a = first + r * stride + s;
-      const b = a + 1;
-      const c = a + stride;
-      const d = c + 1;
-      builder.quad(a, b, c, d);
-    }
-  }
 }
 
 /** The owner id the plaza's disc and annulus are filed under. */

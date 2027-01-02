@@ -18,7 +18,7 @@
  */
 import type { Physics } from '../../src/physics/Physics';
 import { NavGrid, MAX_ROUTE_WAYPOINTS, type RouteConnector, type RoutePrices } from '../../src/world/NavGrid';
-import { PATH_GRAPH, drawnSamplesFor, isOnPath } from '../../src/world/pathGraph';
+import { PATH_GRAPH, distanceToPath, drawnSamplesFor, isOnPath } from '../../src/world/pathGraph';
 import type { PathNode, RouteDefinition } from '../../src/world/paths';
 import { GARDEN_PLAY_RADIUS } from '../../src/world/parkSize';
 import { GARDEN_PLAY_BOUNDARY } from '../../src/world/boundary';
@@ -211,10 +211,12 @@ export function pavedOnlyLattice(): PavedOnlyLattice {
   const origin = -reachOut + PAVED_CELL / 2;
   const cells = new Uint8Array(side * side);
   for (let cz = 0; cz < side; cz += 1) {
-    for (let cx = 0; cx < side; cx += 1) {
-      if (isOnPath(origin + cx * PAVED_CELL, origin + cz * PAVED_CELL)) {
-        cells[cz * side + cx] = 1;
-      }
+    for (let cx = 0; cx < side; ) {
+      // Nothing changes from paving to lawn nearer than the paving's edge is: every cell up to there is as this one.
+      const off = distanceToPath(origin + cx * PAVED_CELL, origin + cz * PAVED_CELL);
+      const alike = Math.max(1, Math.ceil(Math.abs(off) / PAVED_CELL - 1e-6));
+      if (off < 0) cells.fill(1, cz * side + cx, cz * side + Math.min(side, cx + alike));
+      cx += alike;
     }
   }
   return latticeOf(cells, side, origin);
@@ -381,9 +383,17 @@ export function measureWalk(out: Float32Array, count: number, ax: number, az: nu
     const steps = Math.max(1, Math.ceil(legLength / TRACE_STEP));
     const slice = legLength / steps;
     // Midpoint of each slice, so a slice is counted paved when most of it is.
-    for (let s = 0; s < steps; s += 1) {
-      const t = (s + 0.5) / steps;
-      if (isOnPath(px + (wx - px) * t, pz + (wz - pz) * t)) paved += slice;
+    let alike = 0;
+    let on = false;
+    for (let s = 0; s < steps; s += 1, alike -= 1) {
+      if (alike < 1) {
+        const t = (s + 0.5) / steps;
+        const off = distanceToPath(px + (wx - px) * t, pz + (wz - pz) * t);
+        on = off < 0;
+        // No edge of the paving is nearer than this, so every slice up to there is as this one.
+        alike = Math.max(1, Math.ceil(Math.abs(off) / slice - 1e-6));
+      }
+      if (on) paved += slice;
     }
     length += legLength;
     px = wx;

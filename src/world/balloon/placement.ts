@@ -140,10 +140,13 @@ export function placeBalloon(
 ): BalloonRide | null {
   const { drawn, skyride } = park;
   const site = savedAnswer('balloonSite', () => {
+    const overhead = new DrawnTops(PARK_BOUNDARY.extent, READ_MARGIN);
+    overhead.read([world.fairyLights.group, world.treeLights.group, world.coaster.group, world.railRace.group], []);
     lastBalloonSearch = findBalloonSite({
       physics: world.physics,
       claims: world.groundClaims,
       drawn,
+      overhead,
       targets: lateTapTargets(world, tapZones),
       rails: skyride,
     });

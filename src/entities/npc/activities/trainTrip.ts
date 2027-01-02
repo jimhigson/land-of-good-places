@@ -216,7 +216,7 @@ export class TrainTrip implements Activity {
           this.mode = 'riding';
           this.stopsRidden = 0;
           this.stopsWanted = host.rng.int(1, 2);
-          this.lastSeenStop = this.stop;
+          this.lastSeenStop = service.stops[this.stop]?.station ?? null;
         }
         return true;
       }

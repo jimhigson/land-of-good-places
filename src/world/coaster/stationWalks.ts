@@ -20,6 +20,9 @@ import { STATION_FLIGHT_WIDTH, STATION_PLATFORM_HALF_LENGTH, STATION_PLATFORM_OU
 import { PATH_KERB_OVERHANG } from '../../core/constants';
 import { StationFrame } from './stationFrame';
 
+/** The node where the path from the Skyride's way out begins; the one to its way in ends at its `exit` node. */
+export const SKYRIDE_WAY_OUT = 'out-skyCruiser';
+
 /** A point on the flat world's ground, (x, z). */
 export type WalkPoint = readonly [number, number];
 
@@ -51,6 +54,11 @@ const FEET: Readonly<Record<StationSide, { readonly foot: { readonly x: number; 
 export function stairFootOf(pose: CruiserStationPose, side: StationSide): WalkPoint {
   const { x, z } = stationToWorld(pose, FEET[side].foot.x, FEET[side].foot.z, { x: 0, z: 0 });
   return [x, z];
+}
+
+/** Out in front of a side's stairs, her body clear of the flight, where its walk turns on to the park's grid: `more` further than the least. */
+export function stairTurnOf(pose: CruiserStationPose, ground: StationGround, side: StationSide, kidRadius: number, more = 0): WalkPoint {
+  return drawnAtBase(pose, ground, FEET[side].foot.x, FLIGHTS_FOOT_Z - 2 * kidRadius - more);
 }
 
 /** A side's first riser, middle of the flight, in the flat world: where the paving stops, at the drawn step. */
@@ -283,18 +291,19 @@ export function stationWalks(
   kidRadius: number,
   clear: (walk: readonly WalkPoint[]) => string | null = () => null,
   paved: (paving: readonly WalkPoint[], side: StationSide) => string | null = () => null,
+  /** Where the path from its way out begins, if not where the one to it ends. */
+  leave: WalkPoint = arrive,
 ): StationWalks | string {
-  const arriveRefused = arriveOffTheStation(pose, ground, arrive, kidRadius);
+  const arriveRefused = arriveOffTheStation(pose, ground, arrive, kidRadius) ?? arriveOffTheStation(pose, ground, leave, kidRadius);
   if (arriveRefused) return arriveRefused;
   const walks: Partial<Record<StationSide, WalkPoint[]>> = {};
   for (const side of STATION_SIDES) {
     const foot = stairFootOf(pose, side);
     const riser = stairRiserOf(pose, side);
-    const footX = FEET[side].foot.x;
     let why = '';
     for (const more of RUN_IN_MORE) {
-      const turn = drawnAtBase(pose, ground, footX, FLIGHTS_FOOT_Z - 2 * kidRadius - more);
-      for (const way of gridWays(arrive, turn)) {
+      const turn = stairTurnOf(pose, ground, side, kidRadius, more);
+      for (const way of gridWays(side === 'entry' ? arrive : leave, turn)) {
         const walk = [...way, foot];
         const refused =
           walkOffTheStation(pose, ground, walk, foot, kidRadius) ??

@@ -8,6 +8,7 @@ import { terrainHeight } from '../../../src/world/terrain';
 import { stationSpread } from '../../../src/world/train/clearance';
 import { STATION_SEEDS, STATION_SEED_RADIUS } from '../../../src/world/train/stationSeeds';
 import { stationStand, type PlannedStation } from '../../../src/world/train/plan';
+import { PARK_BOUNDARY } from '../../../src/world/boundary';
 import { registerPlanCache } from '../../../src/boot/planCaches';
 
 // The cruiser's low run, sampled once per decided cruiser; forgotten with it.
@@ -21,6 +22,9 @@ registerPlanCache(() => {
  * **Where the railway's stations stand.** The game reads the stations from the
  * park file; this is build-time only.
  */
+
+/** Ground between a platform's middle and the park's wall, metres: to where its path comes in, and the path. */
+const ROOM_BEHIND = 8;
 
 /** How finely the loop is searched for a stand, metres. */
 const STATION_SEARCH_STEP = 2;
@@ -55,9 +59,13 @@ function standsRoundTheLoop(route: TrainRoute): readonly Stand[] {
     route.tangentAt(distance, tangent);
     route.pointAt(distance, centre);
 
-    const blocked = [-2.6, 0, 2.6].some(
-      (along) => !clearOfPlots(standX + tangent.x * along, standZ + tangent.z * along, 1.7),
-    );
+    // A platform either side of the track, each with room on it and out to where its path comes in.
+    const across = (x: number, z: number): readonly [number, number] => [2 * centre.x - x, 2 * centre.z - z];
+    const [farX, farZ] = across(standX, standZ);
+    const blocked = [[standX, standZ], [farX, farZ]].some(([x, z]) => [-2.6, 0, 2.6].some((along) => {
+      const [px, pz] = [x! + tangent.x * along, z! + tangent.z * along];
+      return !clearOfPlots(px, pz, 1.7) || PARK_BOUNDARY.distanceToEdge(px, pz) < ROOM_BEHIND;
+    }));
     // Where a track runs straight at the middle of the park, a platform beside
     // it walls off its own approach; along the rim it stands open to the park.
     const radius = Math.hypot(centre.x, centre.z) || 1;
@@ -65,9 +73,9 @@ function standsRoundTheLoop(route: TrainRoute): readonly Stand[] {
     const off = Math.hypot(standX - centre.x, standZ - centre.z) || 1;
     const parkX = (standX - centre.x) / off;
     const parkZ = (standZ - centre.z) / off;
-    const approachBlocked = [4, 7].some((reach) => !clearOfPlots(standX + parkX * reach, standZ + parkZ * reach, 2));
+    const approachBlocked = [4, 7].some((reach) => !clearOfPlots(standX + parkX * reach, standZ + parkZ * reach, 2) || !clearOfPlots(farX - parkX * reach, farZ - parkZ * reach, 2));
     // Not under the Sky Cruiser's low run: real track over a platform (seed 11).
-    const cruiserLow = nearCruiserLowCorridor(standX, standZ, 8);
+    const cruiserLow = nearCruiserLowCorridor(standX, standZ, 8) || nearCruiserLowCorridor(farX, farZ, 8);
     const conflict = stationCrossingConflict(distance, route.length, corridor, (d) =>
       route.flatPointAt(d, crossingWindow),
     );

@@ -7,6 +7,7 @@ import { BALLOON_FEATURE, balloonGround, findBalloonSite } from '../../src/world
 import { PICNIC_LAYOUTS, type PicnicLayout } from '../../src/world/fireworks/picnicPlan';
 import { BEST_SHARE, HIDDEN_COST, PICNIC_FEATURE, WALK_IN_HALF_WIDTH, bestView, groundRefusal, walkIn } from '../../src/world/fireworks/site';
 import { Vector3 } from 'three';
+import { chooseLawns, type Lawn as PlannedLawn } from './cheapestPaths/lawns';
 import { refusal, type FeatureBuilder } from '../boot/featureBuilder';
 
 /**
@@ -29,8 +30,13 @@ const FROM_THE_PATH = [2.5, 8] as const;
 const FROM_THE_BALLOON = 1.5;
 /** What must be clear over it, metres. */
 const COLUMN = 4;
+/** What each metre from where its path leads costs a lawn: the sky over it can still decide between two beside each other. */
+const FROM_WHERE_ITS_PATH_GOES = 2;
 /** How many of the best lawns the sky is looked at from. */
 const LOOKED_AT = 60;
+
+/** The lawn chosen for it before the paths (`cheapestPaths/lawns.ts`), if this park has one. */
+const leadsTo = (id: PlannedLawn['id']): PlannedLawn | undefined => chooseLawns().find((lawn) => lawn.id === id);
 
 interface Lawn {
   readonly x: number;
@@ -54,6 +60,7 @@ function railsOf(route: CoasterRoute | null): readonly Vector3[] {
 }
 
 function lawnsFor(layout: PicnicLayout, physics: Physics, claims: GroundClaims, rails: readonly Vector3[]): Lawn[] {
+  const near = leadsTo('lawn-picnic');
   const { minX, maxX, minZ, maxZ } = PARK_BOUNDARY.extent;
   const found: Lawn[] = [];
   for (let x = Math.ceil(minX); x <= maxX; x += 1) {
@@ -66,7 +73,8 @@ function lawnsFor(layout: PicnicLayout, physics: Physics, claims: GroundClaims, 
       const way = walkIn(physics, layout, x, z);
       if (!way) continue;
       const share = Math.hypot(x, z) / Math.max(1, edgeRadiusAt(PARK_BOUNDARY, Math.atan2(z, x)));
-      const lawn = { x, z, layout, from: way.from, cost: Math.abs(share - BEST_SHARE) * 14 + way.walk * 0.35 };
+      const off = near ? Math.hypot(near.x - x, near.z - z) * FROM_WHERE_ITS_PATH_GOES : Math.abs(share - BEST_SHARE) * 14;
+      const lawn = { x, z, layout, from: way.from, cost: off + way.walk * 0.35 };
       if (claims.blockers(PICNIC_FEATURE, claimsOf(lawn)).length > 0) continue;
       found.push(lawn);
     }
@@ -118,7 +126,7 @@ const NOTHING_DRAWN = { topNear: () => Number.NEGATIVE_INFINITY, topUnder: () =>
 
 export function balloonLawnBuilder(physics: Physics, claims: GroundClaims, cruiserRoute: CoasterRoute | null): FeatureBuilder {
   return keptGround(BALLOON_FEATURE, ['stalls', 'fountain', 'walls'], () => {
-    const { site } = findBalloonSite({ physics, claims, drawn: NOTHING_DRAWN, targets: [], rails: railsOf(cruiserRoute) });
+    const { site } = findBalloonSite({ physics, claims, ...(leadsTo('lawn-balloon') ? { near: leadsTo('lawn-balloon')! } : {}), drawn: NOTHING_DRAWN, targets: [], rails: railsOf(cruiserRoute) });
     return site ? [balloonGround(site)] : [];
   });
 }

@@ -30,7 +30,7 @@ import { toonMaterial } from '../art/style/materials';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SKULL_RADIUS } from '../art/models/kid';
 import { highlightInstance, type HighlightTarget } from './highlight';
-import { TRAIN_PLAN } from './train/plan';
+import { TRAIN_PLAN, platformsOf } from './train/plan';
 import { isInBridgeFootprint } from './train/bridgeKeepout';
 import { placeOnSphere, standOnSphere, terrainHeight, upAt } from './terrain';
 import { COASTER_PLANS } from './coaster/plan';
@@ -1343,7 +1343,7 @@ export function onRailway(x: number, z: number, clearance: number): boolean {
   const near = route.pointAt(route.distanceNear(x, z), railProbe);
   // Fence at 2.0 m either side, plus the plant's own clearance.
   if (Math.hypot(near.x - x, near.z - z) < 2.6 + clearance) return true;
-  for (const station of TRAIN_PLAN.stations) {
+  for (const station of TRAIN_PLAN.stations.flatMap(platformsOf)) {
     if (Math.hypot(station.standX - x, station.standZ - z) < 5.2 + clearance) return true;
   }
   if (isInBridgeFootprint(x, z)) return true;
