@@ -1763,7 +1763,7 @@ kbd {
    her claw or her show's card (`ui/mouseIsHers.ts`), and its pointer says so. */
 .claw-touch[data-show='true'][data-mouse='out'],
 .claw-hud[data-mouse='out'] .claw-close .shop-close,
-.star-show[data-mouse='out'] :is(.star-show-btn, .shop-close) {
+:is(.star-show, .star-from)[data-mouse='out'] :is(.star-show-btn, .shop-close) {
   cursor: var(--cursor-none, not-allowed);
 }
 

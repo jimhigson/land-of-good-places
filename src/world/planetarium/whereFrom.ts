@@ -1,6 +1,7 @@
 import { drawingSvg } from '../../core/icons';
-import { screens } from '../../core/input/Screens';
+import { screens, type Screens } from '../../core/input/Screens';
 import { setDataFlag } from '../../ui/dataFlag';
+import { keepMouseOut, sayMouseOut } from '../../ui/mouseIsHers';
 import { PLACE_PICTURES } from './placePictures';
 import { SKY_PLACES, type SkyPlaceId } from './skyPlaces';
 
@@ -17,6 +18,10 @@ type Asking = 'where' | 'finding' | 'places';
  * **Whose sky?** — asked before the show: "Where I am" or "Somewhere else", and
  * then the places, each a picture. Each is a screen of plain
  * buttons (`core/input/Screens.ts`), so every device works them.
+ *
+ * One a child who is asked: player one's is a screen of the page's; another
+ * child's is one of her own (`ActorScreen.buttons`), worked by her own
+ * controls and by no mouse.
  */
 export class WhereFrom {
   private readonly root = document.createElement('div');
@@ -24,8 +29,13 @@ export class WhereFrom {
   private asking: Asking | null = null;
   /** Which she chose last: where the outline starts next time. Forgotten when the game is closed. */
   private last: 'here' | SkyPlaceId = 'here';
+  private readonly buttons: Screens;
+  /** Where it was first put: the page's root. */
+  private readonly home: HTMLElement;
 
-  constructor(uiRoot: HTMLElement, actions: WhereFromActions) {
+  constructor(uiRoot: HTMLElement, actions: WhereFromActions, buttons: Screens = screens) {
+    this.home = uiRoot;
+    this.buttons = buttons;
     this.root.className = 'star-from';
     this.root.dataset.show = 'false';
     const here = pictureButton(PLACE_PICTURES.here, 'Where I am', 'star-from-big');
@@ -45,11 +55,20 @@ export class WhereFrom {
     else_.addEventListener('click', () => this.ask('places'));
     const wait = document.createElement('p');
     wait.textContent = 'Finding your stars...';
-    const buttons = Object.fromEntries(places) as Record<SkyPlaceId, HTMLButtonElement>;
+    const pictures = Object.fromEntries(places) as Record<SkyPlaceId, HTMLButtonElement>;
     this.panel('where', 'Whose sky shall we see?', [here, else_], actions.leave, () => (this.last === 'here' ? here : else_));
     this.panel('finding', 'Looking up', [wait], actions.leave, () => null);
-    this.panel('places', 'Pick a place', places.map(([, button]) => button), () => this.ask('where'), () => (this.last === 'here' ? null : buttons[this.last]));
+    this.panel('places', 'Pick a place', places.map(([, button]) => button), () => this.ask('where'), () => (this.last === 'here' ? null : pictures[this.last]));
     uiRoot.append(this.root);
+    const hers = buttons !== screens;
+    this.unlisten.push(keepMouseOut(this.root, () => hers));
+    sayMouseOut(this.root, hers);
+  }
+
+  /** Into `pane`, the half of the child who is asked, or back to the page's root with null. */
+  moveTo(pane: HTMLElement | null): void {
+    const to = pane ?? this.home;
+    if (this.root.parentElement !== to) to.append(this.root);
   }
 
   get open(): boolean {
@@ -85,7 +104,7 @@ export class WhereFrom {
     close.addEventListener('click', back);
     panel.append(heading, row, close);
     this.root.append(panel);
-    this.unlisten.push(screens.add({ name: `starFrom:${what}`, root: panel, isOpen: () => this.asking === what, back, start, eager: true }));
+    this.unlisten.push(this.buttons.add({ name: `starFrom:${what}`, root: panel, isOpen: () => this.asking === what, back, start, eager: true }));
   }
 }
 

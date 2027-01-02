@@ -6,7 +6,7 @@ import { playerLook } from './world/FacePaintStall';
 import { DEG, lerp, smoothstep } from './core/mathUtils';
 import { TimeWarp } from './entities/timeWarp';
 import { substepsFor } from './physics/Physics';
-import { RideGlide } from './core/rideGlide';
+import { EYE_SWEEP_SECONDS, HIDE_HER_WITHIN, RideGlide } from './core/rideGlide';
 import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
@@ -232,8 +232,6 @@ const CRUISER_CLOSE_HALF_HEIGHT = 2.2;
 const CRUISER_CLOSE_IN_BY = 0.6;
 /** Seconds the view takes home from her eyes to the park camera, close on her, as she gets out. */
 const CRUISER_OUT_OF_HER_EYES_SECONDS = 1.2;
-/** Her model is not drawn while the moving view is this near her eyes, metres: it would be inside her head. */
-const CRUISER_HIDE_HER_WITHIN = 0.9;
 
 /**
  * The hot air balloon's close shot as she gets in and out: half-width and
@@ -241,9 +239,6 @@ const CRUISER_HIDE_HER_WITHIN = 0.9;
  */
 const BALLOON_CLOSE_HALF_WIDTH = 3.6;
 const BALLOON_CLOSE_HALF_HEIGHT = 2.6;
-
-/** Seconds a first-person ride's way in or out takes ({@link Game.sweepView}), as the Skyride's way out. */
-const RIDE_SWEEP_SECONDS = 1.2;
 
 /**
  * **A door's close shot** ({@link Game.throughDoor}). Seconds from the door
@@ -1620,14 +1615,14 @@ export class Game {
     const rideSweep = (camera: PerspectiveCamera | null, cut?: () => void): void => {
       cut?.();
       if (camera) {
-        this.sweepView(camera, 'to', RIDE_SWEEP_SECONDS);
+        this.sweepView(camera, 'to', EYE_SWEEP_SECONDS);
         return;
       }
       if (this.cameraOverride === null) {
         this.player.group.visible = true;
         return;
       }
-      this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
+      this.sweepView(null, 'from', EYE_SWEEP_SECONDS);
     };
     this.world.train.onRideChange = (riding) => rideSweep(riding ? (this.world.train.rideView?.camera ?? null) : null);
     // The Skyride: seen getting in and out (Jim, 19 Dec 2026), not wiped —
@@ -1790,13 +1785,13 @@ export class Game {
         if (watch.instant) {
           this.cameraOverride = watch.camera;
           this.player.group.visible = false;
-        } else this.sweepView(watch.camera, 'to', RIDE_SWEEP_SECONDS);
+        } else this.sweepView(watch.camera, 'to', EYE_SWEEP_SECONDS);
         this.advanceTvFade();
         return;
       }
       this.tvSubtitles.close();
       this.selection.clearCursor();
-      if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
+      if (this.cameraOverride !== null) this.sweepView(null, 'from', EYE_SWEEP_SECONDS);
       else this.player.group.visible = true;
     };
     // The planetarium's show: her view goes up into the dome, and comes back
@@ -1809,11 +1804,11 @@ export class Game {
         if (this.wiping) {
           this.cameraOverride = camera;
           this.player.group.visible = false;
-        } else this.sweepView(camera, 'to', RIDE_SWEEP_SECONDS);
+        } else this.sweepView(camera, 'to', EYE_SWEEP_SECONDS);
         return;
       }
       this.selection.clearCursor();
-      if (this.cameraOverride !== null) this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
+      if (this.cameraOverride !== null) this.sweepView(null, 'from', EYE_SWEEP_SECONDS);
       else this.player.group.visible = true;
     };
     this.world.planetarium.onWatch = throughHerEyes;
@@ -4208,7 +4203,7 @@ export class Game {
    * in (its camera read each frame, as it may be moving); `'from'`, getting
    * out (where it was as the move set off — the train it is mounted on may
    * leave). Her model goes while the view is within
-   * {@link CRUISER_HIDE_HER_WITHIN} of it. `null`: she stays drawn.
+   * {@link HIDE_HER_WITHIN} of it. `null`: she stays drawn.
    *
    * There used to be a second, hand-written copy of the same swing for the
    * slide's way home (`glideHome`), which blended the lens on its own rather
@@ -4259,7 +4254,7 @@ export class Game {
     this.sweep.blend(this.sweepTo ?? this.camera.camera, this.player.position, k);
     if (this.sweepHides) {
       this.sweepEyeLive?.getWorldPosition(this.sweepEyeAt);
-      this.player.group.visible = this.sweep.camera.position.distanceTo(this.sweepEyeAt) > CRUISER_HIDE_HER_WITHIN;
+      this.player.group.visible = this.sweep.camera.position.distanceTo(this.sweepEyeAt) > HIDE_HER_WITHIN;
     }
     if (k < 1) return;
     this.sweepFor = Number.NaN;
@@ -4532,7 +4527,7 @@ export class Game {
         this.cameraOverride = glide.camera;
       }
       glide.blend(eye, this.player.position, smoothstep(0, 1, shot.intoEyes));
-      this.player.group.visible = glide.camera.position.distanceTo(eye.getWorldPosition(this.cruiserEye)) > CRUISER_HIDE_HER_WITHIN;
+      this.player.group.visible = glide.camera.position.distanceTo(eye.getWorldPosition(this.cruiserEye)) > HIDE_HER_WITHIN;
       return;
     }
     if (this.cruiserShot === 'out') {
@@ -4544,7 +4539,7 @@ export class Game {
       this.cruiserOutFor += dt;
       const k = smoothstep(0, 1, this.cruiserOutFor / CRUISER_OUT_OF_HER_EYES_SECONDS);
       glide.blend(this.camera.camera, this.player.position, k);
-      this.player.group.visible = glide.camera.position.distanceTo(this.cruiserEye) > CRUISER_HIDE_HER_WITHIN;
+      this.player.group.visible = glide.camera.position.distanceTo(this.cruiserEye) > HIDE_HER_WITHIN;
       if (k >= 1) {
         this.cruiserShot = null;
         this.cameraOverride = null;
@@ -4640,7 +4635,7 @@ export class Game {
         this.cameraOverride = glide.camera;
       }
       glide.blend(eye, this.player.position, smoothstep(0, 1, shot.intoEyes));
-      this.player.group.visible = glide.camera.position.distanceTo(eye.getWorldPosition(this.balloonEye)) > CRUISER_HIDE_HER_WITHIN;
+      this.player.group.visible = glide.camera.position.distanceTo(eye.getWorldPosition(this.balloonEye)) > HIDE_HER_WITHIN;
       return;
     }
     if (this.cameraOverride !== glide.camera) {
@@ -4651,7 +4646,7 @@ export class Game {
     this.balloonOutFor += dt;
     const k = smoothstep(0, 1, this.balloonOutFor / CRUISER_OUT_OF_HER_EYES_SECONDS);
     glide.blend(this.camera.camera, this.player.position, k);
-    this.player.group.visible = glide.camera.position.distanceTo(this.balloonEye) > CRUISER_HIDE_HER_WITHIN;
+    this.player.group.visible = glide.camera.position.distanceTo(this.balloonEye) > HIDE_HER_WITHIN;
     if (k >= 1) {
       this.balloonShot = null;
       this.cameraOverride = null;

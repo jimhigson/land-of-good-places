@@ -13,7 +13,7 @@ import { highlightInstance, highlightObject } from '../highlight';
 import type { Feet } from '../Footprints';
 import type { KeeperFace } from '../KeeperFaces';
 import { pressAction, takenChip, type InteractZone } from '../interact';
-import { PerPlayer, type Actor, type ParkPlayers } from '../players';
+import { OwnSweep, PerPlayer, type Actor, type ParkPlayers } from '../players';
 import { RideWind } from '../thrillRide/wind';
 import { BUCKET, CHAIR, CHAIRS, FEED_SPOT, ZOO_KEEPER, gripAt, inWater, KEEPER_SPOT, PENGUIN_FLOOR_Y, PENGUIN_ORIGIN_X, PENGUIN_ORIGIN_Z, penguinStandSpots, POOL, SLIDE, SLIDE_LOOK_SPOT, SLIDE_TOP_SPOT, toPicture, toRoom, type Spot } from './layout';
 import type { PenguinPlace } from './PenguinHouse';
@@ -108,6 +108,8 @@ interface Guest {
   readonly walker: { at: Readonly<Vector3>; wheels: boolean };
   /** A child after player one: her own pets' turns on the ice, made when she first comes in with a line. Player one's are the room's. */
   petSlides: PetIceSlides | null;
+  /** Her own view into the bucket's and home, in her own half (two players). */
+  readonly sweep: OwnSweep;
 }
 
 /**
@@ -247,6 +249,7 @@ export class PenguinHall {
       her: { x: 0, z: 0 },
       walker: { at: actor.player.position, wheels: false },
       petSlides: null,
+      sweep: new OwnSweep(actor),
     };
     return guest;
   }
@@ -505,15 +508,20 @@ export class PenguinHall {
     // works every screen; another child with her own buttons.
     const other = by.index > 0;
     room.feeding.ownedBy(screen.overlay(), other);
-    const letGo = screen.claimCamera({ camera: room.feeding.camera });
     const give = other ? screen.takeControls({ press: () => room.feeding.throwToRing() }) : () => undefined;
-    player.group.visible = false;
+    const { camera } = room.feeding;
+    const { sweep } = this.guests.of(by);
+    let letGo: (() => void) | null = null;
     this.feederLetsGo = () => {
-      letGo();
+      sweep.outOf(camera, !this.deps.inside(player) || (player.riding && player.rideHolder !== this.feeder));
+      letGo?.();
       give();
-      player.group.visible = true;
     };
-    room.feeding.arrived(true);
+    // Her own view goes in, as one player's does, and the bucket's has her picture from there.
+    sweep.into(camera, () => {
+      letGo = screen.claimCamera({ camera });
+      room.feeding.arrived(true);
+    });
     return true;
   }
 
@@ -601,6 +609,7 @@ export class PenguinHall {
       this.standUp(actor);
       const guest = this.guests.peek(actor);
       if (guest) this.calmDown(guest);
+      guest?.sweep.cut();
       if (actor.index === 0) this.room.petSlides.callHome();
       else guest?.petSlides?.callHome();
     }
@@ -629,6 +638,7 @@ export class PenguinHall {
       const guest = this.guests.of(actor);
       here.push(guest);
       guest.slide.update(context.dt, player, actor.store);
+      guest.sweep.update(context.dt);
       const at = toPicture(player.position.x - PENGUIN_ORIGIN_X, player.position.z - PENGUIN_ORIGIN_Z);
       guest.her.x = at.x;
       guest.her.z = at.z;

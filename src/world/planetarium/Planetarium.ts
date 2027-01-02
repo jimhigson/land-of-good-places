@@ -15,7 +15,7 @@ import type { OpenAreaPoint } from '../dismount';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
 import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
-import { ParkPlayers, PerPlayer, type Actor } from '../players';
+import { OwnSweep, ParkPlayers, PerPlayer, type Actor } from '../players';
 import { PLANETARIUM_ROOM } from '../interiors';
 import type { PlacedEntry } from '../parkLayout';
 import { SPACE_PLANETARIUM, spaceAt } from '../spaces';
@@ -41,7 +41,7 @@ import type { PlanetariumRoomContent } from './room';
 import type * as RoomModule from './room';
 import type { StarShow } from './show';
 import type { ShowHud } from './showHud';
-import type { WhereFrom } from './whereFrom';
+import type { WhereFrom, WhereFromActions } from './whereFrom';
 import { PLANETARIUM_ENTRANCE_ZONE, planetariumEntryBand, planetariumExitBand, planetariumSink } from './shell';
 
 type PlanetariumRoomModule = typeof RoomModule;
@@ -92,6 +92,10 @@ interface Watcher {
   arrived: boolean;
   /** Her own half's camera given back (two players); null while `Game` has her view, or she is not watching. */
   letGo: (() => void) | null;
+  /** Her own view on its way up into the dome, or home from it (two players). */
+  readonly sweep: OwnSweep;
+  /** Whose sky to see, asked of a child who is not player one, in her own half and by her own buttons. Made the first time she is asked. */
+  from: WhereFrom | null;
   readonly holder: RideHolder;
 }
 
@@ -129,6 +133,8 @@ export class Planetarium implements GameSystem, VisitorHost {
     turn: null,
     arrived: false,
     letGo: null,
+    sweep: new OwnSweep(actor),
+    from: null,
     holder: { holding: 'the star show', letGo: () => this.leaveShow(actor), companion: 'not a ride' },
   }));
   /** The park's list of players; a planetarium with no park round it (a check's) has its own, of player one. */
@@ -213,15 +219,30 @@ export class Planetarium implements GameSystem, VisitorHost {
       },
       leave: () => this.leaveShow(),
     });
-    const from = new module.WhereFrom(uiRoot, {
-      here: () => this.showWhereSheIs(module),
+    const from = new module.WhereFrom(uiRoot, this.skyAnswers(module));
+    return { words, from };
+  }
+
+  /** What `by` (player one where nobody is named) can answer to whose sky it is to be. */
+  private skyAnswers(module: PlanetariumRoomModule, by?: Actor): WhereFromActions {
+    return {
+      here: () => this.showWhereSheIs(module, by),
       place: (id) => {
         this.room?.show.seenFrom(module.SKY_PLACES[id]);
         this.begin();
       },
-      leave: () => this.leaveShow(),
-    });
-    return { words, from };
+      leave: () => this.leaveShow(by),
+    };
+  }
+
+  /** The question as it is asked of `host`: the page's for player one, a child's own for any other. Null with no screen to ask on (a check). */
+  private questionFor(host: Actor | null): WhereFrom | null {
+    const hud = this.room?.hud;
+    if (!hud || !host) return null;
+    if (host.index === 0) return hud.from;
+    const module = PLANETARIUM_ROOM.loaded;
+    if (!module || !host.screen || !this.uiRoot) return null;
+    return (this.watchers.of(host).from ??= new module.WhereFrom(this.uiRoot, this.skyAnswers(module, host), host.screen.buttons));
   }
 
   mountUi(uiRoot: HTMLElement): void {
@@ -426,7 +447,7 @@ export class Planetarium implements GameSystem, VisitorHost {
     if (actor && watcher) {
       watcher.going = null;
       // Taken out of her place by something that is not the show's end.
-      if (watcher.seat) this.leaveShow(actor);
+      if (watcher.seat) this.leaveShow(actor, false, true);
     }
     this.roomRoot.visible = this.occupancy.any;
   }
@@ -549,19 +570,17 @@ export class Planetarium implements GameSystem, VisitorHost {
     const running = this.host !== null && this.host !== actor;
     const screen = this.players.shared ? actor.screen : null;
     if (screen) {
-      const letGo = screen.claimCamera({ camera: room.show.camera, vehicle: room.show });
-      actor.player.group.visible = false;
-      watcher.letGo = () => {
-        letGo();
-        actor.player.group.visible = true;
-      };
-      watcher.arrived = true;
+      // Her own view goes up into the dome, as one player's does, and the show has her picture from there.
+      const { camera } = room.show;
+      watcher.sweep.into(camera, () => {
+        watcher.letGo = screen.claimCamera({ camera, vehicle: room.show });
+        watcher.arrived = true;
+      });
     } else if (actor.index === 0) this.onWatch(room.show.camera);
     else watcher.arrived = true;
     this.chooseHost();
     if (running) return;
-    if (this.host === actor && actor.index === 0) this.askWhereFrom();
-    else room.show.start();
+    this.askWhereFrom();
   }
 
   /** Whose the card's buttons are: player one's while she watches, else the first child who is watching. */
@@ -573,11 +592,15 @@ export class Planetarium implements GameSystem, VisitorHost {
         break;
       }
     }
+    // A child who is being asked whose sky it is to be is let answer.
+    const { host: asked } = this;
+    if (this.asking && asked && this.watchers.peek(asked)?.seat) host = asked;
     // The card is in the half of the child whose it is while she alone watches; on the whole screen when both do, or one plays.
     let watching = 0;
     for (const actor of this.players.all) if (this.watchers.peek(actor)?.seat) watching += 1;
     const pane = host && this.players.shared && watching === 1 ? (host.screen?.overlay() ?? null) : null;
     this.room?.hud?.words.moveTo(pane, host !== null && host.index > 0);
+    this.questionFor(host)?.moveTo(pane);
     if (host === this.host) return;
     this.hostGives?.();
     this.hostGives = null;
@@ -587,38 +610,44 @@ export class Planetarium implements GameSystem, VisitorHost {
     if (screen) {
       this.hostGives = screen.takeControls({
         press: () => {
-          if (!this.room?.show.next()) this.leaveShow(host!);
+          if (!this.asking && !this.room?.show.next()) this.leaveShow(host!);
         },
-        second: () => void this.room?.show.back(),
+        // From the first part: back to whose sky it is, as player one's Back.
+        second: () => {
+          if (!this.asking && this.room?.show.back() === false) this.askWhereFrom();
+        },
       });
     }
   }
 
-  /** Whose sky it is to be: the dark dome behind the question, and nothing moving on. Player one's question: it is asked on her screen. */
+  /** Whose sky it is to be: the dark dome behind the question, and nothing moving on. Asked of the child whose show it is, on her own screen. */
   private askWhereFrom(): void {
     const { room } = this;
     if (!room) return;
     room.show.start();
-    // No screen to ask on (a check), or the card is another child's: the show, over Britain.
-    this.asking = room.hud !== null && this.host?.index === 0;
-    if (this.asking) room.hud?.from.ask('where');
+    // No screen to ask on (a check): the show, over Britain.
+    const question = this.questionFor(this.host);
+    this.asking = question !== null;
+    question?.ask('where');
   }
 
   /** The place is settled: curtain up. */
   private begin(): void {
+    this.questionFor(this.host)?.ask(null);
     this.asking = false;
-    this.room?.hud?.from.ask(null);
     this.room?.show.start();
+    // The other child may have sat down while it was asked: the card is whose it would have been.
+    if (this.players.shared) this.chooseHost();
   }
 
   /** The browser is asked, on her press and at no other time; the show goes on whatever it says. */
-  private showWhereSheIs(module: PlanetariumRoomModule): void {
-    const first = this.who();
-    const seat = first && this.watchers.peek(first)?.seat;
-    this.room?.hud?.from.ask('finding');
+  private showWhereSheIs(module: PlanetariumRoomModule, by?: Actor): void {
+    const asked = this.who(by);
+    const seat = asked && this.watchers.peek(asked)?.seat;
+    this.questionFor(asked)?.ask('finding');
     void module.whereSheIs().then((place) => {
       // She may have left and gone meanwhile.
-      if (!seat || !first || this.watchers.peek(first)?.seat !== seat || !this.asking) return;
+      if (!seat || !asked || this.watchers.peek(asked)?.seat !== seat || !this.asking) return;
       this.room?.show.seenFrom(place);
       this.begin();
     });
@@ -636,8 +665,10 @@ export class Planetarium implements GameSystem, VisitorHost {
    * The show is over, or `by` has had enough: out of her place, free to go.
    * The lights come back when nobody is left watching. Player one where
    * nobody is named; everybody watching with `everyone` (the show has ended).
+   * `cut`: something else has her, or she has been put somewhere else, so her
+   * view does not come home by itself from the dome.
    */
-  leaveShow(by: Actor | null = this.who(), everyone = false): void {
+  leaveShow(by: Actor | null = this.who(), everyone = false, cut = false): void {
     if (everyone) {
       for (const actor of this.players.all) this.leaveShow(actor);
       return;
@@ -650,12 +681,13 @@ export class Planetarium implements GameSystem, VisitorHost {
     watcher.turn = null;
     watcher.arrived = false;
     if (by === this.host && this.asking) {
+      this.questionFor(by)?.ask(null);
       this.asking = false;
-      this.room?.hud?.from.ask(null);
     }
     if (player.riding && player.rideHolder === watcher.holder) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });
-    if (watcher.letGo) {
-      watcher.letGo();
+    if (this.players.shared && by.screen) {
+      if (this.room) watcher.sweep.outOf(this.room.show.camera, cut);
+      watcher.letGo?.();
       watcher.letGo = null;
     } else if (by.index === 0) this.onWatch(null);
     this.chooseHost();
@@ -667,7 +699,7 @@ export class Planetarium implements GameSystem, VisitorHost {
     const first = this.who();
     const watcher = first && this.watchers.peek(first);
     // With two players her half is through the show's camera at once (`raiseCurtain`): `Game`'s own view is not asked.
-    if (watcher && !watcher.letGo) watcher.arrived = arrived && watcher.seat !== null;
+    if (watcher && !this.players.shared) watcher.arrived = arrived && watcher.seat !== null;
   }
 
   private updateShow(room: NonNullable<Planetarium['room']>, context: FrameContext): void {
@@ -681,7 +713,7 @@ export class Planetarium implements GameSystem, VisitorHost {
       if (!watcher) continue;
       const { player } = actor;
       // Something else ended the ride.
-      if (watcher.seat && player.rideHolder !== watcher.holder) this.leaveShow(actor);
+      if (watcher.seat && player.rideHolder !== watcher.holder) this.leaveShow(actor, false, true);
       if (watcher.seat) this.updateTurn(watcher, watcher.seat, dt);
       if (!watcher.seat) continue;
       // Her own way out, where the card is not hers to press: her hop or her way-out keys. (Player one with the card has the screen's own Back.)
@@ -708,7 +740,7 @@ export class Planetarium implements GameSystem, VisitorHost {
       return;
     }
     // The picture's shape: the whole screen's, or her own half's when she alone watches with two playing.
-    const pane = count === 1 && lone?.letGo ? (lone.actor.screen?.overlay() ?? null) : null;
+    const pane = count === 1 && lone && this.players.shared ? (lone.actor.screen?.overlay() ?? null) : null;
     const aspect = pane && pane.clientHeight > 0 ? pane.clientWidth / pane.clientHeight : typeof window === 'undefined' ? 1 : window.innerWidth / Math.max(1, window.innerHeight);
     if (hud) show.aside = hud.words.aside;
     if (!show.update(dt, arrived && !this.asking, aspect)) {
@@ -780,6 +812,7 @@ export class Planetarium implements GameSystem, VisitorHost {
   update(context: FrameContext): void {
     const visitors = this.occupancy.all;
     for (let i = 0; i < visitors.length; i += 1) visitors[i]!.spaces.update(context.dt);
+    if (this.players.shared) for (const actor of this.players.all) this.watchers.peek(actor)?.sweep.update(context.dt);
     this.updateNameLabel();
     const first = this.occupancy.first;
     if (!first) return;
@@ -829,6 +862,7 @@ export class Planetarium implements GameSystem, VisitorHost {
   dispose(): void {
     this.room?.hud?.words.dispose();
     this.room?.hud?.from.dispose();
+    for (const actor of this.players.all) this.watchers.peek(actor)?.from?.dispose();
     this.room?.show.dispose();
     this.room?.audience.dispose();
   }

@@ -1,6 +1,11 @@
 import { MathUtils, PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { upFor } from '../world/up';
 
+/** Seconds the view takes into a first-person shot, or out of one: the Skyride's way out, a ride's, the star show's. One child's in her own half takes as long (`world/players/OwnSweep.ts`). */
+export const EYE_SWEEP_SECONDS = 1.2;
+/** Her model is not drawn while the moving view is this near her eyes, metres: it would be inside her head. */
+export const HIDE_HER_WITHIN = 0.9;
+
 /** Where a move that does not go the plain way has got to ({@link RideGlide.blend}): each a share of its own, 0 to 1. */
 export interface Detour {
   /** How far round, and how much nearer. */
