@@ -232,14 +232,17 @@ async function tapThePark(page: Page, options: { grid: number; few: number; safe
 
     // What each tap did, heard at the three places a tap can go.
     const heard: { via: 'walk' | 'select' | 'pet' | 'nothing'; selected: string | null } = { via: 'nothing', selected: null };
-    const parade = g.parade.handleTap;
-    g.parade.handleTap = function (this: unknown, ...args: unknown[]) {
-      const result = parade.apply(this, args);
-      if (result) heard.via = 'pet';
-      return result;
+    // A tap is read once (`game/pointer/clickIntent.ts`) and then done: a pet
+    // under it goes into her backpack, a thing under it is chosen
+    // (`Selection.tap`, which `handleTap` ends in too), and anything else is
+    // the navigator's.
+    const putAway = g.parade.putInBackpack;
+    g.parade.putInBackpack = function (this: unknown, ...args: unknown[]) {
+      heard.via = 'pet';
+      return putAway.apply(this, args);
     };
-    const select = g.selection.handleTap;
-    g.selection.handleTap = function (this: any, ...args: unknown[]) {
+    const select = g.selection.tap;
+    g.selection.tap = function (this: any, ...args: unknown[]) {
       const result = select.apply(this, args);
       if (result) {
         heard.via = 'select';
