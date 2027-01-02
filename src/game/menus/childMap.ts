@@ -1,5 +1,7 @@
 import type { WebGLRenderer } from 'three';
 import { ParkMap, type ParkStand } from '../../ui/ParkMap';
+import { PRIMARY_ACTION, pickInteractZone, standYOf, type InteractZone } from '../../world/interact';
+import type { Selection } from '../../world/Selection';
 import { SPACE_GARDEN } from '../../world/spaces';
 import type { World } from '../../world/World';
 import type { PlayerSession } from '../session/PlayerSession';
@@ -10,10 +12,11 @@ import type { PlayerSession } from '../session/PlayerSession';
  * marker is her, a pick walks her by her own tapped walk, and it opens in
  * her own half, divided again (`ParkMap.inPane`).
  *
- * What it does not do for her yet: a pick on a ride or a stall only walks
- * her there (`Game.attractionNear` uses it for player one on arrival), and a
- * pick from inside a building is refused, since its door's own way out
- * (`LeavableBuilding.leaveNow`) is player one's: she walks out herself.
+ * A pick on a ride or a stall walks her there and uses it on arrival, with
+ * her own selection and for her (`Game.attractionNear` is player one's; only
+ * what is offered to her is found: `SessionActions.zones`). A pick from
+ * inside a building lets her out of its front door first, behind her own
+ * iris (`LeavableBuilding.leaveNow`, asked for her), as player one's does.
  *
  * `blocked`: something has her or her part of the screen.
  */
@@ -35,9 +38,52 @@ export function childMap(session: PlayerSession, world: World, renderer: WebGLRe
     walkNear: (x, z) => tapNavigator.navigateNear(x, z),
     destination: () => tapNavigator.destination,
     blocked,
-    attractionAt: () => null,
+    attractionAt: (x, y, z) => useOnArrival(session, world, x, y, z),
     whereInPark,
-    leaveBuilding: () => false,
+    leaveBuilding: (then) => letOut(session, world, then),
     loadList: () => import('../../ui/ParkMapList'),
   });
+}
+
+/** What of a child the two below ask: her session's own members, by name. */
+type MapChild = Pick<PlayerSession, 'player' | 'space'> & {
+  readonly tapNavigator: Pick<PlayerSession['tapNavigator'], 'navigateTo'>;
+  readonly actions: { zones(): readonly InteractZone[]; readonly selection: Pick<Selection, 'commitZone'> } | null;
+};
+
+/**
+ * **A pick of hers that landed on a ride, a stall or a door**: walking her
+ * there and using it on arrival, or null for open ground. Player one's is
+ * `Game.attractionNear`; this asks **her** zones (only what is every child's
+ * is offered to her) and commits with **her** selection, so what is used is
+ * used for her.
+ */
+export function useOnArrival(child: MapChild, world: World, x: number, y: number, z: number): (() => void) | null {
+  // Her own actions are made once she has her place in the park's list (`SessionActions.give`).
+  const { actions } = child;
+  if (!actions) return null;
+  const zone = pickInteractZone(actions.zones(), x, y, z, world.players.of(child.player) ?? undefined);
+  if (!zone) return null;
+  // Its actions are read when it is used, not when it was picked: from inside a building that is once she is out.
+  return () => {
+    const offered = zone.actions?.(world.players.of(child.player) ?? undefined) ?? [];
+    const primary = offered.find((action) => action.id === PRIMARY_ACTION) ?? offered[0];
+    if (primary) actions.selection.commitZone(zone, primary);
+    else child.tapNavigator.navigateTo(zone.standX, standYOf(zone), zone.standZ);
+  };
+}
+
+/**
+ * **Out of the building she is in, through its own front door**, then `then`
+ * once her own iris has opened on her at the door. The door's own code, asked
+ * for her. False, with nothing done, when it cannot happen now.
+ */
+export function letOut(child: MapChild, world: World, then: () => void): boolean {
+  const building = world.buildingOf(child.space);
+  if (!building) return false;
+  return building.leaveNow(() => {
+    // Not if something else has her by then: she is not in the park, or something is riding her.
+    if (child.space !== SPACE_GARDEN || child.player.riding) return;
+    then();
+  }, child.player);
 }

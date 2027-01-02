@@ -20,6 +20,7 @@
  *
  * A leaf on purpose: `World`, the four buildings and the map all import it.
  */
+import type { Player } from '../entities/Player';
 
 /** Where a door puts her on the way out — world metres, and a yaw in radians (`Player.facing`'s). */
 export interface WayOut {
@@ -43,7 +44,8 @@ export interface LeavableBuilding {
    * sees has her standing on this door's spot (#794 QA: run behind the iris,
    * the walk it starts had her metres down the path before she was seen).
    * False, with nothing done, when it cannot happen now (a change of space
-   * already running, a ride holding her, no door into the park).
+   * already running, a ride holding her, no door into the park). `player`:
+   * which child, where two play; player one when none is named.
    */
-  leaveNow(then: () => void): boolean;
+  leaveNow(then: () => void, player?: Player): boolean;
 }

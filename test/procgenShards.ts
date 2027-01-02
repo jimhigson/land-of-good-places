@@ -116,6 +116,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/multiplayer/housesForEach.test.ts',
     // Pure: the mouse kept out of a panel in another child's half.
     'test/ui/mouseIsHers.test.ts',
+    // mp/s3-leftovers: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about ten seconds.
+    'test/multiplayer/leftoversForEach.test.ts',
     // mp/s2-touch: its new test files go under this line, and nowhere else in this list.
     // Whose a finger is with two players, and whose pause: milliseconds.
     'test/multiplayer/touchHalves.test.ts',
