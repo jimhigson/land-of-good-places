@@ -64,8 +64,7 @@ export class Readers {
     const session = this.sessions.at(index);
     if (!session || session.unseen) return false;
     const reader = (this.others[index] ??= this.readerFor(session));
-    // Her own book may be opened again over itself (her Cute-o-dex has just shut); nothing else of hers may be under it.
-    if (!reader.isOpen && session.screen.controlsTaken) return false;
+    // Asked by her own chip at a shelf, or from her own Cute-o-dex, which shuts itself first: neither is there while anything else has her screen.
     if (!reader.openBook(bookId)) return false;
     session.tapNavigator.cancel();
     return true;
