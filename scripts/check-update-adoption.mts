@@ -761,6 +761,17 @@ function phasesAsked(): ReadonlySet<Phase> {
   return picked;
 }
 
+/**
+ * One of the files her game cannot start without, asked of the build itself.
+ * `src/main.ts` is the whole game's way in and keeps its name; a chunk named
+ * by hand here (`InputSystem-`) had stopped being one, and nothing was dropped.
+ */
+function firstGameFile(build: Build): string {
+  const [file, more] = fs.readdirSync(path.join(build.dir, 'assets')).filter((name) => name.startsWith('main-') && name.endsWith('.js'));
+  assert(file !== undefined && more === undefined, `not one file of the build is main-….js: ${file}, ${more}`);
+  return `/assets/${file}`;
+}
+
 async function runEngine(
   engine: string,
   server: Server,
@@ -879,7 +890,7 @@ async function runEngine(
    * worker, nor where the browser refuses it anywhere to count.
    */
   const opensAgainOnlySoOften = async (): Promise<void> => {
-    const first = '/assets/InputSystem-';
+    const first = firstGameFile(a);
     const cases = [
       { what: 'a file that never arrives', opens: 1 + WAITS_S.length, rig: () => {} },
       { what: 'the same with no connection and no worker', opens: 1, rig: () => (Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false }), Reflect.deleteProperty(Navigator.prototype, 'serviceWorker')) },
@@ -1012,7 +1023,7 @@ async function runEngine(
     await opensAgainOnlySoOften();
     // One of the game's first files is cut off on the way: the page must open
     // itself again (`index.html`), or nothing of the game ever runs.
-    server.drop = '/assets/InputSystem-';
+    server.drop = firstGameFile(a);
     await page.goto(PAGE, { waitUntil: 'load' });
     await until(20_000, () => seen.boots.length > 0);
     assert(server.drop === null, '1. no first file was asked for by the name dropped, so a dropped one was not exercised');

@@ -432,40 +432,30 @@ async function install(page: Page): Promise<void> {
     const w2 = window as any;
     w2.__taps = [];
     w2.__walkThroughSelection = false;
-    const parade = g.parade.handleTap;
-    g.parade.handleTap = function (this: unknown, ...args: unknown[]) {
-      const result = parade.apply(this, args);
-      if (result) w2.__taps.push('a parade pet');
-      return result;
+    // A press is read once and then done (`game/pointer/clickIntent.ts`), and
+    // `Game.clicks` is where it asks what is under it. Walked through, it must
+    // find nothing there at all: a click of the mouse **does** the thing it is
+    // on (27 Dec 2026), so she would walk to the ride it landed on and get on.
+    const clicks = g.clicks;
+    const putAway = clicks.putAway;
+    clicks.putAway = (uid: string) => {
+      w2.__taps.push('a parade pet');
+      putAway(uid);
     };
-    const select = g.selection.handleTap;
-    g.selection.handleTap = function (this: any, ...args: unknown[]) {
-      const result = select.apply(this, args);
-      if (!result) return false;
-      const id = this.sticky?.id ?? '?';
-      if (!w2.__walkThroughSelection) {
-        w2.__taps.push(`something selectable (${id})`);
-        return true;
-      }
-      w2.__taps.push(`something selectable (${id}), walked anyway`);
-      w2.__selectedInstead = id;
-      return false;
-    };
-    // The mouse's click, which does the thing it is on where a tap only chooses it (27 Dec 2026): walked
-    // through, it must not be begun at all, or she walks to the ride it landed on and gets on.
-    const click = g.selection.handleClick;
-    g.selection.handleClick = function (this: any, x: number, y: number) {
-      this.ndc.set(x, y);
-      const id = this.pointedAt(this.deps.zones())?.id;
-      if (id === undefined || !w2.__walkThroughSelection) {
-        const did = click.call(this, x, y);
-        if (did) w2.__taps.push(`something a click does (${id})`);
-        return did;
-      }
-      w2.__taps.push(`something a click does (${id}), walked anyway`);
-      w2.__selectedInstead = id;
-      return false;
-    };
+    for (const [ask, does] of [['zoneTapped', 'something selectable'], ['zoneClicked', 'something a click does']] as const) {
+      const under = clicks[ask];
+      clicks[ask] = (point: unknown) => {
+        const zone = under(point);
+        if (!zone) return zone;
+        if (!w2.__walkThroughSelection) {
+          w2.__taps.push(`${does} (${zone.id})`);
+          return zone;
+        }
+        w2.__taps.push(`${does} (${zone.id}), walked anyway`);
+        w2.__selectedInstead = zone.id;
+        return null;
+      };
+    }
     const navigate = g.tapNavigator.handleTap;
     g.tapNavigator.handleTap = function (this: unknown, ...args: unknown[]) {
       w2.__taps.push('the navigator');
