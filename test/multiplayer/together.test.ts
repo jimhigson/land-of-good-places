@@ -126,6 +126,7 @@ describe('two children, one picture when close', () => {
       least = Math.min(least, r.a.camera.zoom);
       for (const child of [r.a, r.b]) {
         const at = r.onScreen(0, child.player.position);
+        // flat-ok: pixels of the screen, not heights in the park.
         if (at.x < 0 || at.x > 1280 || at.y < 0 || at.y > 720) outside += 1;
       }
       return false;
@@ -152,7 +153,9 @@ describe('two children, one picture when close', () => {
     // Player two took one more step (0.1 m, a pixel or two at this zoom) between the two frames.
     const one = r.onScreen(0, r.a.player.position);
     const two = r.onScreen(1, r.b.player.position);
+    // flat-ok: pixels of the screen, not heights in the park.
     expect(Math.hypot(one.x - before.a.x, one.y - before.a.y)).toBeLessThan(6);
+    // flat-ok: pixels of the screen, as above.
     expect(Math.hypot(two.x - before.b.x, two.y - before.b.y)).toBeLessThan(6);
     // Each in her own half.
     expect(one.x).toBeLessThan(640);
@@ -166,6 +169,7 @@ describe('two children, one picture when close', () => {
       r.frame();
       const nowA = r.onScreen(0, r.a.player.position);
       const nowB = r.onScreen(1, r.b.player.position);
+      // flat-ok: pixels of the screen, as above.
       most = Math.max(most, Math.hypot(nowA.x - lastA.x, nowA.y - lastA.y), Math.hypot(nowB.x - lastB.x, nowB.y - lastB.y));
       lastA = nowA;
       lastB = nowB;
@@ -200,6 +204,7 @@ describe('two children, one picture when close', () => {
       frames += 1;
       const nowA = r.onScreen(0, r.a.player.position);
       const nowB = r.onScreen(r.views.count - 1, r.b.player.position);
+      // flat-ok: pixels of the screen, as above.
       most = Math.max(most, Math.hypot(nowA.x - lastA.x, nowA.y - lastA.y), Math.hypot(nowB.x - lastB.x, nowB.y - lastB.y));
       lastA = nowA;
       lastB = nowB;
@@ -376,8 +381,11 @@ describe('two children, one picture when close', () => {
     // Player one is in the top half's part of the old picture or not in it at all; player two the same for the bottom.
     const one = r.onScreen(0, r.a.player.position);
     const two = r.onScreen(1, r.b.player.position);
+    // flat-ok: pixels of the screen, as above.
     if (before.a.y < 640) expect(Math.hypot(one.x - before.a.x, one.y - before.a.y)).toBeLessThan(8);
+    // flat-ok: pixels of the screen, as above.
     if (before.b.y >= 640) expect(Math.hypot(two.x - before.b.x, two.y - before.b.y)).toBeLessThan(8);
+    // flat-ok: pixels of the screen, as above.
     expect(before.a.y < 640 || before.b.y >= 640).toBe(true);
     r.run(BLEND_SECONDS + 0.5);
     expect(r.mode()).toBe('split');

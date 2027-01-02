@@ -209,6 +209,7 @@ export class InkPass {
     if (!before && renderer.getScissorTest()) {
       renderer.getScissor(target.scissor).multiplyScalar(renderer.getPixelRatio());
       const x = target.scissor.x - _origin.x;
+      // flat-ok: a scissor's corner in the canvas's pixels, not a height in the park.
       const y = target.scissor.y - _origin.y;
       const { z, w } = target.scissor;
       const left = Math.max(0, Math.floor(x) - LINE_LOOKS);
