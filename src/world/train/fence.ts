@@ -56,6 +56,8 @@ const RAIL_DEPTH = 0.1;
 /** A rail's drawn width, and a post's drawn top radius: what of each she could put a foot on — not enough. */
 const RAIL_WIDTH = 0.09;
 const POST_TOP_RADIUS = 0.09;
+/** Where the post between a platform's barrier and the closed stretch beyond stands, as a share of the way out. */
+const MIDDLE_POST = 0.65;
 /** Where her middle is, to the side of a rail she has walked up to, metres. */
 const BODY_BESIDE = PLAYER_RADIUS + RAIL_WIDTH / 2;
 // Re-exported so existing importers keep one obvious home for it; the value
@@ -64,13 +66,8 @@ export { STATION_GAP } from './clearance';
 
 interface StationSpan {
   readonly distance: number;
-  /** Each platform: its side of the track, and where the fence comes in to its two ends ({@link Platform.fenceFeet}). */
-  readonly platforms: readonly { readonly side: 1 | -1; readonly fenceFeet: readonly [Spot, Spot] }[];
-}
-
-interface Spot {
-  readonly x: number;
-  readonly z: number;
+  /** Each platform: its side of the track, and its two barrier posts' feet on its deck, the near one to the train first (`barrierLine`). */
+  readonly platforms: readonly { readonly side: 1 | -1; readonly posts: readonly [Post, Post] }[];
 }
 
 /** A fence post's foot: where it stands, and the ground under it. */
@@ -618,18 +615,23 @@ export function buildRailFence(
   for (const station of stations) stationRun(station);
 
   // --- 4. from each end of the closed stretches in to the platform there ----
-  // So that the barrier along the platform's edge is the only way through, and
-  // there is no walking round its ends on to the line.
+  // On to the barrier's own post, so that the barrier is the only way through
+  // and there is no walking round its ends on to the line.
   const closing: { readonly posts: Post[]; readonly rails: Rail[] } = { posts: [], rails: [] };
   for (const station of stations) {
-    for (const { side, fenceFeet } of station.platforms) {
-      fenceFeet.forEach((foot, end) => {
+    for (const { side, posts: barrierPosts } of station.platforms) {
+      barrierPosts.forEach((to, end) => {
         const at = beside(route.wrap(station.distance + (end === 0 ? -STATION_GAP : STATION_GAP)), side * FENCE_OFFSET);
         const from = posts.find((post) => Math.hypot(post.x - at.x, post.z - at.z) < 0.05) ?? at;
         if (from === at) closing.posts.push(at);
-        const middle = groundAt((from.x + foot.x) / 2, (from.z + foot.z) / 2);
-        const to = groundAt(foot.x, foot.z);
-        closing.posts.push(middle, to);
+        // A post between, by the line itself, which may bend there: nearer the
+        // closed stretch's end, out of her step from the platform's deck.
+        const near = route.distanceNear(to.x, to.z);
+        route.pointAt(near, point);
+        const off = Math.hypot(to.x - point.x, to.z - point.z);
+        const run = end === 0 ? -route.forwardGap(route.wrap(station.distance - STATION_GAP), near) : route.forwardGap(near, route.wrap(station.distance + STATION_GAP));
+        const middle = beside(route.wrap(near + run * MIDDLE_POST), side * (off + (FENCE_OFFSET - off) * MIDDLE_POST));
+        closing.posts.push(middle);
         closing.rails.push(railBetween(from, middle), railBetween(middle, to));
       });
     }

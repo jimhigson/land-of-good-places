@@ -11340,6 +11340,52 @@ function drawnBoxGap(a: DrawnBox, b: DrawnBox): number {
 }
 
 /**
+ * **Every platform's edge is shut by barriers, and the fence comes in to meet
+ * them** (`train/barrier.ts`; Jim, 2 January 2027: *"barriers that open and
+ * close to close the trip on the the train tracks"*): between the closed
+ * stretches of the railway's fence, along each platform, no gap a child's body
+ * fits through once the arms are down.
+ *
+ * Measured on what was drawn: each arm from its instance's own matrix — its
+ * pivot is the same up or down, and its length its geometry's — and the fence
+ * from its rails. `check:rail-barriers` walks the real player at them.
+ */
+const everyPlatformHasItsBarriers: Invariant = (facts) => {
+  const { train } = facts.world;
+  const arms = train.group.getObjectByName('station-barrier-arms');
+  const fence = train.group.getObjectByName('rail-fence');
+  if (!(arms instanceof InstancedMesh) || !fence) return ['found no station barriers, or no railway fence, to measure'];
+  const complaints: string[] = [];
+  const body = 2 * PLAYER_RADIUS;
+  arms.geometry.computeBoundingBox();
+  const long = arms.geometry.boundingBox!.max.z;
+  const pivots = Array.from({ length: arms.count }, (_, i) => {
+    const m = new Matrix4();
+    arms.getMatrixAt(i, m);
+    return new Vector3().setFromMatrixPosition(m);
+  });
+  const railEnds = drawnInstanceBoxes(fence, (mesh) => mesh.geometry.type === 'BoxGeometry').flatMap(({ centre, axes, half }) =>
+    [-1, 1].map((end) => centre.clone().addScaledVector(axes[2]!, end * half[2]!)));
+  for (const station of train.stations) {
+    for (const platform of station.platforms) {
+      const where = `${platform.name}'s platform at (${platform.standX.toFixed(1)}, ${platform.standZ.toFixed(1)})`;
+      const mine = pivots.filter((p) => platform.covers(p.x, p.z));
+      if (mine.length !== 2) {
+        complaints.push(`${where} has ${mine.length} barrier arms, not two`);
+        continue;
+      }
+      const middle = mine[0]!.distanceTo(mine[1]!) - 2 * long;
+      if (middle >= body) complaints.push(`${where}: its two arms leave ${middle.toFixed(2)} m between their tips, and a child is ${body.toFixed(2)} m across`);
+      for (const pivot of mine) {
+        const gap = Math.min(...railEnds.map((end) => Math.hypot(end.x - pivot.x, end.z - pivot.z)));
+        if (gap >= body) complaints.push(`${where}: the fence ends ${gap.toFixed(2)} m from the arm's pivot, and a child is ${body.toFixed(2)} m across`);
+      }
+    }
+  }
+  return complaints;
+};
+
+/**
  * **The railway fence stands clear of the boundary wall's stone.**
  *
  * The line may run 1.8 m from the park's edge and its outer fence stands
@@ -17567,6 +17613,7 @@ const INVARIANTS: readonly (readonly [string, Invariant])[] = [
   ['the boundary wall has a gate you can actually walk through', theGateIsAHoleInTheWall],
   ['the boundary wall closes onto the gate, with no way round the arch', theWallClosesOntoTheGate],
   ['the railway fence stands clear of the boundary wall\'s stone', theRailwayFenceStandsClearOfTheWall],
+  ['every platform\'s edge is shut by barriers', everyPlatformHasItsBarriers],
   ['nothing stands in the gate arch\'s clear span', nothingStandsInTheGateArchSpan],
   ['a child can walk in through the front gate', theWalkInFromTheGateIsWalkable],
   ['a tap on the fountain wades her in, and she can get out', aTapOnTheFountainWadesIn],

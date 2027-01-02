@@ -11,6 +11,7 @@ import { PLATFORM_HEIGHT, PLATFORM_WIDTH } from './station';
 import { PLATFORM_LENGTH } from './clearance';
 import type { Train } from './Train';
 import type { TrainRoute } from './route';
+import { rideFrame } from '../rail/sweptRail';
 
 /**
  * **The barriers along the platforms' edges** (Jim, 2 January 2027: *"we should
@@ -28,15 +29,17 @@ import type { TrainRoute } from './route';
  * under it ({@link Barriers.someoneUnder}) — it goes back up and waits.
  */
 
-/** How far before the platform's near end a train's nose is when the arms start up, metres: twice what they need at its full speed. */
-export const BARRIER_OPENS_AHEAD = 12;
+/** How far before the platform's near end a train's nose is when the arms start up, metres: they need six at its full speed. */
+export const BARRIER_OPENS_AHEAD = 8;
 /** …and how far past the far end its tail is when they start down. */
 export const BARRIER_SHUTS_BEHIND = 1;
 /** Seconds an arm takes, up or down. */
 export const BARRIER_SECONDS = 1.4;
 
-/** From the platform's edge in to the middle of the arms: over the painted stripe, a hand clear of the train. */
-const ARM_IN = 0.22;
+/** From the platform's edge in to the middle of the arms, at least: over the painted stripe. */
+const ARM_IN = 0.2;
+/** …and clear of the train by this, where the line bends in towards the platform. */
+const CLEAR_OF_THE_TRAIN = 0.08;
 /** The pivots, along the platform from its middle. */
 const PIVOT_ALONG = PLATFORM_LENGTH / 2 - 0.18;
 /** The arm's middle over the deck: the railway fence's own rail height, over what she steps up onto. */
@@ -53,14 +56,70 @@ const WEIGHT_TO = 0.3;
 const WEIGHT_HALF_WIDTH = 0.075;
 const WEIGHT_HALF_DEPTH = 0.1;
 /** The post stands beside its arm, on the platform's side. */
-const POST_BESIDE = 0.15;
+const POST_BESIDE = 0.16;
 const POST_HEIGHT = PIVOT_HEIGHT + 0.12;
 /** Clear room kept round an arm coming down, metres, and how tall the room under it is. */
-const ROOM = 0.3;
+const ROOM = 0.25;
 const ROOM_HEIGHT = 2.4;
 
 const RED = ART.kitRed;
 const WHITE = ART.shirtWhite;
+
+/** Where a platform's two arms hang and lie. */
+export interface BarrierLine {
+  /** How far in from the platform's edge the arms are at its near end to the train, its middle and its far end. */
+  readonly inset: readonly [number, number, number];
+  /** The two posts' feet on the deck, in the world, the near end's first: where the fence comes in to. */
+  readonly posts: readonly [{ x: number; y: number; z: number }, { x: number; y: number; z: number }];
+}
+
+/**
+ * **The line a platform's arms lie along**: over its painted edge, and further
+ * in at an end the line bends towards, so that a train passes clear of them
+ * lying and standing. A platform is straight and the line need not be: at park
+ * 5's Bluebell Halt the engine's side comes 0.5 m in over the far platform's
+ * corner. `engine` is the engine's widest half and half its length.
+ */
+export function barrierLine(platform: Platform, route: TrainRoute, engine: { readonly half: number; readonly long: number }): BarrierLine {
+  const toPlatform = platform.group.matrix.clone().invert();
+  const turn = new Quaternion();
+  const from = new Vector3();
+  const to = new Vector3();
+  const middle = new Vector3();
+  const reached: { readonly z: number; readonly in: number }[] = [];
+  const local = (x: number, y: number, z: number, into: Vector3): Vector3 => into.set(x, y, z).applyQuaternion(turn).add(middle).applyMatrix4(toPlatform);
+  for (let d = -PLATFORM_LENGTH; d <= PLATFORM_LENGTH; d += 0.2) {
+    const at = route.wrap(platform.distance + d);
+    route.pointAt(at, middle);
+    route.tangentAt(at, from);
+    rideFrame(middle, Math.atan2(from.x, from.z), 0, turn);
+    // The engine's side nearer the platform, from its floor to its roof.
+    for (const y of [0.4, 2.4]) {
+      local(platform.side * engine.half, y, -engine.long, from);
+      local(platform.side * engine.half, y, engine.long, to);
+      for (let k = 0; k <= 12; k += 1) {
+        _at.lerpVectors(from, to, k / 12);
+        reached.push({ z: _at.z, in: _at.x * platform.side + PLATFORM_WIDTH / 2 + CLEAR_OF_THE_TRAIN + WEIGHT_HALF_WIDTH });
+      }
+    }
+  }
+  const middleIn = Math.max(ARM_IN, ...reached.filter(({ z }) => Math.abs(z) < 0.5).map((r) => r.in));
+  const endIn = (end: number): number => {
+    let needed = ARM_IN;
+    for (const r of reached) {
+      const along = (r.z * end) / PIVOT_ALONG;
+      if (along < 0.14 || along > 1.1) continue;
+      needed = Math.max(needed, middleIn + (r.in - middleIn) / Math.min(1, along));
+    }
+    return needed;
+  };
+  const inset = [endIn(-1), middleIn, endIn(1)] as const;
+  const foot = (end: number, by: number): { x: number; y: number; z: number } => {
+    const { x, y, z } = new Vector3(across(platform, by) + platform.side * POST_BESIDE, PLATFORM_HEIGHT, end * PIVOT_ALONG).applyMatrix4(platform.group.matrix);
+    return { x, y, z };
+  };
+  return { inset, posts: [foot(-1, inset[0]), foot(1, inset[2])] };
+}
 
 /** One square-sectioned bar along +Z, closed, `sections` from one end to the other, each run of it its own colour. */
 function bar(sections: readonly { readonly z: number; readonly w: number; readonly h: number; readonly colour: number }[]): BufferGeometry {
@@ -152,7 +211,7 @@ export class Barriers {
   private hung = 0;
   private readonly room: InstanceType<Physics['R']['Cuboid']>;
 
-  constructor(stations: readonly Station[], route: TrainRoute, physics: Physics) {
+  constructor(stations: readonly Station[], lines: ReadonlyMap<Platform, BarrierLine>, route: TrainRoute, physics: Physics) {
     this.group.name = 'station-barriers';
     this.physics = physics;
     this.route = route;
@@ -168,7 +227,7 @@ export class Barriers {
 
     for (const station of stations) {
       const first = this.gates.length * 4;
-      const arms = station.platforms.flatMap((platform) => [-1, 1].map((end) => this.hang(platform, end)));
+      const arms = station.platforms.flatMap((platform) => [-1, 1].map((end) => this.hang(platform, end, lines.get(platform)!)));
       this.gates.push({ station, arms, lift: 0, first });
       arms.forEach((arm, i) => this.arms.setMatrixAt(first + i, arm.pivot.matrixWorld));
     }
@@ -185,7 +244,7 @@ export class Barriers {
       posts.castShadow = false;
       here.forEach((platform, i) => {
         [-1, 1].forEach((end, k) => {
-          posts.setMatrixAt(i * 2 + k, new Matrix4().makeTranslation(armAcross(platform) + side * POST_BESIDE, PLATFORM_HEIGHT, end * PIVOT_ALONG).premultiply(platform.group.matrix));
+          posts.setMatrixAt(i * 2 + k, new Matrix4().makeTranslation(across(platform, lines.get(platform)!.inset[k === 0 ? 0 : 2]) + side * POST_BESIDE, PLATFORM_HEIGHT, end * PIVOT_ALONG).premultiply(platform.group.matrix));
         });
       });
       this.group.add(posts);
@@ -194,13 +253,14 @@ export class Barriers {
   }
 
   /** An arm on its pivot at one end of a platform, lying towards the middle. */
-  private hang(platform: Platform, end: number): Arm {
+  private hang(platform: Platform, end: number, { inset }: BarrierLine): Arm {
     const index = this.hung;
     this.hung += 1;
     const pivot = new Object3D();
+    const pivotAcross = across(platform, inset[end < 0 ? 0 : 2]);
     new Matrix4()
-      .makeRotationY(end > 0 ? Math.PI : 0)
-      .setPosition(armAcross(platform), PLATFORM_HEIGHT + PIVOT_HEIGHT, end * PIVOT_ALONG)
+      .makeRotationY(Math.atan2(across(platform, inset[1]) - pivotAcross, -end * PIVOT_ALONG))
+      .setPosition(pivotAcross, PLATFORM_HEIGHT + PIVOT_HEIGHT, end * PIVOT_ALONG)
       .premultiply(platform.group.matrix)
       .decompose(pivot.position, pivot.quaternion, pivot.scale);
     pivot.updateMatrixWorld();
@@ -285,5 +345,5 @@ export class Barriers {
 }
 
 
-/** Across a platform's own frame to its arms: the rails lie at minus its side. */
-const armAcross = (platform: Platform): number => -platform.side * (PLATFORM_WIDTH / 2 - ARM_IN);
+/** Across a platform's own frame to `inset` in from its edge: the rails lie at minus its side. */
+const across = (platform: Platform, inset: number): number => -platform.side * (PLATFORM_WIDTH / 2 - inset);

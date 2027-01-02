@@ -19,7 +19,7 @@ import { Station, type Platform } from './station';
 import { RideCamera } from '../../core/RideCamera';
 import { computeCrossings, type LevelCrossing } from './crossings';
 import { buildRailFence } from './fence';
-import { Barriers } from './barrier';
+import { Barriers, barrierLine } from './barrier';
 import { buildBridges, type Bridge } from './bridges';
 import { BLUE_YELLOW_LIVERY, CAR_FLOOR_Y, LOCO_LENGTH, RED_LIVERY } from './trainModel';
 import { ON_THE_LINE, PLATFORM_HAND, RIDER_EYE, SEATS_PER_TRAIN, STOP_OFFSET, Train, type Railway } from './Train';
@@ -222,18 +222,6 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
     // ground, so she steps up onto it if she hops the fence and walks the line.
     for (const bed of this.track.beds) physics.solid(bed, 'mesh', 'railway ballast');
 
-    // --- the fence (Decision 4 §6: keeping feet off the track) -------------
-    // Built last of all the trackside furniture, and before the trains are solid (as it always was), so it can seam around every
-    // bridge and gap for every platform.
-    this.group.add(
-      buildRailFence(
-        this.route,
-        physics,
-        this.bridges,
-        this.stations,
-      ),
-    );
-
     // --- the trains ------------------------------------------------------
     // The red one starts standing at the first station, so the first thing a
     // child sees is a train waiting for them; the blue-and-yellow one half the
@@ -246,7 +234,22 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
       for (const car of train.cars) this.group.add(car.root);
       this.group.add(train.group);
     }
-    this.barriers = new Barriers(this.stations, this.route, physics);
+    // --- the fence (Decision 4 §6: keeping feet off the track) -------------
+    // Built last of all the trackside furniture, so it can seam around every
+    // bridge and gap for every platform; and after the trains, since a
+    // platform's barriers, which it comes in to, keep clear of the engine.
+    const engine = { half: Math.max(...this.trains.map((train) => train.widest)), long: LOCO_LENGTH / 2 };
+    const lines = new Map(this.stations.flatMap(({ platforms }) => platforms.map((platform) => [platform, barrierLine(platform, this.route, engine)] as const)));
+    this.group.add(
+      buildRailFence(
+        this.route,
+        physics,
+        this.bridges,
+        this.stations.map(({ distance, platforms }) => ({ distance, platforms: platforms.map((platform) => ({ side: platform.side, posts: lines.get(platform)!.posts })) })),
+      ),
+    );
+
+    this.barriers = new Barriers(this.stations, lines, this.route, physics);
     this.barriers.settle(this.trains);
     this.group.add(this.barriers.group);
     this.trainTop = Math.max(...this.trains.map((train) => train.top));

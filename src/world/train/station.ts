@@ -47,10 +47,6 @@ export const PLATFORM_HEIGHT = 0.34;
 
 export const PLATFORM_WIDTH = 2.6;
 
-/** Where the railway's fence ends beside a platform: in from the edge, and off its end, metres. */
-const FENCE_IN = 0.4;
-const FENCE_OFF_END = 0.2;
-
 /**
  * How much of {@link PLATFORM_WIDTH} the painted edge stripe takes.
  *
@@ -332,16 +328,6 @@ export class Platform {
       x: this.standX + across * this.cosYaw + along * this.sinYaw,
       z: this.standZ - across * this.sinYaw + along * this.cosYaw,
     };
-  }
-
-  /**
-   * **Where the railway's fence comes in to this platform's ends**, the near
-   * end to the train first: just off the deck, on the ground, at the edge its
-   * barrier shuts ({@link FENCE_IN}) — so there is no way round the barrier.
-   */
-  get fenceFeet(): readonly [{ x: number; z: number }, { x: number; z: number }] {
-    const across = -this.side * (PLATFORM_WIDTH / 2 - FENCE_IN);
-    return [this.local(across, -(PLATFORM_LENGTH / 2 + FENCE_OFF_END)), this.local(across, PLATFORM_LENGTH / 2 + FENCE_OFF_END)];
   }
 
   /** **World `y` of the deck's drawn top in column `(x, z)`** — {@link DrawnPlate.surfaceYAt}. */
