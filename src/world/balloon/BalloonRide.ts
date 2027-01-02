@@ -458,6 +458,12 @@ export class BalloonRide implements GameSystem {
     ];
   }
 
+  /** The views, fitted to the shape of her picture: her half, or the whole screen. */
+  private readonly fitViews = (shape: number): void => {
+    this.rideView?.resize(shape, 1);
+    this.views.resize(shape, 1);
+  };
+
   /** May `her` get in beside the child whose flight it is? Two playing, that child still getting in, and the place beside her free. */
   private roomBeside(her: Actor): boolean {
     return this.who.shared && this.rider !== null && her !== this.rider && this.phase === 'in' && !this.friend.busy && !her.player.riding;
@@ -468,6 +474,7 @@ export class BalloonRide implements GameSystem {
     this.friend.board(her, {
       holding: this.withPet.holding,
       vehicle: this.balloon.root,
+      fit: this.fitViews,
       seat: (at, turn) => {
         const basket = this.balloon.basket;
         basket.updateMatrixWorld();
@@ -648,7 +655,7 @@ export class BalloonRide implements GameSystem {
     player.beginRide(this.holder);
     lookWith(this.rideView, her, this.who.shared);
     // The balloon is the vehicle. Seen getting in by her own camera: the ride's has her picture once it flies (`fly`).
-    this.boarding = aboard.board(her, { camera: null, vehicle: this.balloon.root, showsHer: true, end: () => this.endRide() });
+    this.boarding = aboard.board(her, { camera: null, vehicle: this.balloon.root, showsHer: true, end: () => this.endRide(), fit: this.fitViews });
     if (this.firsts) this.onRideChange?.(true, false);
     this.rideView.board();
     return true;

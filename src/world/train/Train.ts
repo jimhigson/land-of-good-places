@@ -525,7 +525,7 @@ export class Train {
       boardedAt: elapsed,
       view,
       // The train itself is the vehicle: two children on one train are in one picture.
-      boarding: { camera: view?.camera ?? null, vehicle: this, showsHer: view === null, end: () => this.endRide(by) },
+      boarding: { camera: view?.camera ?? null, vehicle: this, showsHer: view === null, end: () => this.endRide(by), fit: (shape) => view?.resize(shape, 1) },
     };
     // Player one first, so the first child's view is the one asked.
     if (by.index === 0) this.riding.unshift(riding);

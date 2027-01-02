@@ -19,6 +19,8 @@ export interface PassengerSeat {
    * picture too, should the first child get off and leave her to ride on.
    */
   readonly outside?: PerspectiveCamera;
+  /** …and how it is fitted to the shape of her picture ({@link Boarding.fit}). */
+  fit?(shape: number): void;
   /** She is off (told last, with her on her feet). */
   left?(): void;
 }
@@ -52,7 +54,7 @@ export class Passenger {
     this.place = place;
     this.holder = { holding: place.holding, letGo: () => this.off(), companion: 'in her backpack' };
     by.player.beginRide(this.holder);
-    this.boarding = aboard.board(by, { camera: place.outside ?? null, vehicle: place.vehicle, showsHer: true, passenger: true, end: () => this.off(), ...(place.outside ? { outside: place.outside } : {}) });
+    this.boarding = aboard.board(by, { camera: place.outside ?? null, vehicle: place.vehicle, showsHer: true, passenger: true, end: () => this.off(), ...(place.outside ? { outside: place.outside } : {}), ...(place.fit ? { fit: place.fit } : {}) });
     this.carry();
   }
 

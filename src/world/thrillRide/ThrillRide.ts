@@ -518,11 +518,13 @@ export class ThrillRide implements ThrillRideSystem {
     this.options.sound?.start();
     lookWith(this.shots.eyes, her, this.who.shared);
     // Her train is the vehicle. Her screen is told each cut (`update`).
-    this.boarding = aboard.board(her, { camera: this.shots.camera, vehicle: this.options.trains[this.front]!, showsHer: this.showsHer, end: () => this.endRide(), outside: this.shots.camera });
+    this.boarding = aboard.board(her, { camera: this.shots.camera, vehicle: this.options.trains[this.front]!, showsHer: this.showsHer, end: () => this.endRide(), outside: this.shots.camera, fit: this.fitShots });
     this.together();
     if (her.index === 0) this.onRideChange?.(true);
     return true;
   }
+
+  private readonly fitShots = (shape: number): void => this.shots.resize(shape, 1);
 
   /** May `her` sit beside the child riding? Two playing, the seat free, and their train still at the platform. */
   private roomBeside(her: Actor | null): boolean {
@@ -539,6 +541,7 @@ export class ThrillRide implements ThrillRideSystem {
       holding: this.withPet.holding,
       vehicle: this.options.trains[train]!,
       outside: this.shots.camera,
+      fit: this.fitShots,
       seat: (at, turn) => {
         const car = this.options.trains[train]![beside.car]!;
         car.updateWorldMatrix(true, false);

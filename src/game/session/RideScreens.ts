@@ -226,7 +226,7 @@ export function seatKind(session: PlayerSession): RideKind | null {
 /** Fits a ride's camera to the shape of the picture it is drawn in. Never a follow camera: its own view fits it. */
 function fit(camera: PerspectiveCamera, shape: number, follow: PerspectiveCamera, ride: Boarding): void {
   if (camera === follow || !(shape > 0) || Math.abs(camera.aspect - shape) < 1e-3) return;
-  if (ride.fit && ride.camera === camera) return ride.fit(shape);
+  if (ride.fit && (ride.camera === camera || ride.outside === camera)) return ride.fit(shape);
   camera.aspect = shape;
   camera.updateProjectionMatrix();
 }

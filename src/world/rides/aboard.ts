@@ -29,9 +29,10 @@ export interface Boarding {
   /** "Let me off", at any time: her leave button (Escape, Start, B). The ride puts her down somewhere she can walk from. */
   end(): void;
   /**
-   * The ride's own way to fit {@link camera} to a picture of this shape
-   * (width over height), where the shape decides more than the lens: where a
-   * rig stands. Without it the camera's aspect alone is set.
+   * The ride's own way to fit {@link camera} and {@link outside} to a picture
+   * of this shape (width over height): a tall half opens its lens wider, as a
+   * tall phone does, and where a rig stands may follow from it too. Without it
+   * the camera's aspect alone is set.
    */
   fit?(shape: number): void;
   /**

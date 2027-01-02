@@ -1344,13 +1344,15 @@ export class Coaster implements GameSystem {
     if (!car) return false;
     car.seats[1] = 'companion';
     this.friendsCar = car;
-    const { camera } = (this.outside ??= new TrainOutsideView());
-    this.outside.update(car.body);
+    const outside = (this.outside ??= new TrainOutsideView());
+    const { camera } = outside;
+    outside.update(car.body);
     if (this.boarding) this.boarding.outside = camera;
     this.friend = new Passenger(her, {
       holding: this.withPet.holding,
       vehicle: car,
       outside: camera,
+      fit: (shape) => outside.fit(shape),
       seat: (at, turn) => {
         this.seatAt(car, 1, at);
         return this.seatTurn(car, 1, turn);
@@ -1499,7 +1501,7 @@ export class Coaster implements GameSystem {
     this.player.beginRide(this.holder);
     this.startGettingIn(car);
     // Her train is the vehicle.
-    this.boarding = aboard.board(by, { camera: view?.camera ?? null, vehicle: car, showsHer: this.playerStaysVisible, end: () => this.endRide() });
+    this.boarding = aboard.board(by, { camera: view?.camera ?? null, vehicle: car, showsHer: this.playerStaysVisible, end: () => this.endRide(), fit: (shape) => (view?.resize(shape, 1), this.outside?.fit(shape)) });
     if (by.index === 0) this.onRideChange?.(true, false);
     // Arms the phone-tilt look, which takes "forward" from here. iOS grants
     // the sensors only from a gesture: "Ride Skyride" pressed is one; the next
