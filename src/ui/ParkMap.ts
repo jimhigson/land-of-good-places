@@ -374,6 +374,9 @@ function boxRound(px: number, py: number, radius: number): MapBox {
 /** How fast a stick pushed all the way moves the pointer over the map: this much of the map's diagonal a second. */
 const POINTER_SPEED = 0.4;
 
+/** How wide every path is drawn on the map, metres, whatever its real width (Jim, 1 January 2027: "the map would not reflect the path width"). */
+const MAP_PATH_WIDTH = 2.6;
+
 /** How near the map's edge its pointer may go, CSS pixels. */
 const POINTER_INSET_PX = 14;
 
@@ -1903,8 +1906,8 @@ export class ParkMap implements ControlOwner {
     // connective tissue. Two strokes rather than a stroke-and-fill so the
     // ribbon keeps a constant width along the whole curve; the widths are the
     // route's own `width`, so a path the park paved wider is drawn wider.
-    this.strokeCurvePoints(points, route.closed, MAP_PALETTE.pathEdge, route.width * 1.02);
-    this.strokeCurvePoints(points, route.closed, MAP_PALETTE.path, route.width * 0.82);
+    this.strokeCurvePoints(points, route.closed, MAP_PALETTE.pathEdge, MAP_PATH_WIDTH * 1.02);
+    this.strokeCurvePoints(points, route.closed, MAP_PALETTE.path, MAP_PATH_WIDTH * 0.82);
   }
 
   private strokeCurvePoints(
