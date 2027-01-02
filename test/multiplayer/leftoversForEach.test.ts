@@ -454,3 +454,51 @@ describe('what is in the way, in each child\'s own picture', () => {
     fade.dispose();
   });
 });
+
+describe('the crowd and a child in a booth', () => {
+  it('nobody notices, or steps round, the spot a child left when she went behind a curtain', async () => {
+    const { terrainHeight } = await import('../../src/world/terrain');
+    const crowd = world.npcs as unknown as {
+      noticeEverybody(context: FrameContext): void;
+      noticedBy(at: Readonly<Player['position']>): { position: Readonly<Player['position']>; away: boolean };
+      asideFrom(player: Player): void;
+      playerInGarden(near?: Readonly<Player['position']>): Readonly<Player['position']> | null;
+      /** Its own copy of where player one is, written by its frame. */
+      playerPosition: Player['position'];
+    };
+    putIn(one, 3, terrainHeight(3, 4), 4);
+    putIn(two, 30, terrainHeight(30, 30), 30);
+    const child = world.npcs.children.find((each) => !each.fixed && !each.climbing && spaceAt(each.position.x, each.position.z) === 'garden')!;
+    expect(child, 'control: a child of the crowd is out walking').toBeDefined();
+    const was = child.position.clone();
+    child.position.set(two.position.x + 0.3, two.position.y, two.position.z);
+    try {
+      crowd.playerPosition.copy(one.position);
+      crowd.noticeEverybody(context());
+      expect(crowd.noticedBy(child.position).position, 'control: she is noticed, standing there').toBe(two.position);
+      child.aside.set(0, 0, 0);
+      crowd.asideFrom(two);
+      expect(child.aside.length(), 'control: and stepped round').toBeGreaterThan(0);
+      two.setAway(true);
+      crowd.noticeEverybody(context());
+      // Seen red with a child in a booth still noticed: "expected 37.6… to be less than 0.01".
+      expect(crowd.noticedBy(child.position).position.distanceTo(one.position), 'in a booth: the other child is who there is to notice').toBeLessThan(0.01);
+      expect(crowd.playerInGarden(child.position)!.distanceTo(one.position), 'and who a walk is planned towards').toBeLessThan(0.01);
+      child.aside.set(0, 0, 0);
+      crowd.asideFrom(two);
+      // Seen red with `asideFrom` not asking `away`: "expected 2.1 to be +0".
+      expect(child.aside.length(), 'nobody steps round where she stood').toBe(0);
+      // Both in booths: nobody at all.
+      one.setAway(true);
+      crowd.noticeEverybody(context());
+      expect(crowd.noticedBy(child.position).away).toBe(true);
+      expect(crowd.noticedBy(child.position).position.distanceTo(child.position)).toBeGreaterThan(1e4);
+      expect(crowd.playerInGarden()).toBeNull();
+    } finally {
+      one.setAway(false);
+      two.setAway(false);
+      child.position.copy(was);
+      crowd.noticeEverybody(context());
+    }
+  });
+});

@@ -373,7 +373,12 @@ interface Noticed {
   /** Seconds she has stood still: see `CHAT_STATIONARY_SPEED_EPS`. */
   stationaryFor: number;
   wearingHat: boolean;
+  /** She is behind a booth's curtain (`Player.away`): nobody out here sees her, and where she stood is only ground. */
+  away: boolean;
 }
+
+/** Nobody to notice: every child playing is behind a curtain. As far off as one indoors is. */
+const NOBODY: Noticed = { position: /* @__PURE__ */ new Vector3(1e5, 0, 1e5), last: /* @__PURE__ */ new Vector3(), hopped: false, stationaryFor: 0, wearingHat: false, away: true };
 
 interface PinnedKidSpec {
   readonly name: string;
@@ -745,7 +750,7 @@ export class NpcSystem implements GameSystem {
    * one nearest her ({@link noticedBy}), so she waves at, copies, chats to and
    * gives way to whichever of them is there. One entry with one player.
    */
-  private readonly noticed: Noticed[] = [{ position: this.playerPosition, last: this.lastPlayerPosition, hopped: false, stationaryFor: 0, wearingHat: false }];
+  private readonly noticed: Noticed[] = [{ position: this.playerPosition, last: this.lastPlayerPosition, hopped: false, stationaryFor: 0, wearingHat: false, away: false }];
 
   /** Who is going about with whom, on foot and by jet pack. */
   readonly outings: Outings;
@@ -1164,13 +1169,14 @@ export class NpcSystem implements GameSystem {
     const first = noticed[0]!;
     first.hopped = context.input.justPressed('jump') || context.input.navigationHop;
     first.wearingHat = this.player?.wornHat != null;
+    first.away = this.player?.away ?? false;
     const all = this.everyPlayer?.all;
     const count = all ? Math.max(1, all.length) : 1;
     for (let i = 1; i < count; i += 1) {
       const actor = all![i]!;
       let one = noticed[i];
       if (!one) {
-        one = { position: actor.player.position, last: actor.player.position.clone(), hopped: false, stationaryFor: 0, wearingHat: false };
+        one = { position: actor.player.position, last: actor.player.position.clone(), hopped: false, stationaryFor: 0, wearingHat: false, away: false };
         noticed[i] = one;
       }
       // Her body can be another (`ParkPlayers.setFirst`): read each time.
@@ -1178,6 +1184,7 @@ export class NpcSystem implements GameSystem {
       const { controls } = actor;
       one.hopped = controls !== null && (controls.justPressed('jump') || controls.navigationHop);
       one.wearingHat = actor.player.wornHat != null;
+      one.away = actor.player.away;
     }
     noticed.length = count;
     // Chatting (additive): how long each has stood still.
@@ -1196,8 +1203,8 @@ export class NpcSystem implements GameSystem {
     let best: Readonly<Vector3> | null = null;
     let least = Infinity;
     for (let i = 0; i < noticed.length; i += 1) {
-      const { position } = noticed[i]!;
-      if (spaceAt(position.x, position.z) !== SPACE_GARDEN) continue;
+      const { position, away: inABooth } = noticed[i]!;
+      if (inABooth || spaceAt(position.x, position.z) !== SPACE_GARDEN) continue;
       const away = near ? near.distanceToSquared(position) : i;
       if (away < least) {
         least = away;
@@ -1212,8 +1219,11 @@ export class NpcSystem implements GameSystem {
     const { noticed } = this;
     let best = noticed[0]!;
     if (noticed.length === 1) return best;
-    let least = at.distanceToSquared(best.position);
+    // A child in a booth is not where she stood to go in: nobody waves at, chats to or copies that spot.
+    let least = best.away ? Infinity : at.distanceToSquared(best.position);
+    if (best.away) best = NOBODY;
     for (let i = 1; i < noticed.length; i += 1) {
+      if (noticed[i]!.away) continue;
       const away = at.distanceToSquared(noticed[i]!.position);
       if (away < least) {
         least = away;
@@ -1670,6 +1680,8 @@ export class NpcSystem implements GameSystem {
 
   /** Every child of the crowd in `player`'s personal space steps out of it: the whole of it, as {@link stepAside} says. */
   private asideFrom(player: Player): void {
+    // In a booth: nobody is standing where she went in.
+    if (player.away) return;
     const her = player.position;
     const herStill = player.riding || player.isStandingStill;
     for (const character of this.characters) {

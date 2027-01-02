@@ -7,6 +7,11 @@ works from is "Still player one's" in `HANDOFF-mp-s2-join.md`; the guide is
 workflow that started it: ask the session, it is not written here. Pushed
 after every commit. No pull request, no sub-agents.
 
+**Taken over 2 Jan 2027** by a second engineer (the first was stopped without
+warning after item 5, its handoff still saying nothing was started). Main was
+merged in through the integration branch at `6499b184e` (`inkPass`,
+`FoliageFade`'s ink line: both sides kept, it merged clean).
+
 Five other engineers have the rides (ferris wheel, one vehicle for both),
 the whole-screen tools (book reader, T-shirt drawing, Keeb-Kerb), and pause
 and controllers. This branch has everything else.
@@ -14,28 +19,33 @@ and controllers. This branch has everything else.
 ## The list, most-played first
 
 State: `[ ]` not started, `[x]` works for both (how it was seen is said),
-`[~]` part done (what is left is in "Still player one's").
+`[~]` part done (what is left is in "Still player one's"). "Test" is
+`test/multiplayer/leftoversForEach.test.ts`, each clause seen red once.
 
-1. [ ] **Player two's map**: a pick on a ride or a stall uses it on arrival
+1. [x] **Player two's map**: a pick on a ride or a stall uses it on arrival
    as player one's does; a pick from inside a building lets her out first.
-2. [ ] **Each child's own save flags** (`flagsOf(store)`): secrets' progress
-   words in her book, hidden reptile babies found, the hotel key, read
-   books shown grey.
-3. [ ] **One bubble per child, sized by her camera**: the receptionist, the
-   castle door's refusal, a wild animal's hello, the owl. And the hotel desk
-   fault: player two checks in first, player one's chip is hidden and she
-   has no key on the mouse.
-4. [ ] **Tree climbing** for a second child, and "press anywhere" to come
-   down.
-5. [ ] **Her name over each building**, and `FoliageFade` and the
-   buildings' fade per camera.
-6. [ ] **The crowd** does not talk to, or step round, the spot a child left
-   when she went into a booth.
+   Test. (`childMap.ts`, `wayOut.ts`, `Selection.ts`.)
+2. [x] **Each child's own save flags**: hidden reptile babies found and her
+   book's count (test), read books shown grey in her own picture (test),
+   secrets' progress words (`CuteODex` is given her `flags`), the hotel key
+   (`interior.ts`'s `flagsOf(stay)`, from the hotel branch).
+3. [x] **One bubble per child, sized by her camera** (`SpeechBubble.fitView`
+   through `ViewLabels`), and the hotel desk fault: words that answer one
+   child put away her chip only (`LabelManager`'s `owner`). Test.
+4. [x] **Tree climbing** for a second child, down by her own hop, use
+   button, walk or press anywhere. Test.
+5. [x] **Her name over each building** (`NameLabel.place`), and
+   `FoliageFade` and the buildings' fade per camera (`FoliageFade.watch`).
+   Test.
+6. [x] **The crowd** does not notice, talk to, plan a walk towards, or step
+   round, the spot a child left when she went into a booth
+   (`NpcSystem.noticedBy`, `playerInGarden`, `asideFrom` ask `Player.away`).
+   Test.
 7. [ ] **Close-up cameras in her half**: a hidden baby snake, the penguin
    hill, the planetarium's sweep and its "Whose sky?" asked of whoever
    starts the show, a second child's booth door shot.
 8. [ ] **"Press anywhere" for a second child**: a baby snake's close-up, off
-   the tortoise, up from a story cushion.
+   the tortoise, up from a story cushion. (Down a tree: done, item 4.)
 9. [ ] **Two watching the telly together.**
 10. [ ] **The feast**: a bread chip for a second child, a pets' table each.
 11. [ ] **Pets sliding by themselves** (Penguin House) and **pets at the
@@ -46,8 +56,12 @@ State: `[ ]` not started, `[x]` works for both (how it was seen is said),
 
 ## Still player one's
 
-Everything above, until struck.
+Items 7 to 13 above, until struck. Nothing of items 1 to 6 has been watched
+in a browser yet by this engineer: only the headless tests.
 
 ## Notes for whoever takes over
 
-(empty yet)
+- `Player.away` is only ever set with two players (`booths.ts`'s `holdFirst`
+  returns early with one), so the crowd's new clause changes nothing alone.
+- The test file's park is built once (about 15 s) and each `describe` is on
+  its own; `-t "<words>"` runs one.
