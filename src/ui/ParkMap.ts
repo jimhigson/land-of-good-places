@@ -1904,8 +1904,8 @@ export class ParkMap implements ControlOwner {
     }
     // A broad cream ribbon with a soft edge under it — the reference's
     // connective tissue. Two strokes rather than a stroke-and-fill so the
-    // ribbon keeps a constant width along the whole curve; the widths are the
-    // route's own `width`, so a path the park paved wider is drawn wider.
+    // ribbon keeps a constant width along the whole curve, and every path the
+    // same one (`MAP_PATH_WIDTH`).
     this.strokeCurvePoints(points, route.closed, MAP_PALETTE.pathEdge, MAP_PATH_WIDTH * 1.02);
     this.strokeCurvePoints(points, route.closed, MAP_PALETTE.path, MAP_PATH_WIDTH * 0.82);
   }
