@@ -132,9 +132,11 @@
   right: calc(0.75rem + var(--pane-safe-right));
 }
 
-/* Beside her way off a ride, not under it: both are in her corner while she rides. */
-.leave-x:not([hidden]) ~ .park-pause {
-  margin-right: 4.25rem;
+/* Her way off a ride beside her pause, not under it: both are in her corner
+   while she rides, and the pause keeps its place, as it does beside a game's
+   own cross (below). */
+.leave-x:has(~ .park-pause:not([hidden])) {
+  margin-right: 4.5rem;
 }
 
 /* Her own button for it, on the pause: O on a keyboard, RB on a pad, and no
