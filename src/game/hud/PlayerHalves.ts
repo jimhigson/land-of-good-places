@@ -317,9 +317,11 @@ export class PlayerHalves {
       // What takes her presses over the whole page (the stall keeper's talk) keeps to her own picture: a finger in the other half is the other child's.
       const part = ownInsets(own, views.panes.views, this.panes.shown(0) && !views.joined, screen);
       setOwnPart(this.uiRoot, part);
-      // On an angled screen her purse and her row of buttons go to her own corner of the display with it.
-      const corner = views.angled?.regions[0].corner ?? 0;
-      setOwnHud(this.uiRoot, screen && this.panes.shown(0) ? part : null, corner === 1 || corner === 2, corner >= 2);
+      // Where the split can be angled her purse and her row of buttons go to her own corner of the display with her part:
+      // on an angled screen, and on a straight one too, where she may have the right-hand half or the lower.
+      const corner = views.angled?.regions[0].corner ?? -1;
+      const hud = views.angle !== null && this.panes.shown(0) && !views.joined;
+      setOwnHud(this.uiRoot, hud ? part : null, corner >= 0 ? corner === 1 || corner === 2 : own.x > 0, corner >= 0 ? corner >= 2 : own.y > 0);
     }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;
