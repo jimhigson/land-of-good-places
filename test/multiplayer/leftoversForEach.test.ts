@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { FrameContext } from '../../src/core/types';
 import type { Player } from '../../src/entities/Player';
 import type { CharacterStore } from '../../src/state/store';
-import type { InteractZone, ZoneAction } from '../../src/world/interact';
+import type { InteractZone } from '../../src/world/interact';
 import type { Actor, ActorParts } from '../../src/world/players';
 import type { SpaceTransitionControls } from '../../src/world/SpaceManager';
 import type { World } from '../../src/world/World';
@@ -58,23 +58,6 @@ function context(dt = 1 / 60): FrameContext {
     playerPosition: one.position,
     input: { manualMoveActive: false, moveAmount: 0, moveX: 0, moveY: 0, justPressed: () => false, peekX: 0, peekY: 0, anyPress: false },
   } as unknown as FrameContext;
-}
-
-/** The zone `id` as `by` is offered it (a second child only what is every child's), or undefined. */
-function zoneOf(id: string, by: Actor): InteractZone | undefined {
-  return zonesFor(world.interactZones(by), by, []).find((zone) => zone.id === id);
-}
-
-function actionsOf(id: string, by: Actor): readonly ZoneAction[] {
-  return zoneOf(id, by)?.actions?.(by) ?? [];
-}
-
-/** Presses the first chip of zone `id` for `by`; false if she is offered none that can be pressed. */
-function press(id: string, by: Actor): boolean {
-  const [action] = actionsOf(id, by);
-  if (!action || action.taken) return false;
-  action.run(by);
-  return true;
 }
 
 /** Puts `player` down at a room's own spot, as a put-down beside the other child does. */
