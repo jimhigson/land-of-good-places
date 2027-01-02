@@ -292,7 +292,7 @@ export class GameViews {
       const view = this.views[i]!;
       if (i < this.count) view.place(this.placed.views[i]!, times);
       view.clip = angled ? angle.regions[i]!.box : null;
-      if (!angled) view.follow.homeFrame(0, 0);
+      if (angle && !angled) view.follow.homeFrame(0, 0);
     }
   }
 }

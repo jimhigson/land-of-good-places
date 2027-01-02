@@ -328,6 +328,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // What the eye in the balloon basket sees, raycast on the model, portrait and landscape: about a second.
     'test/balloonEye.test.ts',
     'test/world/skyline.test.ts',
+    // mp/s3-angled: its new test files go under this line, and nowhere else in this list.
+    // Pure: the angled split's line, each child's part of the screen and her corner of it. Milliseconds.
+    'test/multiplayer/angledRule.test.ts',
   ],
 ];
 

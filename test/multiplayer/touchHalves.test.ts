@@ -81,7 +81,7 @@ describe('a finger on the half of a child who has none of the glass', () => {
       { x: 0, y: 0, width: 400, height: 400 },
       { x: 0, y: 400, width: 400, height: 400 },
     ];
-    const views = { count: 2, at: (i: number) => ({ rect: rects[i]! }) } as unknown as GameViews;
+    const views = { count: 2, at: (i: number) => ({ rect: rects[i]! }), angledOwner: () => -1 } as unknown as GameViews;
     const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0 }) } as unknown as HTMLCanvasElement;
     const pad = new PointerViews(canvas, () => views, (owner) => owner === 0);
     expect(pad.fingerAt(200, 600)).toBeNull();

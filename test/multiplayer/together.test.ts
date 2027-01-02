@@ -30,7 +30,7 @@ interface Child {
   screen: { claim: object | null };
 }
 
-function rig(width = 1280, height = 720, secondKeyboard = true) {
+function rig(width = 1280, height = 720, secondKeyboard = true, split: 'straight' | 'angled' = 'straight') {
   const child = (index: number, x: number): Child => ({
     camera: new IsoCamera(),
     player: { position: new Vector3(x, 0, 0), velocity: ZERO, framePath: undefined, topHeight: 1.6, flightHeight: 0 },
@@ -46,7 +46,7 @@ function rig(width = 1280, height = 720, secondKeyboard = true) {
   const engine = { width, height } as Engine;
   const views = new GameViews(engine, a.camera, () => null, false);
   (a as unknown as PlayerSession).view = views.at(0);
-  (b as unknown as PlayerSession).view = views.addPlayer(b.camera);
+  (b as unknown as PlayerSession).view = views.addPlayer(b.camera, () => null, split);
   a.camera.snapToPlayer(a.player.position);
   b.camera.snapToPlayer(b.player.position);
   const uiRoot = document.createElement('div');
@@ -361,5 +361,155 @@ describe('two children, one picture when close', () => {
     expect(before.a.y < 640 || before.b.y >= 640).toBe(true);
     r.run(BLEND_SECONDS + 0.5);
     expect(r.mode()).toBe('split');
+  });
+
+  // --- mp/s3-angled: the line lies across the way between the children ---------------------------------
+
+  it('angled: the line lies across the way between them, and each child is in the middle of her own part', () => {
+    const r = rig(1280, 720, true, 'angled');
+    r.run(1.5);
+    expect(r.mode()).toBe('joined');
+    walk(r, 6, () => r.mode() === 'split');
+    r.run(BLEND_SECONDS + 1.5);
+    expect(r.mode()).toBe('split');
+    const angle = r.views.angled!;
+    expect(angle).not.toBeNull();
+    // Each picture is laid over the whole screen, and drawn only over the box round its own child's part.
+    expect(r.views.at(0).rect).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+    expect(r.views.at(1).rect).toEqual({ x: 0, y: 0, width: 1280, height: 720 });
+    expect(r.views.at(0).clip).toBe(angle.regions[0].box);
+    // She walked off to the right of the screen: the line's way is to the right, and her part is the right-hand one.
+    expect(Math.abs(angle.angle)).toBeLessThan(0.05);
+    for (let i = 0; i < 2; i += 1) {
+      const child = i === 0 ? r.a : r.b;
+      const at = r.onScreen(i, child.player.position);
+      expect(angle.ownerAt(at.x, at.y)).toBe(i);
+      // Her feet near the middle of her part (the camera looks at her chest, a little above them).
+      const { middle } = angle.regions[i]!;
+      expect(Math.abs(at.x - middle.x)).toBeLessThan(40);
+      expect(Math.abs(at.y - middle.y)).toBeLessThan(90);
+      // Her pane is in a corner of the display on her own side.
+      const pane = r.views.panes.views[i]!;
+      expect(angle.ownerAt(pane.x + pane.width / 2, pane.y + pane.height / 2)).toBe(i);
+    }
+    expect(r.line?.dataset.angled).toBe('true');
+  });
+
+  it('angled: the line turns as she walks round, and never spins', () => {
+    const r = rig(1280, 720, true, 'angled');
+    r.run(1.5);
+    walk(r, 6, () => r.mode() === 'split');
+    r.run(BLEND_SECONDS + 1.5);
+    const angle = r.views.angled!;
+    // Player two walks an eighth of the way round player one, down the screen, far enough off to stay in two pictures.
+    const centre = r.a.player.position.clone();
+    const radius = 100;
+    const down = r.a.camera.screenUpAxis.clone().setY(0).normalize().multiplyScalar(-1);
+    const right = r.across.clone().setY(0).normalize();
+    let fastest = 0;
+    let last = angle.angle;
+    for (let i = 0; i <= 600; i += 1) {
+      const turn = (i / 600) * (Math.PI / 4);
+      r.b.player.position.copy(centre).addScaledVector(right, radius * Math.cos(turn)).addScaledVector(down, radius * Math.sin(turn));
+      r.frame();
+      if (!r.views.angled) break;
+      fastest = Math.max(fastest, Math.abs(angle.angle - last) / DT);
+      last = angle.angle;
+    }
+    r.run(2);
+    expect(r.mode()).toBe('split');
+    // The way to her is down the screen now: her part is the lower one.
+    expect(angle.angle).toBeGreaterThan(0.25);
+    const two = r.onScreen(1, r.b.player.position);
+    expect(angle.ownerAt(two.x, two.y)).toBe(1);
+    expect(fastest).toBeLessThan(2.7);
+  });
+
+  it('angled: the split and the join are still one picture cut in two, with no jump', () => {
+    const r = rig(1280, 720, true, 'angled');
+    r.run(1.5);
+    const before = { a: { x: 0, y: 0 }, b: { x: 0, y: 0 } };
+    walk(r, 6, () => {
+      if (r.mode() !== 'joined') return true;
+      before.a = r.onScreen(0, r.a.player.position);
+      before.b = r.onScreen(0, r.b.player.position);
+      return false;
+    });
+    expect(r.mode()).toBe('splitting');
+    // The frame the screen splits: each child where she was in the one picture.
+    const one = r.onScreen(0, r.a.player.position);
+    const two = r.onScreen(1, r.b.player.position);
+    expect(Math.hypot(one.x - before.a.x, one.y - before.a.y)).toBeLessThan(8);
+    expect(Math.hypot(two.x - before.b.x, two.y - before.b.y)).toBeLessThan(8);
+    // And no frame of the change moves either far.
+    let last = [one, two];
+    let most = 0;
+    for (let t = 0; t < BLEND_SECONDS + 0.5; t += DT) {
+      r.frame();
+      const now = [r.onScreen(0, r.a.player.position), r.onScreen(1, r.b.player.position)];
+      for (let i = 0; i < 2; i += 1) most = Math.max(most, Math.hypot(now[i]!.x - last[i]!.x, now[i]!.y - last[i]!.y));
+      last = now;
+    }
+    expect(r.mode()).toBe('split');
+    expect(most).toBeLessThan(40);
+  });
+
+  it('angled: something that needs a rectangle turns the line straight, and the screen is two halves again', () => {
+    const r = rig(1280, 720, true, 'angled');
+    r.run(1.5);
+    walk(r, 6, () => r.mode() === 'split');
+    r.run(BLEND_SECONDS + 1);
+    // Down the screen a way, so the line is well off straight.
+    const down = r.a.camera.screenUpAxis.clone().setY(0).normalize().multiplyScalar(-40);
+    r.b.player.position.add(down);
+    r.run(3);
+    expect(r.views.angled).not.toBeNull();
+    expect(Math.abs(r.views.angle!.angle)).toBeGreaterThan(0.3);
+    const before = r.onScreen(1, r.b.player.position);
+    // Player two opens her map.
+    r.views.setMaps(false, true);
+    r.frame();
+    // Not at once: the line turns first.
+    expect(r.views.angled).not.toBeNull();
+    let most = 0;
+    let last = before;
+    for (let t = 0; t < 1; t += DT) {
+      r.frame();
+      const now = r.onScreen(1, r.b.player.position);
+      most = Math.max(most, Math.hypot(now.x - last.x, now.y - last.y));
+      last = now;
+    }
+    expect(r.views.angled).toBeNull();
+    expect(r.views.layout.maps[1]).not.toBeNull();
+    expect(r.views.at(0).rect).toEqual({ x: 0, y: 0, width: 640, height: 720 });
+    // Shut again: the line goes back to lying across the way between them.
+    r.views.setMaps(false, false);
+    r.run(2);
+    expect(r.views.angled).not.toBeNull();
+    expect(Math.abs(r.views.angle!.angle)).toBeGreaterThan(0.3);
+  });
+
+  it('angled: a tall screen splits with no jump too, each child as big as in her half', () => {
+    const r = rig(720, 1280, true, 'angled');
+    r.run(1.5);
+    const before = { a: { x: 0, y: 0 }, b: { x: 0, y: 0 } };
+    walk(r, 6, () => {
+      if (r.mode() !== 'joined') return true;
+      before.a = r.onScreen(0, r.a.player.position);
+      before.b = r.onScreen(0, r.b.player.position);
+      return false;
+    });
+    const one = r.onScreen(0, r.a.player.position);
+    const two = r.onScreen(1, r.b.player.position);
+    expect(Math.hypot(one.x - before.a.x, one.y - before.a.y)).toBeLessThan(8);
+    expect(Math.hypot(two.x - before.b.x, two.y - before.b.y)).toBeLessThan(8);
+    r.run(BLEND_SECONDS + 1.5);
+    expect(r.mode()).toBe('split');
+    // As many metres to the pixel as her half of the straight split has.
+    const straight = rig(720, 1280);
+    straight.run(1.5);
+    walk(straight, 6, () => straight.mode() === 'split');
+    straight.run(BLEND_SECONDS + 1.5);
+    expect(r.b.camera.worldUnitsPerPixel).toBeCloseTo(straight.b.camera.worldUnitsPerPixel, 4);
   });
 });
