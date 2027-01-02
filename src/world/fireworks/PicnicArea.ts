@@ -91,6 +91,8 @@ export class PicnicArea {
   readonly petPlaces: readonly PicnicPlace[];
   /** Her seat: at the front, in the middle, at the end of the bench that leaves her left hand free for an umbrella. */
   readonly herSeat: PicnicSeat;
+  /** The same places while two children watch: those in front of each one's own end of the bench, for her own pets. */
+  readonly petPlacesForTwo: readonly [readonly PicnicPlace[], readonly PicnicPlace[]];
   /** The other end of her bench: a second child's seat, when two watch together. One of the crowd's with one player. */
   readonly besideHer: PicnicSeat;
 
@@ -156,6 +158,8 @@ export class PicnicArea {
     this.besideHer = this.seats[herIndex + 1]!;
     const table = layout.tables[front]!;
     this.petPlaces = [-1.75, 0.5, -0.65, 1.7, -2.8].map((x, index) => this.place({ x: table.x + x, z: table.z + 2.05 + (index % 2) * 0.12 }));
+    const [left, right, near, farRight, farLeft] = this.petPlaces;
+    this.petPlacesForTwo = [[left!, near!, farLeft!], [right!, farRight!]];
   }
 
   private makeSolid(physics: Physics, root: Object3D): void {

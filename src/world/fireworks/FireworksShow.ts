@@ -191,6 +191,13 @@ export class FireworksShow implements GameSystem, RainAudience {
     return all.length > 1 ? all.slice(1) : all.slice(0, 0);
   }
 
+  /** The line of every child watching, player one's first. */
+  private lines(): readonly FireworksPets[] {
+    const lines: FireworksPets[] = this.pets ? [this.pets] : [];
+    for (const { player, parade } of this.others) if (parade && player.rideHolder === this.holder) lines.push(parade);
+    return lines;
+  }
+
   attachParade(pets: FireworksPets): void {
     this.pets = pets;
   }
@@ -424,7 +431,7 @@ export class FireworksShow implements GameSystem, RainAudience {
     const { stand } = this.area.herSeat;
     this.phase = 'leaving';
     this.sounds?.hush();
-    this.pets?.callPetsBackFromTable();
+    for (const pets of this.lines()) pets.callPetsBackFromTable();
     this.player?.endRide({ x: stand.x, y: stand.y, z: stand.z, facing: stand.facing });
     const beside = this.area.besideHer.stand;
     for (const { player: other } of this.others) if (other.rideHolder === this.holder) other.endRide({ x: beside.x, y: beside.y, z: beside.z, facing: beside.facing });
@@ -463,7 +470,10 @@ export class FireworksShow implements GameSystem, RainAudience {
       const letGo = other.screen?.claimCamera({ camera: this.camera, whole: true });
       if (letGo) this.screens.push(letGo);
     }
-    this.pets?.sendPetsToTable(petPlaces.map((place) => ({ ...place, bowl: false })));
+    // Each child's pets on the grass in front of her own end of the bench; one child's have all of it.
+    const lines = this.lines();
+    const places = lines.length > 1 ? this.area.petPlacesForTwo : [petPlaces];
+    lines.forEach((pets, index) => pets.sendPetsToTable((places[index] ?? []).map((place) => ({ ...place, bowl: false }))));
     // The breeze and whatever gust is up, for all of the show: the sparks' way is worked out from their first moment.
     windAt(this.area.site.x, this.area.site.z, this.elapsed, this.air);
     this.blows.set(this.air.x, 0, this.air.z).transformDirection(_unturn.copy(this.frame).invert()).multiplyScalar(Math.hypot(this.air.x, this.air.z));
@@ -542,7 +552,7 @@ export class FireworksShow implements GameSystem, RainAudience {
         player.ridePosture = shot.moods[0]!;
         for (const other of this.others) if (other.player.rideHolder === this.holder) other.player.ridePosture = shot.moods[0]!;
         if (shot.kind === 'reaction' && index > 0) {
-          this.pets?.cheerPetsAtPlaces('big', 0.3);
+          for (const pets of this.lines()) pets.cheerPetsAtPlaces('big', 0.3);
           if (shot.jumping > 0.1) this.sounds?.cheer();
           else this.sounds?.ooh();
         }

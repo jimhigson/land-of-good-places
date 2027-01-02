@@ -555,3 +555,39 @@ describe('the crowd and a child in a booth', () => {
     }
   });
 });
+
+describe('the fireworks, watched by both', () => {
+  it('each child\'s pets sit in front of her own end of the bench, hop for the big ones, and go back into her own line', async () => {
+    const { FIREWORKS_SHOW } = await import('../../src/world/interiors');
+    await FIREWORKS_SHOW.load();
+    const show = world.fireworks!;
+    const inner = show as unknown as { dayNight: object; pets: unknown; area: { petPlaces: readonly unknown[]; site: { x: number; z: number } } };
+    const line = () => {
+      const heard = { places: [] as { x: number; z: number }[], back: 0, cheers: 0 };
+      return { heard, sendPetsToTable: (places: readonly { x: number; z: number }[]) => ((heard.places = [...places]), places.length), callPetsBackFromTable: () => void (heard.back += 1), cheerPetsAtPlaces: () => (heard.cheers += 1) };
+    };
+    const [hersFirst, hersSecond] = [line(), line()];
+    const was = inner.pets;
+    inner.pets = hersFirst;
+    world.players.seat(second, { store: hers, controls: herControls, walkTo: () => false, parade: hersSecond } as unknown as ActorParts);
+    Object.defineProperty(inner.dayNight, 'isNight', { get: () => true, configurable: true });
+    try {
+      putIn(one, inner.area.site.x, 0, inner.area.site.z);
+      putIn(two, inner.area.site.x + 1, 0, inner.area.site.z);
+      expect(show.requestWatch(), 'control: the show is on').toBe(true);
+      expect(one.riding && two.riding, 'control: both are watching').toBe(true);
+      // Seen red with player one's line alone sent: "expected 0 to be greater than 0".
+      expect(hersSecond.heard.places.length, 'player two\'s pets have places').toBeGreaterThan(0);
+      expect(hersFirst.heard.places.length, 'and so have player one\'s').toBeGreaterThan(0);
+      for (const place of hersFirst.heard.places) for (const other of hersSecond.heard.places) expect(Math.hypot(place.x - other.x, place.z - other.z), 'none in another\'s place').toBeGreaterThan(0.5);
+      show.endRide();
+      expect(hersSecond.heard.back, 'back to her').toBe(1);
+      expect(hersFirst.heard.back).toBe(1);
+      expect(one.riding || two.riding).toBe(false);
+    } finally {
+      delete (inner.dayNight as { isNight?: boolean }).isNight;
+      inner.pets = was;
+      world.players.seat(second, { store: hers, controls: herControls, walkTo: () => false } as unknown as ActorParts);
+    }
+  }, 60_000);
+});
