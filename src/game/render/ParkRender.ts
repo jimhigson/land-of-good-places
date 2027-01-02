@@ -51,6 +51,8 @@ export class ParkRender {
   /** Two players' angled split: player two's part of the screen, kept while player one's picture is drawn over its own box (`regionKeep.ts`). Made on the first angled frame. */
   private keep: RegionKeep | null = null;
 
+  private readonly part = new Float32Array(4);
+
   /** {@link worldScope} has been added: on the first frame of more than one picture, and never with one. */
   private scoped = false;
 
@@ -344,6 +346,16 @@ export class ParkRender {
     const { renderer, width, height } = host.engine;
     drawing.view = view.index;
     view.aim(renderer, width, height);
+    // An angled screen's picture is drawn only over the box round its child's part: only what is in that box is chosen.
+    const { clip, rect } = view;
+    if (clip) {
+      const part = this.part;
+      part[0] = ((clip.x - rect.x) / rect.width) * 2 - 1;
+      part[2] = ((clip.x + clip.width - rect.x) / rect.width) * 2 - 1;
+      part[1] = 1 - ((clip.y + clip.height - rect.y) / rect.height) * 2;
+      part[3] = 1 - ((clip.y - rect.y) / rect.height) * 2;
+      drawing.part = part;
+    } else drawing.part = null;
     setPictureHeight(host.views.detailByView ? view.rect.height : height);
     host.sky.setAspect(view.rect.width / Math.max(1, view.rect.height));
     this.pointSky(view);
@@ -358,6 +370,7 @@ export class ParkRender {
     const { host } = this;
     const { renderer, width, height, aspect } = host.engine;
     drawing.view = 0;
+    drawing.part = null;
     renderer.setScissorTest(false);
     renderer.setViewport(0, 0, width, height);
     setPictureHeight(height);

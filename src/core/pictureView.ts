@@ -16,7 +16,35 @@ import { Vector4, type Vector2, type WebGLRenderer } from 'three';
 export const drawing = {
   /** The view being drawn, counted from 0. Set by the frame's own loop over its views (`game/render/ParkRender.ts`). */
   view: 0,
+  /**
+   * **The only part of this picture that is drawn on**, or null for all of
+   * it: left, bottom, right and top in the picture's own -1..1 (the camera's
+   * own, before the divide). Two players' angled split lays each picture
+   * over the whole screen and draws it only over the box round its own
+   * child's part (`game/views/AngledSplit.ts`): what chooses the things to
+   * draw need not choose what is outside that box (`world/itemCull.ts`).
+   */
+  part: null as Float32Array | null,
 };
+
+/**
+ * A lens that sees only `part` of what the lens `p` sees (`drawing.part`),
+ * into `out`: the same picture, cut down to that part and stretched over the
+ * whole of -1..1. Both are a projection matrix's sixteen numbers.
+ */
+export function narrowed(p: ArrayLike<number>, part: ArrayLike<number>, out: Float32Array | number[]): Float32Array | number[] {
+  const wide = Math.max(1e-6, part[2]! - part[0]!);
+  const tall = Math.max(1e-6, part[3]! - part[1]!);
+  for (let column = 0; column < 4; column += 1) {
+    const at = column * 4;
+    const w = p[at + 3]!;
+    out[at] = (2 * p[at]! - (part[0]! + part[2]!) * w) / wide;
+    out[at + 1] = (2 * p[at + 1]! - (part[1]! + part[3]!) * w) / tall;
+    out[at + 2] = p[at + 2]!;
+    out[at + 3] = w;
+  }
+  return out;
+}
 
 const _viewport = /* @__PURE__ */ new Vector4();
 

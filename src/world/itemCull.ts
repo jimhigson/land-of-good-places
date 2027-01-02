@@ -24,7 +24,7 @@ import { tooSmall, TOO_SMALL_PX, UNSEEN_PX } from '../core/tooSmall';
 import { inkCopies } from '../core/inkLook';
 import { isLit } from '../core/rainbowBand';
 import { shutIn } from '../core/shutIn';
-import { drawing } from '../core/pictureView';
+import { drawing, narrowed } from '../core/pictureView';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
@@ -1388,6 +1388,8 @@ const ROOMS_REACH = 20;
 const GOES_INSIDE: ReadonlySet<string> = new Set(['inkPass', 'her', 'parade', 'sky cruiser car', 'highlights', 'castle show', 'castle doors']);
 
 /** The culler: {@link apply} before the main pass, {@link restore} after it. */
+const partLens = /* @__PURE__ */ new Float32Array(16);
+
 export class ItemCull {
   readonly enabled: boolean;
   private readonly roots: () => CullRoots;
@@ -1647,7 +1649,8 @@ export class ItemCull {
   // --- views ---------------------------------------------------------------
 
   private setView(view: View, camera: Camera, horizon: boolean): void {
-    const p = camera.projectionMatrix.elements;
+    // Only part of the eye's picture is drawn on (two players' angled split): nothing outside that part is chosen.
+    const p = horizon && drawing.part ? narrowed(camera.projectionMatrix.elements, drawing.part, partLens) : camera.projectionMatrix.elements;
     const v = camera.matrixWorldInverse.elements;
     const key = view.key;
     let same = view.content === this.content && (horizon || view.eyeStamp === this.mainView.stamp);
