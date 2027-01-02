@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AngledSplit } from '../../src/game/views/AngledSplit';
+import type { Engine } from '../../src/core/Engine';
+import { IsoCamera } from '../../src/core/IsoCamera';
+import { narrowed } from '../../src/core/pictureView';
+import { outsideOwnView, PointerViews } from '../../src/game/session/pointerViews';
+import { AngledSplit, splitAsked } from '../../src/game/views/AngledSplit';
+import { regionSpot } from '../../src/game/views/findArrow';
+import { GameViews } from '../../src/game/views/GameViews';
 import { choosePane, CORNERS, cutRegion, LINE_ROOM, newRegion, ownerAt, paneIn, sideOf, straightNear, TURN_FASTEST, turnToward, wrapAngle } from '../../src/game/views/angledRule';
 
 /**
@@ -175,5 +181,105 @@ describe('the angled split: the turn', () => {
     expect(AngledSplit.frameTimes(1280, 720)).toBeCloseTo(1, 6);
     // A tall phone's halves are one above the other, and show less than the whole screen's shape would.
     expect(AngledSplit.frameTimes(720, 1280)).toBeGreaterThan(1.2);
+  });
+});
+
+describe('the angled split: the screen laid out by it', () => {
+  function screen(split: 'straight' | 'angled' = 'angled') {
+    const views = new GameViews({ width: W, height: H } as Engine, new IsoCamera(), () => null, false);
+    views.addPlayer(new IsoCamera(), () => null, split);
+    const canvas = { getBoundingClientRect: () => ({ left: 10, top: 20 }) } as unknown as HTMLCanvasElement;
+    const pointers = new PointerViews(canvas, () => views);
+    pointers.measure();
+    return { views, pointers };
+  }
+  /** The line put where the way (`x`, `y`) between the children has it, and the screen laid out. */
+  function lie(views: GameViews, x: number, y: number, rect = false): void {
+    views.turn(x, y, true, rect, false, false, 1 / 60);
+    views.arrange(false, false);
+  }
+
+  it('is asked for unless the link says straight', () => {
+    expect(splitAsked('')).toBe('angled');
+    expect(splitAsked('?players=2&split=angled')).toBe('angled');
+    expect(splitAsked('?split=straight')).toBe('straight');
+    expect(screen('straight').views.angle).toBeNull();
+    expect(screen('angled').views.angle).not.toBeNull();
+  });
+
+  it('a finger or the mouse is the child\'s whose side of the line it is on', () => {
+    const { views, pointers } = screen();
+    // Player two is up and to the right.
+    lie(views, 300, -300);
+    expect(views.angled).not.toBeNull();
+    // Top right is hers, bottom left player one's; both are measured over the whole screen.
+    const hers = pointers.viewAt(10 + 1200, 20 + 60);
+    expect(hers?.owner).toBe(1);
+    expect(hers).toMatchObject({ left: 10, top: 20, width: W, height: H });
+    expect(pointers.viewAt(10 + 60, 20 + 650)?.owner).toBe(0);
+    // Top left and bottom right are each cut by the line: by the side, not by a rectangle.
+    expect(pointers.viewAt(10 + 500, 20 + 100)?.owner).toBe(0);
+    expect(pointers.viewAt(10 + 900, 20 + 100)?.owner).toBe(1);
+    // Off the canvas is nobody's.
+    expect(pointers.viewAt(5, 5)).toBeNull();
+  });
+
+  it('the mouse is player one\'s, and across the line it is outside her view', () => {
+    const { views, pointers } = screen();
+    lie(views, 300, -300);
+    const ndc = (view: { left: number; top: number; width: number; height: number }, x: number, y: number) => ({ owner: 0, ndcX: ((x - view.left) / view.width) * 2 - 1, ndcY: -((y - view.top) / view.height) * 2 + 1 });
+    const own = pointers.viewOf(0, 10 + 60, 20 + 650)!;
+    expect(outsideOwnView(ndc(own, 10 + 60, 20 + 650))).toBe(false);
+    const across = pointers.viewOf(0, 10 + 1200, 20 + 60)!;
+    expect(outsideOwnView(ndc(across, 10 + 1200, 20 + 60))).toBe(true);
+    // Each picture is laid over the whole screen: without the line, that place would be in her view.
+    expect(outsideOwnView(ndc(pointers.viewOf(0)!, 10 + 1200, 20 + 60))).toBe(false);
+  });
+
+  it('straight for something that needs a rectangle: two halves, player one on the side she was', () => {
+    const { views } = screen();
+    lie(views, -300, 100, true);
+    expect(views.angled).toBeNull();
+    expect(views.layout.views).toEqual([
+      { x: 640, y: 0, width: 640, height: 720 },
+      { x: 0, y: 0, width: 640, height: 720 },
+    ]);
+    // Her map is about to open: it goes under her own half, on her side.
+    expect(views.straightWith([false, true]).maps[1]).toEqual({ x: 0, y: 360, width: 640, height: 360 });
+    lie(views, 300, 100, true);
+    expect(views.layout.views[0]).toEqual({ x: 0, y: 0, width: 640, height: 720 });
+  });
+
+  it('only the part of a picture its box holds is chosen to draw: the narrowed lens', () => {
+    const camera = new IsoCamera();
+    camera.resize(W, H);
+    const p = camera.camera.projectionMatrix.elements;
+    // The right-hand half of the picture.
+    const half = narrowed(p, [0, -1, 1, 1], new Float32Array(16));
+    const clip = (m: ArrayLike<number>, x: number, y: number, z: number): [number, number] => {
+      const w = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;
+      return [(m[0]! * x + m[4]! * y + m[8]! * z + m[12]!) / w, (m[1]! * x + m[5]! * y + m[9]! * z + m[13]!) / w];
+    };
+    // A point in the middle of the whole picture is at the left edge of the half; one at its right edge stays there.
+    expect(clip(half, 0, 0, -10)[0]).toBeCloseTo(-1, 5);
+    const right = 10 / p[0]!;
+    expect(clip(p, right, 0, -10)[0]).toBeCloseTo(1, 5);
+    expect(clip(half, right, 0, -10)[0]).toBeCloseTo(1, 5);
+    expect(clip(half, right / 2, 0, -10)[0]).toBeCloseTo(0, 5);
+    expect(clip(half, 0, 1, -10)[1]).toBeCloseTo(clip(p, 0, 1, -10)[1], 5);
+  });
+
+  it('the badge that points to the other child sits at the line, on her own side', () => {
+    const angle = Math.atan2(300, 300);
+    const region = cutRegion(W, H, angle, 0, newRegion());
+    const out = { x: 0, y: 0, angle: 0 };
+    const toLine = -sideOf(region.middle.x, region.middle.y, W, H, angle);
+    regionSpot(300, 300, region.middle.x, region.middle.y, W, H, toLine, Math.cos(angle), Math.sin(angle), 40, out);
+    expect(ownerAt(out.x, out.y, W, H, angle)).toBe(0);
+    expect(-sideOf(out.x, out.y, W, H, angle)).toBeCloseTo(40, 3);
+    // Pointed at a door behind her, it sits at the screen's own edge.
+    regionSpot(-300, -100, region.middle.x, region.middle.y, W, H, toLine, Math.cos(angle), Math.sin(angle), 40, out);
+    expect(out.x).toBeCloseTo(40, 3);
+    expect(ownerAt(out.x, out.y, W, H, angle)).toBe(0);
   });
 });
