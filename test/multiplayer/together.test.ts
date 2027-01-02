@@ -395,7 +395,7 @@ describe('two children, one picture when close', () => {
       // Her feet near the middle of her part (the camera looks at her chest, a little above them).
       const { middle } = angle.regions[i]!;
       expect(Math.abs(at.x - middle.x)).toBeLessThan(40);
-      expect(Math.abs(at.y - middle.y)).toBeLessThan(90);
+      expect(Math.abs(at.y - middle.y)).toBeLessThan(90); // flat-ok: pixels on the screen.
       // Her pane is in a corner of the display on her own side.
       const pane = r.views.panes.views[i]!;
       expect(angle.ownerAt(pane.x + pane.width / 2, pane.y + pane.height / 2)).toBe(i);

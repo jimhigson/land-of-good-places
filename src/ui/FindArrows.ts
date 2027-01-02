@@ -176,7 +176,7 @@ export class FindArrows {
       _pane.height = rect.height;
       // The badge is in her pane: placed from the pane's own corner.
       const left = rect.x - part.x;
-      const top = rect.y - part.y;
+      const top = rect.y - part.y; // flat-ok: pixels on the screen.
       if (inside && placeInPicture(camera, _target, rect.width, rect.height, _at)) {
         this.move(badge, left + clamp(_at.x, badge.inset, rect.width - badge.inset), top + clamp(_at.y - OVER_DOOR, badge.inset, rect.height - badge.inset), DOWN);
       } else if (angle) {

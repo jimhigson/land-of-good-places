@@ -225,7 +225,7 @@ describe('the badge and the child whose part of an angled screen it is in', () =
       const spot = { x: 500 + Math.cos(angle) * reach, y: 300 + Math.sin(angle) * reach, angle };
       clearOfHer(spot, 500, 300, -Math.sin(angle), Math.cos(angle), 150);
       expect(Math.hypot(spot.x - 500, spot.y - 300)).toBeGreaterThanOrEqual(149.9);
-      if (last) expect(Math.hypot(spot.x - last.x, spot.y - last.y), `at ${i / 2} degrees`).toBeLessThan(20);
+      if (last) expect(Math.hypot(spot.x - last.x, spot.y - last.y), `at ${i / 2} degrees`).toBeLessThan(20); // flat-ok: pixels on the screen.
       last = { x: spot.x, y: spot.y };
     }
   });

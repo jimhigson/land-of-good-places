@@ -365,7 +365,7 @@ export class ParkRender {
       part[0] = ((clip.x - rect.x) / rect.width) * 2 - 1;
       part[2] = ((clip.x + clip.width - rect.x) / rect.width) * 2 - 1;
       part[1] = 1 - ((clip.y + clip.height - rect.y) / rect.height) * 2;
-      part[3] = 1 - ((clip.y - rect.y) / rect.height) * 2;
+      part[3] = 1 - ((clip.y - rect.y) / rect.height) * 2; // flat-ok: pixels on the screen.
       drawing.part = part;
     } else drawing.part = null;
     setPictureHeight(host.views.detailByView ? view.rect.height : height);

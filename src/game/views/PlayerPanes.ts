@@ -115,7 +115,7 @@ export class PlayerPanes {
     dataset.hop = hopPlace(region.corner, rect);
     const { box, points, count } = region;
     style.setProperty('--region-left', `${box.x - rect.x}px`);
-    style.setProperty('--region-top', `${box.y - rect.y}px`);
+    style.setProperty('--region-top', `${box.y - rect.y}px`); // flat-ok: pixels on the screen.
     style.setProperty('--region-width', `${box.width}px`);
     style.setProperty('--region-height', `${box.height}px`);
     let clip = 'polygon(';
