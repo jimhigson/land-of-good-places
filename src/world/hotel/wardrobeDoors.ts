@@ -68,12 +68,13 @@ export class WardrobeDoors {
     return this.at;
   }
 
-  /** One frame. `her` is where she stands, in the world. */
-  update(dt: number, her: Readonly<{ x: number; z: number }>): void {
-    const x = Math.abs(her.x - MID_X);
-    const z = her.z - FRONT_Z;
-    const more = this.wanted ? LEAVES_BY : 0;
-    this.wanted = x < HALF_W + SIDE_WITHIN + more && z > -SUITE_WARDROBE.depth && z < SUITE_WARDROBE_DOOR_REACH + SUITE_WARDROBE_APRON + COMES_WITHIN + more;
+  /**
+   * One frame. `children` is where each child in the room stands, in the
+   * world: they open for any one of them, so they never shut on a child in
+   * it because another stands nearer, outside and off to one side.
+   */
+  update(dt: number, children: readonly Readonly<{ x: number; z: number }>[]): void {
+    this.wanted = wardrobeWanted(children, this.wanted);
     const goal = this.wanted ? 1 : 0;
     if (this.at !== goal && !this.inTheWay()) {
       const step = reducedMotion() ? 1 : dt / WARDROBE_SWING_SECONDS;
@@ -120,6 +121,24 @@ export class WardrobeDoors {
     const mover = this.physics.moverOf(collider);
     if (!mover || !this.turning.includes(mover)) this.met = true;
   };
+}
+
+/**
+ * Whether the doors are for a child standing at `her`, in the world: inside
+ * it, or in front of it within reach. `open`: they are wanted open already,
+ * and she must be a little further off before they are not.
+ */
+export function wardrobeOpensFor(her: Readonly<{ x: number; z: number }>, open: boolean): boolean {
+  const x = Math.abs(her.x - MID_X);
+  const z = her.z - FRONT_Z;
+  const more = open ? LEAVES_BY : 0;
+  return x < HALF_W + SIDE_WITHIN + more && z > -SUITE_WARDROBE.depth && z < SUITE_WARDROBE_DOOR_REACH + SUITE_WARDROBE_APRON + COMES_WITHIN + more;
+}
+
+/** Whether they are wanted open: {@link wardrobeOpensFor} any of `children`. */
+export function wardrobeWanted(children: readonly Readonly<{ x: number; z: number }>[], open: boolean): boolean {
+  for (let i = 0; i < children.length; i += 1) if (wardrobeOpensFor(children[i]!, open)) return true;
+  return false;
 }
 
 /** The leaf to the west swings out one way and the one to the east the other, each a quarter turn. */

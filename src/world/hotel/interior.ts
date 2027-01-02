@@ -2495,10 +2495,9 @@ export class HotelInterior {
       const pressed = this.inputOf(stay, context);
       if (pressed && (pressed.anyPress || pressed.pointerPress)) this.dismissView(stay);
     }
-    // Her wardrobe's doors open for whichever child is nearest them, so they
-    // never shut on the other one standing in it. With one child, hers.
-    const nearWardrobe = this.nearestToWardrobe();
-    if (nearWardrobe) this.wardrobeDoors?.update(dt, nearWardrobe.position);
+    // Her wardrobe's doors open for any child in the suite who is at them or
+    // in it, so they never shut on one standing in it. With one child, hers.
+    this.wardrobeDoors?.update(dt, this.childrenAtWardrobe());
     this.updatePetWardrobe(dt);
     // `this.spaces` is stepped by `Hotel`, which shares it with the front door.
     this.updateOverhangCutaway(context);
@@ -2789,27 +2788,30 @@ export class HotelInterior {
     return false;
   }
 
+  /** Where each child {@link childrenAtWardrobe} last answered with stands. */
+  private readonly wardrobeChildren: Vector3[] = [];
+
   /**
-   * The child nearest her wardrobe, of those in the suite: the doors open for
-   * her. With nobody in the suite, player one (wherever she is), as the doors
-   * were always asked.
+   * Where every child in the suite stands, for her wardrobe's doors: they
+   * open for any of them. (They were asked only about the child nearest the
+   * spot in front of it, and shut on a child dressing inside while the other
+   * stood nearer that spot, outside and to one side.) With one player it is
+   * her, wherever she is, as the doors were always asked.
    */
-  private nearestToWardrobe(): Player | null {
+  private childrenAtWardrobe(): readonly Vector3[] {
     const visitors = this.occupancy.all;
-    let nearest: Player | null = null;
-    let least = Infinity;
+    const list = this.wardrobeChildren;
+    list.length = 0;
+    if (visitors.length <= 1) {
+      const player = visitors[0]?.player ?? this.player;
+      if (player) list.push(player.position);
+      return list;
+    }
     for (let i = 0; i < visitors.length; i += 1) {
       const visitor = visitors[i]!;
-      if (visitors.length > 1 && (!visitor.inside || this.roomOf(visitor.player) !== SUITE)) continue;
-      const dx = visitor.player.position.x - (SUITE.originX + SUITE_WARDROBE_STAND.x);
-      const dz = visitor.player.position.z - (SUITE.originZ + SUITE_WARDROBE_STAND.z);
-      const d = dx * dx + dz * dz;
-      if (d < least) {
-        least = d;
-        nearest = visitor.player;
-      }
+      if (visitor.inside && this.roomOf(visitor.player) === SUITE) list.push(visitor.player.position);
     }
-    return nearest ?? this.player;
+    return list;
   }
 
   /**

@@ -109,6 +109,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s2-hotel: its new test files go under this line, and nowhere else in this list.
     // The headless park again, about ten seconds.
     'test/multiplayer/bothInTheHotel.test.ts',
+    // Pure: her wardrobe's doors with two children in the suite. Milliseconds.
+    'test/multiplayer/wardrobeForBoth.test.ts',
     // mp/s2-houses: its new test files go under this line, and nowhere else in this list.
     // The headless park again, about ten seconds.
     'test/multiplayer/housesForEach.test.ts',
