@@ -465,7 +465,7 @@ export class BalloonRide implements GameSystem {
   /** Into the basket beside her: carried with it, with her own parachute, and put down on the deck as she is. */
   private sitBeside(her: Actor): boolean {
     this.friend.board(her, {
-      holding: 'the hot air balloon, beside the other child',
+      holding: this.withPet.holding,
       vehicle: this.balloon.root,
       seat: (at, turn) => {
         const basket = this.balloon.basket;

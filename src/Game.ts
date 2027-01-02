@@ -4181,9 +4181,9 @@ export class Game {
     return this.parkRender?.picturing ?? null;
   }
 
-  /** Player one's selfie has her own half and not the whole screen: with a second child, on her own feet in the park. */
+  /** Player one's selfie has her own half and not the whole screen: with a second child, on her own feet in the park or from a ride's seat. */
   private get selfieInHalf(): boolean {
-    return this.selfie !== null && this.sessions.shared && this.cameraOverride === null && !this.miniGames.active;
+    return this.selfie !== null && this.sessions.shared && (this.cameraOverride === null || this.rideScreens.halved) && !this.miniGames.active;
   }
 
   /**

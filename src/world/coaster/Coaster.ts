@@ -1342,7 +1342,7 @@ export class Coaster implements GameSystem {
     car.seats[1] = 'companion';
     this.friendsCar = car;
     this.friend = new Passenger(her, {
-      holding: 'the Skyride, behind the other child',
+      holding: this.withPet.holding,
       vehicle: car,
       seat: (at, turn) => {
         this.seatAt(car, 1, at);

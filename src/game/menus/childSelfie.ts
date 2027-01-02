@@ -4,6 +4,8 @@ import type { Selfie } from '../../selfie/Selfie';
 import { SELFIE } from '../../selfie/selfieChunk';
 import { selfieTaken, type SelfieBeing } from '../../state';
 import { spaceIsIndoors } from '../../world/indoors';
+import { aboard } from '../../world/rides/aboard';
+import type { RideKind } from '../../selfie/rideSeat';
 import type { World } from '../../world/World';
 import type { PlayerSession } from '../session/PlayerSession';
 
@@ -28,13 +30,14 @@ export interface ChildSelfieHost {
  * (`ActorScreen.claimCamera`), so the other child's half is untouched and
  * the two stop sharing one picture for as long as it lasts.
  *
- * On her own feet only: a ride's seat is the ride's to offer her
- * (`Game.selfieRide` is player one's).
+ * On her own feet, or from a ride's seat ({@link seatOf}): the ride goes on
+ * and her half is the photo's until it is done.
  *
  * `over` is told once everything is as it was. The answer is false if the
  * camera could not be fetched.
  */
 export async function takeChildSelfie(session: PlayerSession, host: ChildSelfieHost, may: () => boolean, over: () => void): Promise<Selfie | null> {
+  const riding = seatOf(session, host.world);
   let loaded: typeof import('../../selfie/Selfie');
   try {
     loaded = await SELFIE.load();
@@ -51,8 +54,12 @@ export async function takeChildSelfie(session: PlayerSession, host: ChildSelfieH
   const holder = player.rideHolder;
   const outside = (): boolean => !spaceIsIndoors(session.space);
   let letGo: (() => void) | null = null;
+  // What her picture was drawn through before the photo, and is come back to: her ride's camera from a seat, which goes on underneath.
+  const before = screen.claim;
   const selfie = new loaded.Selfie({
     player,
+    // From a ride's seat the ride goes on, and the lens goes with her (`selfie/rideSeat.ts`): seen from outside, whatever the ride's own view.
+    ...(riding ? { seat: { from: 'outside' as const } } : {}),
     holding: () => player.rideHolder === holder && !session.wiping,
     makeRoom: (blocks) => world.npcs.makeRoom(blocks),
     companions: () => parade.companions,
@@ -65,8 +72,8 @@ export async function takeChildSelfie(session: PlayerSession, host: ChildSelfieH
     physics: world.physics,
     input: session.input,
     ui: screen.overlay(),
-    // Her own follow camera: it has gone on following her underneath.
-    home: () => session.camera.camera,
+    // Her own follow camera, or her ride's: it has gone on following her underneath.
+    home: () => (riding ? (before?.camera ?? session.camera.camera) : session.camera.camera),
     aspect: () => {
       const rect = session.view?.rect;
       return rect ? rect.width / Math.max(1, rect.height) : 1;
@@ -74,7 +81,7 @@ export async function takeChildSelfie(session: PlayerSession, host: ChildSelfieH
     picture: (camera, width, height, exposure, sameShadows) => host.picture(camera, width, height, exposure, sameShadows, index),
     skin: () => store.get().player.skinColour,
     night: () => outside() && world.dayNight.isNight,
-    taken: (seen) => selfieTaken({ on: null, being: being(session, world, outside()), seen }, store),
+    taken: (seen) => selfieTaken({ on: riding, being: being(session, world, outside()), seen }, store),
     finished: () => {
       letGo?.();
       over();
@@ -84,6 +91,27 @@ export async function takeChildSelfie(session: PlayerSession, host: ChildSelfieH
   });
   letGo = screen.claimCamera({ camera: selfie.camera });
   return selfie;
+}
+
+/** What holds her, by the ride's own word for it, as the selfie names rides. */
+const SEATS: Readonly<Record<string, RideKind>> = { 'the coaster': 'skyride', 'the train': 'train', 'a big ride': 'big', 'the hot air balloon': 'balloon', 'a parachute': 'parachute' };
+
+/**
+ * **The ride a child who is not player one may take a selfie from her seat
+ * on**, or null: one of the moving rides, once her own half is the ride's
+ * picture (not on the way in, and not in the one picture two children in one
+ * vehicle share, which is neither child's own), or floating down under her
+ * parachute.
+ */
+export function seatOf(session: PlayerSession, world: World): RideKind | null {
+  const holding = session.player.rideHolder?.holding;
+  const kind = holding === undefined ? undefined : SEATS[holding];
+  if (!kind) return null;
+  if (kind === 'parachute') return session.screen.claim === null ? kind : null;
+  const actor = world.players.at(session.index);
+  const ride = actor ? aboard.of(actor) : null;
+  const claim = session.screen.claim;
+  return ride && claim && claim.vehicle === ride.vehicle ? kind : null;
 }
 
 /** How she and the park are, for the selfies that are of that (`Game.selfieBeing`, for a child who is not player one). */

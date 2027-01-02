@@ -534,7 +534,7 @@ export class ThrillRide implements ThrillRideSystem {
     const train = this.front;
     this.friendsTrain = train;
     this.friend = new Passenger(her, {
-      holding: `${this.options.title}, beside the other child`,
+      holding: this.withPet.holding,
       vehicle: this.options.trains[train]!,
       outside: this.shots.camera,
       seat: (at, turn) => {

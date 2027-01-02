@@ -140,7 +140,8 @@ export class RideScreens implements GameSystem {
       if (!seat.shown || !seat.letGo) continue;
       const session = all[i]!;
       // In the one picture from outside everybody aboard is drawn; through her own eyes she is not.
-      if (same) session.player.group.visible = true;
+      // Nor is she hidden from a photo of her taken from her seat: its claim stands over the ride's.
+      if (same || session.screen.claim !== seat.claim) session.player.group.visible = true;
       else if (i > 0 || seat.claim.camera === seat.shown.camera) session.player.group.visible = seat.shown.showsHer;
       if (seat.claim.camera !== session.camera.camera) fit(seat.claim.camera, same ? this.wholeShape() : this.shapeOf(i), follow, seat.shown);
       else if (same && outside !== follow) fit(outside, this.wholeShape(), follow, seat.shown);

@@ -5,7 +5,7 @@ import { aboard, type Boarding } from './aboard';
 
 /** What a ride says of the seat it gives a second child. */
 export interface PassengerSeat {
-  /** "the rollercoaster's second seat": for a failure message. */
+  /** What has her, as the ride's own holder says it ("a big ride", "the coaster"): the same ride, so the same words. */
   readonly holding: string;
   /** The vehicle itself: the same object the first child's boarding names. */
   readonly vehicle: object;
@@ -41,15 +41,12 @@ export class Passenger {
   readonly boarding: Boarding;
   private readonly place: PassengerSeat;
   private on = true;
-  private readonly holder: RideHolder = {
-    holding: 'a seat beside the other child',
-    letGo: () => this.off(),
-    companion: 'in her backpack',
-  };
+  private readonly holder: RideHolder;
 
   constructor(by: Actor, place: PassengerSeat) {
     this.by = by;
     this.place = place;
+    this.holder = { holding: place.holding, letGo: () => this.off(), companion: 'in her backpack' };
     by.player.beginRide(this.holder);
     this.boarding = aboard.board(by, { camera: null, vehicle: place.vehicle, showsHer: true, passenger: true, end: () => this.off(), ...(place.outside ? { outside: place.outside } : {}) });
     this.carry();

@@ -17,7 +17,7 @@ import { childMap } from './childMap';
 import type { World } from '../../world/World';
 import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
-import { takeChildSelfie } from './childSelfie';
+import { seatOf, takeChildSelfie } from './childSelfie';
 import { PauseCard } from './PauseCard';
 import { realPause } from './realPause';
 import { mayPause } from '../session/pauseForAll';
@@ -386,10 +386,10 @@ export class ChildMenus {
       this.selfie ||
       (this.fetching && !fetched) ||
       gameStore.get().paused ||
-      session.player.riding ||
+      // On her own feet with her own picture; or in a ride's seat, with her half the ride's (`childSelfie.ts`).
+      ((session.player.riding || session.screen.claim) && !seatOf(session, this.host.world)) ||
       session.wiping ||
       session.unseen ||
-      session.screen.claim ||
       // A panel of hers, but not her map: that shuts for it.
       this.dex.isOpen ||
       this.panelHasHer() ||
