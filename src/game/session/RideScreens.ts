@@ -2,6 +2,7 @@ import type { PerspectiveCamera } from 'three';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Actor } from '../../world/players';
 import { aboard, type Boarding } from '../../world/rides/aboard';
+import type { RideKind } from '../../selfie/rideSeat';
 import type { PlayerSession } from './PlayerSession';
 
 /** Every child's session, player one first: asked each frame. */
@@ -104,6 +105,15 @@ export class RideScreens implements GameSystem {
     this.leaving.endRide = now.end;
     return this.leaving;
   }
+
+  /** …and what a selfie from that seat is of, or null (`Game.selfieRide`): once her picture is the ride's. */
+  get guestSeat(): { readonly kind: RideKind } | null {
+    const session = this.sessions()[0];
+    if (!this.guest || !session || this.seats[0]?.letGo === null) return null;
+    const kind = seatKind(session);
+    return kind && { kind };
+  }
+
   private readonly leaving: { endRide(): void } = { endRide: () => {} };
 
   /** Whether `session`'s child is on a ride, as far as her screen knows. */
@@ -134,17 +144,21 @@ export class RideScreens implements GameSystem {
     }
     if (!same) outside = follow;
     this.together = same ? outside : null;
+    // One of them is taking a photo from her seat: the two have a half each while it lasts, and the other's is the same view from outside.
+    const photo = same && all.some((session, i) => session.screen.claim !== this.seats[i]!.claim);
     for (let i = 0; i < all.length; i += 1) {
       const seat = this.seats[i]!;
       seat.claim.outside = outside;
       if (!seat.shown || !seat.letGo) continue;
       const session = all[i]!;
+      if (photo && i > 0) seat.claim.camera = outside === follow ? session.camera.camera : outside;
+      const shape = same && !photo ? this.wholeShape() : this.shapeOf(i);
       // In the one picture from outside everybody aboard is drawn; through her own eyes she is not.
       // Nor is she hidden from a photo of her taken from her seat: its claim stands over the ride's.
       if (same || session.screen.claim !== seat.claim) session.player.group.visible = true;
       else if (i > 0 || seat.claim.camera === seat.shown.camera) session.player.group.visible = seat.shown.showsHer;
-      if (seat.claim.camera !== session.camera.camera) fit(seat.claim.camera, same ? this.wholeShape() : this.shapeOf(i), follow, seat.shown);
-      else if (same && outside !== follow) fit(outside, this.wholeShape(), follow, seat.shown);
+      if (seat.claim.camera !== session.camera.camera) fit(seat.claim.camera, shape, follow, seat.shown);
+      else if (same && outside !== follow) fit(outside, shape, follow, seat.shown);
     }
   }
 
@@ -159,7 +173,8 @@ export class RideScreens implements GameSystem {
       seat.letGo = null;
       return;
     }
-    seat.claim.camera = own ?? session.camera.camera;
+    // In a seat of the other child's vehicle: the ride's view from outside, where it has one.
+    seat.claim.camera = own ?? (now?.passenger ? now.camera : null) ?? session.camera.camera;
     // Off it and on the way back to her own camera: no vehicle is hers any more.
     seat.claim.vehicle = now?.vehicle ?? seat;
     seat.letGo ??= session.screen.claimCamera(seat.claim);
@@ -198,6 +213,14 @@ export class RideScreens implements GameSystem {
     seat.claim.camera = shown.camera ?? session.camera.camera;
     seat.claim.vehicle = shown.vehicle;
   }
+}
+
+/** What holds her, by the ride's own word for it, as the selfie names the moving rides. */
+const SEATS: Readonly<Record<string, RideKind>> = { 'the coaster': 'skyride', 'the train': 'train', 'a big ride': 'big', 'the hot air balloon': 'balloon', 'a parachute': 'parachute' };
+
+/** Which ride has `session`'s child, for a selfie from her seat; null on her feet, and on one that is not for selfies. */
+export function seatKind(session: PlayerSession): RideKind | null {
+  return SEATS[session.player.rideHolder?.holding ?? ''] ?? null;
 }
 
 /** Fits a ride's camera to the shape of the picture it is drawn in. Never a follow camera: its own view fits it. */

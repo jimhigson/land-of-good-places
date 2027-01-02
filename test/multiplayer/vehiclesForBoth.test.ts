@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { PerspectiveCamera } from 'three';
 import type { FrameContext } from '../../src/core/types';
 import type { Player } from '../../src/entities/Player';
 import type { Actor, ActorParts } from '../../src/world/players';
@@ -42,6 +43,12 @@ function frame(): FrameContext {
 function stand(player: Player, x: number, z: number, y = terrainHeight(x, z)): void {
   if (player.riding) player.endRide({ x, y, z });
   player.teleportTo(x, y, z, 0);
+}
+
+/** How far `player` is from the middle of what `camera` sees, radians. */
+function offCentre(camera: PerspectiveCamera, player: Player): number {
+  const looks = camera.getWorldDirection(player.position.clone());
+  return looks.angleTo(player.position.clone().sub(camera.position).normalize());
 }
 
 beforeAll(async () => {
@@ -128,6 +135,10 @@ describe('a big ride (the rollercoaster, the log flume), both children in one tr
     const before = one.position.clone();
     for (let i = 0; i < 60; i += 1) ride.update(frame());
     expect(one.position.distanceTo(before), 'her train still carries her').toBeGreaterThan(0.5);
+    // Her picture is still the ride's, from outside and of her own train. RED_A
+    expect(aboard.of(first)!.camera, "the ride's shots are hers now").toBe(ride.camera);
+    expect(ride.showsHer, 'never through eyes').toBe(true);
+    expect(offCentre(ride.camera, one), "the ride's shots go on for her: they look at her").toBeLessThan(0.5);
     for (let t = 0; t < 400 && one.riding; t += DT) ride.update(frame());
     expect(one.riding, 'she is put down when her train is home').toBe(false);
     expect(aboard.of(first)).toBeNull();
@@ -174,6 +185,11 @@ describe('the Skyride, both children in one train', () => {
     const apart = one.position.distanceTo(two.position);
     expect(apart, 'a seat each').toBeGreaterThan(0.4);
     expect(apart, 'in the same car').toBeLessThan(2.5);
+    // The one picture is the train's own, from outside. RED_B
+    const outside = aboard.of(first)!.outside;
+    expect(outside, 'a view of both from outside').toBeTruthy();
+    expect(aboard.of(second)!.outside).toBe(outside);
+    expect(outside!.position.distanceTo(one.position), 'it goes with the train').toBeLessThan(6);
     aboard.of(second)!.end();
     expect(two.riding, 'she is off').toBe(false);
     expect(one.riding, 'player one rides on').toBe(true);
@@ -193,6 +209,8 @@ describe('the Skyride, both children in one train', () => {
     aboard.of(second)!.end();
     expect(two.riding).toBe(false);
     expect(one.riding, 'she rides on').toBe(true);
+    run(() => false, 3);
+    expect(aboard.of(first)!.camera!.position.distanceTo(one.position), 'her picture still goes with the train').toBeLessThan(7);
     expect(run(() => !one.riding, 600), 'put down when her train is home').toBe(true);
     expect(aboard.of(first)).toBeNull();
     const door = world.coaster.doorSpot();
@@ -221,7 +239,7 @@ describe('the hot air balloon, both children in the basket', () => {
     expect(one.position.distanceTo(two.position), 'a place each in the basket').toBeGreaterThan(0.4);
     expect(balloon.mayJump(two), 'the second child may jump too').toBe(true);
     // Her own chip, and her own jump button (the frame's input is player one's and presses nothing).
-    expect(balloon.interactZones(second)[0]?.actions?.(second).map((action) => action.label)).toEqual(['Use parachute']);
+    expect(balloon.interactZones(second)[0]?.actions?.(second).map((action) => action.label)).toEqual(['Use parachute', 'Change view']);
     pressed.add('jump');
     balloon.update(frame());
     pressed.clear();
@@ -237,8 +255,8 @@ describe('the hot air balloon, both children in the basket', () => {
     expect(one.riding, 'player one is on her feet').toBe(false);
   });
 
-  it('the first child ends the flight and both are put down on the deck; nobody is left in the basket', () => {
-    // Seen red without `friend.off()` in `letHerOff`: "she is put down too: expected true to be false".
+  it('the first child ends the flight for herself and the other flies on, and is put down on the deck at the end', () => {
+    // RED_C
     const balloon = world.balloon;
     if (!balloon) return;
     for (let t = 0; t < 120 && balloon.isRiding; t += DT) balloon.update(frame());
@@ -255,8 +273,22 @@ describe('the hot air balloon, both children in the basket', () => {
     expect(one.riding && two.riding, 'both up in it').toBe(true);
     aboard.of(second)!.end();
     expect(two.riding).toBe(false);
-    expect(one.riding, 'she is put down too').toBe(false);
+    expect(one.riding, 'player one flies on').toBe(true);
+    expect(balloon.requestBoard({}, second), 'not for anybody to board while it is up').toBe(false);
+    for (let t = 0; t < 2; t += DT) balloon.update(frame());
+    expect(offCentre(aboard.of(first)!.camera!, one), "her picture is the ride's, looking at her").toBeLessThan(0.5);
+    for (let t = 0; t < 400 && one.riding; t += DT) balloon.update(frame());
+    expect(one.riding, 'home: she is out on the deck').toBe(false);
     expect(aboard.of(first)).toBeNull();
     expect(one.position.distanceTo(two.position), 'not in one spot').toBeGreaterThan(0.8);
+    // And it is there for another flight.
+    let again = false;
+    for (let t = 0; t < 60 && !again; t += DT) {
+      balloon.update(frame());
+      again = balloon.requestBoard({}, first);
+    }
+    expect(again, 'the balloon takes the next child').toBe(true);
+    balloon.endRide();
+    expect(one.riding).toBe(false);
   });
 });

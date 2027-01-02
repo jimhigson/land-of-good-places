@@ -199,7 +199,8 @@ export class BalloonViews {
 
   /** Only her own eyes, now and until told otherwise: a selfie is being taken through them. */
   set eyesOnly(only: boolean) {
-    this.onlyEyes = only;
+    // With two in the basket there are no eyes to go to: the view from outside goes on for the other child.
+    this.onlyEyes = only && !this.outsideOnly;
     if (only) this.toEyes();
     this.shown = 0;
     this.least = AFTER_LOOKING;

@@ -9,6 +9,8 @@
 
 .player-pane .lift-chooser .lift-plate {
   max-height: calc(100cqh - 2rem);
+  /* Wider than the page's by her keycap and its gap, so a floor's whole name still has its room beside it. */
+  width: min(15rem, calc(100cqw - 1.75rem));
 }
 
 /* The floor her use button will press: ringed in her own colour. */

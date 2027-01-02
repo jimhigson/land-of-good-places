@@ -234,7 +234,8 @@ export class BalloonRide implements GameSystem {
     this.friend = new BalloonFriend(this.group, physics);
     this.views = new BalloonViews(physics);
     this.views.onCut = () => {
-      if (this.firsts) this.onViewCut?.();
+      // Of the other child riding on alone, nothing is the first's to see.
+      if (this.firsts && !this.empty) this.onViewCut?.();
     };
     this.site = site;
     this.obstacles = obstacles;
@@ -525,9 +526,15 @@ export class BalloonRide implements GameSystem {
       unringed: true,
       everyone: true,
       // Her hop button on the screen, wearing its parachute, is the one way out she is shown where she has one.
-      actions: () => ((player === this.who.first?.player ? this.jumpButtonOnScreen : this.jumpButtons.has(player)) ? [] : pressAction('Use parachute', () => this.friendJumps(), 'parachute')),
+      actions: () => {
+        const button = player === this.who.first?.player ? this.jumpButtonOnScreen : this.jumpButtons.has(player);
+        return button ? [this.changeView] : [...pressAction('Use parachute', () => this.friendJumps(), 'parachute'), this.changeView];
+      },
     };
   }
+
+  /** "Change view", for whichever of the two presses it: two in the basket have the one picture between them. */
+  private readonly changeView = { id: 'view', label: 'Change view', glyph: 'eye' as const, second: true as const, run: () => this.views.press(this.flying) };
 
   /** The other child jumps out of the basket under her own parachute. */
   friendJumps(): boolean {
@@ -597,10 +604,9 @@ export class BalloonRide implements GameSystem {
       everyone: true,
       actions: () => {
         if (!this.canJumpOut) return [];
-        const change = { id: 'view', label: 'Change view', glyph: 'eye' as const, second: true as const, run: () => this.views.press(this.flying) };
         // Her own jump button on the screen is the one way out she is shown: player one's is the page's, another child's her pane's.
         const button = this.firsts ? this.jumpButtonOnScreen : this.player !== null && this.jumpButtons.has(this.player);
-        return button ? [change] : [...pressAction('Use parachute', () => this.jumpOut(), 'parachute'), change];
+        return button ? [this.changeView] : [...pressAction('Use parachute', () => this.jumpOut(), 'parachute'), this.changeView];
       },
     };
   }
@@ -823,19 +829,21 @@ export class BalloonRide implements GameSystem {
     flying.height = flight.height;
     flying.secondsLeft = flight.secondsLeft;
     flying.along = flight.along;
-    if (!this.empty && this.rideView) {
-      this.standHerIn();
+    // For the child whose flight it is; or, when she is out of the basket, for the other riding on in it.
+    if (this.rideView && (!this.empty || this.friend.riding)) {
+      if (!this.empty) this.standHerIn();
       const look = this.rideView.update(dt, elapsed);
+      this.views.outsideOnly = this.friend.riding;
       this.views.update(dt, flying, this.rideView, look);
+      this.friend.watch(this.views.camera);
       if (this.boarding) {
         this.boarding.camera = this.viewCamera;
         this.boarding.showsHer = this.showsHer;
         // Both in the basket: the one picture is the ride's own view from outside, never one child's eyes.
-        this.views.outsideOnly = this.friend.riding;
         this.boarding.outside = this.friend.riding ? this.views.camera : undefined;
       }
       // Seen from outside there is only her: her name would lie over the burner.
-      if (this.showsHer) this.player?.label.withhold();
+      if (this.showsHer && !this.empty) this.player?.label.withhold();
     }
     if (flight.phase === 'moored') this.homeHer();
   }
@@ -878,8 +886,7 @@ export class BalloonRide implements GameSystem {
     const jump = new kit.ParachuteJump({ physics: this.physics, drawn: this.obstacles }, player, this.chute, this.pack, pets, this.jumpStart(feet));
     this.jump = jump;
     this.group.add(jump.group);
-    this.empty = true;
-    this.jumpWhenHigh = false;
+    this.handTheView();
     // Handed straight on: the parachute has her now, and her line with her.
     player.beginRide(jump.holder);
     // Out of the basket: her picture is her own camera's again, on her as she comes down. Still hers until she lands.
@@ -945,6 +952,7 @@ export class BalloonRide implements GameSystem {
   /** Let go: down on the deck beside the basket at once; the balloon back on the deck once the iris has shut. */
   private letHerOff(): void {
     if (this.phase === 'parked' || this.empty) return;
+    if (this.phase === 'flying' && this.friend.riding) return this.leaveToFriend();
     // The balloon goes back to its deck: the other child in the basket is put down there too.
     this.friend.off();
     const out = this.phase === 'out';
@@ -954,6 +962,26 @@ export class BalloonRide implements GameSystem {
     const firsts = this.firsts;
     this.putHerDown(this.besideTheBasket(new Vector3()));
     if (!out && firsts) this.onRideChange?.(false, false);
+  }
+
+  /**
+   * Let go in the air with the other child in the basket: she is down on the
+   * deck and the flight goes on for the other, as it does after a jump.
+   */
+  private leaveToFriend(): void {
+    const { player, firsts } = this;
+    const at = this.besideTheBasket(new Vector3());
+    player?.endRide({ x: at.x, y: at.y, z: at.z, facing: this.site.facing });
+    this.freeOf(true);
+    this.handTheView();
+    if (firsts) this.onRideChange?.(false, false);
+  }
+
+  /** The child whose flight it was is out of the basket: it is empty, or the other's, who has the view and its keys now. */
+  private handTheView(): void {
+    this.empty = true;
+    this.jumpWhenHigh = false;
+    if (this.friend.by) lookWith(this.rideView, this.friend.by, this.who.shared);
   }
 
   /** Her feet on the deck, the ride over — the one place this ride puts her down. */

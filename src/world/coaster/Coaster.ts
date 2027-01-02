@@ -52,6 +52,7 @@ import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { PerPlayer, type Actor, type ParkPlayers } from '../players';
 import { aboard, lookWith, Riders, type Boarding } from '../rides/aboard';
 import { Passenger } from '../rides/passenger';
+import { TrainOutsideView } from './outsideView';
 import { movesUp } from '../moveUp';
 import { pressAction, type InteractZone } from '../interact';
 import type { ModelThing } from '../../ui/thingIcon';
@@ -556,6 +557,8 @@ export class Coaster implements GameSystem {
   private friend: Passenger | null = null;
   /** The train {@link friend} is in: hers still if the first child gets off and she rides on. */
   private friendsCar: Car | null = null;
+  /** The one picture of both, fixed to their train. Made the first time two are in one. */
+  private outside: TrainOutsideView | null = null;
 
   /** The child it has, or the one asking, or else player one. */
   private get player(): Player | null {
@@ -1341,9 +1344,13 @@ export class Coaster implements GameSystem {
     if (!car) return false;
     car.seats[1] = 'companion';
     this.friendsCar = car;
+    const { camera } = (this.outside ??= new TrainOutsideView());
+    this.outside.update(car.body);
+    if (this.boarding) this.boarding.outside = camera;
     this.friend = new Passenger(her, {
       holding: this.withPet.holding,
       vehicle: car,
+      outside: camera,
       seat: (at, turn) => {
         this.seatAt(car, 1, at);
         return this.seatTurn(car, 1, turn);
@@ -1738,6 +1745,7 @@ export class Coaster implements GameSystem {
       if (!this.stepIn(dt, seat, car)) this.player.setRideFrame(seat, car.body.quaternion, car.yaw);
     }
     this.friend?.carry();
+    if (this.friendsCar) this.outside?.update(this.friendsCar.body);
     this.stepOut(dt);
   }
 

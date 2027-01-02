@@ -1,4 +1,4 @@
-import type { Group } from 'three';
+import type { Group, PerspectiveCamera } from 'three';
 import type { FrameContext } from '../../core/types';
 import type { Player } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
@@ -66,6 +66,14 @@ export class BalloonFriend {
       },
     });
     this.fetchPack();
+  }
+
+  /** In the air her picture is the ride's from outside: the one the two share, and hers alone if the first child gets out. */
+  watch(camera: PerspectiveCamera): void {
+    const { seat } = this;
+    if (!seat) return;
+    seat.boarding.camera = seat.boarding.outside = camera;
+    seat.player.label.withhold();
   }
 
   /** Her pack, once the parachute's part is here: without it she has no jump. */

@@ -188,7 +188,7 @@ export class ThrillRide implements ThrillRideSystem {
     this.shots = new RideShots(options.shots, {
       eyeMount: eyes,
       eye: { x: 0, y: KID_EYE_HEIGHT, z: 0 },
-      car: () => this.carOf(seat),
+      car: () => this.options.trains[this.watched]![seat.car]!,
       herEye: options.herEye,
       herAim: [seat.x * 0.45, seat.y + KID_EYE_HEIGHT * 0.82, seat.z],
       place: options.place,
@@ -513,6 +513,8 @@ export class ThrillRide implements ThrillRideSystem {
     this.place();
     this.seatHer();
     this.shots.update(0, 0, 0);
+    // The other child rides on alone in another train: the shots are this one's now, and hers her own follow camera.
+    if (this.friend && this.friendsTrain !== this.front) this.friend.boarding.camera = null;
     this.options.sound?.start();
     lookWith(this.shots.eyes, her, this.who.shared);
     // Her train is the vehicle. Her screen is told each cut (`update`).
@@ -549,6 +551,7 @@ export class ThrillRide implements ThrillRideSystem {
       },
       left: () => {
         this.friend = null;
+        if (!this.riding) this.options.sound?.stop();
         this.together();
       },
     });
@@ -556,9 +559,13 @@ export class ThrillRide implements ThrillRideSystem {
     return true;
   }
 
-  /** Both in her train: the shots never go into one child's eyes, so the one picture shows the two of them. */
+  /**
+   * The other child in the train the shots are of, beside the first or riding
+   * on alone: they never go into one child's eyes, so the one picture shows
+   * the two of them, and hers alone still shows her.
+   */
   private together(): void {
-    const both = this.riding && this.friend !== null && this.friendsTrain === this.front;
+    const both = this.friend !== null && this.friendsTrain === this.watched;
     if (both === this.shots.outsideOnly) return;
     this.shots.outsideOnly = both;
     // The game shows player one her own body or not by the shot: this is a cut for her.
@@ -577,7 +584,7 @@ export class ThrillRide implements ThrillRideSystem {
     this.riding = false;
     this.closeUp?.end();
     this.closeUp = null;
-    this.options.sound?.stop();
+    if (!this.friend) this.options.sound?.stop();
     const spot = this.world(this.options.station.leave, this.at);
     const facing = this.yawOf(this.group.getWorldQuaternion(this.turn));
     this.player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing });
@@ -602,6 +609,11 @@ export class ThrillRide implements ThrillRideSystem {
   /** The car she is in or may get into, for one of her own seats. */
   private carOf(seat: RideSeat): Object3D {
     return this.options.trains[this.front]![seat.car]!;
+  }
+
+  /** The train the shots are of: hers; or, the first child off and the other riding on, the other's. */
+  private get watched(): number {
+    return !this.riding && this.friend ? this.friendsTrain : this.front;
   }
 
   /** Which train she is in, if she is riding. */
@@ -699,7 +711,10 @@ export class ThrillRide implements ThrillRideSystem {
       this.friend.player.ridePosture = mood.posture;
       this.friend.player.rideFace = mood.face;
     }
-    if (!this.riding) return void (home as Passenger | null)?.off();
+    if (!this.riding) {
+      if (this.friend) this.watchFriend(dt, elapsed);
+      return void (home as Passenger | null)?.off();
+    }
     this.seatHer();
     const cut = this.shots.choose(along);
     const speed = this.runs[this.front]!.lap === null ? 0 : course.speedAt(along);
@@ -714,6 +729,15 @@ export class ThrillRide implements ThrillRideSystem {
     if (cut && (this.rider?.index ?? 0) === 0) this.onCut?.(this.showsHer);
     if (arrived) this.letHerOff();
     (home as Passenger | null)?.off();
+  }
+
+  /** The first child is off and the other rides on: the shots and the sound go on for her. */
+  private watchFriend(dt: number, elapsed: number): void {
+    const along = this.alongOf(this.friendsTrain);
+    const speed = this.runs[this.friendsTrain]!.lap === null ? 0 : this.course.speedAt(along);
+    this.shots.choose(along);
+    this.shots.update(dt, elapsed, speed);
+    this.options.sound?.update(speed, dt);
   }
 
   dispose(): void {

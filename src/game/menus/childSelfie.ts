@@ -8,6 +8,7 @@ import { aboard } from '../../world/rides/aboard';
 import type { RideKind } from '../../selfie/rideSeat';
 import type { World } from '../../world/World';
 import type { PlayerSession } from '../session/PlayerSession';
+import { seatKind } from '../session/RideScreens';
 
 /** What of the game a child's own selfie is taken in. */
 export interface ChildSelfieHost {
@@ -93,19 +94,15 @@ export async function takeChildSelfie(session: PlayerSession, host: ChildSelfieH
   return selfie;
 }
 
-/** What holds her, by the ride's own word for it, as the selfie names rides. */
-const SEATS: Readonly<Record<string, RideKind>> = { 'the coaster': 'skyride', 'the train': 'train', 'a big ride': 'big', 'the hot air balloon': 'balloon', 'a parachute': 'parachute' };
-
 /**
  * **The ride a child who is not player one may take a selfie from her seat
  * on**, or null: one of the moving rides, once her own half is the ride's
- * picture (not on the way in, and not in the one picture two children in one
- * vehicle share, which is neither child's own), or floating down under her
- * parachute.
+ * picture (not on the way in), or floating down under her parachute. From
+ * the one picture two children in one vehicle share, the two have a half each
+ * while it lasts (`RideScreens.update`).
  */
 export function seatOf(session: PlayerSession, world: World): RideKind | null {
-  const holding = session.player.rideHolder?.holding;
-  const kind = holding === undefined ? undefined : SEATS[holding];
+  const kind = seatKind(session);
   if (!kind) return null;
   if (kind === 'parachute') return session.screen.claim === null ? kind : null;
   const actor = world.players.at(session.index);

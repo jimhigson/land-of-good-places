@@ -13,7 +13,11 @@ export interface PassengerSeat {
   seat(at: Vector3, turn: Quaternion): number;
   /** Where she is put down, whenever she gets off: somewhere she can walk from. */
   exit(): RideExit;
-  /** The outside view of everybody aboard, if the ride has one of its own. */
+  /**
+   * The outside view of everybody aboard, if the ride has one of its own,
+   * **kept up by the ride for as long as she is in this seat**: her own
+   * picture too, should the first child get off and leave her to ride on.
+   */
   readonly outside?: PerspectiveCamera;
   /** She is off (told last, with her on her feet). */
   left?(): void;
@@ -33,8 +37,8 @@ export interface PassengerSeat {
  *
  * Her screen is told through `aboard` as any rider's is. While the first
  * child is aboard the same vehicle the two have one picture from outside; if
- * the first child gets off and she stays, her picture is her own follow
- * camera's, watching her ride.
+ * the first child gets off and she stays, her picture is still the ride's from
+ * outside, or else her own follow camera's, watching her ride.
  */
 export class Passenger {
   readonly by: Actor;
@@ -48,7 +52,7 @@ export class Passenger {
     this.place = place;
     this.holder = { holding: place.holding, letGo: () => this.off(), companion: 'in her backpack' };
     by.player.beginRide(this.holder);
-    this.boarding = aboard.board(by, { camera: null, vehicle: place.vehicle, showsHer: true, passenger: true, end: () => this.off(), ...(place.outside ? { outside: place.outside } : {}) });
+    this.boarding = aboard.board(by, { camera: place.outside ?? null, vehicle: place.vehicle, showsHer: true, passenger: true, end: () => this.off(), ...(place.outside ? { outside: place.outside } : {}) });
     this.carry();
   }
 

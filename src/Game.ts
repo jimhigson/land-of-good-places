@@ -2594,7 +2594,7 @@ export class Game {
       if (holding === 'a parachute') return { kind: 'parachute' };
       // Any slide, the log flume's fall among them.
       if (this.player.ridePosture === 'reclined') return { kind: 'slide' };
-      return null;
+      return this.rideScreens.guestSeat;
     }
     if (fireworks?.isRiding && own === fireworks.camera) return fireworks.selfieMayStart ? { kind: 'fireworks', sky: fireworks, settle: (on) => on || fireworks.makeRoomFor(null) } : null;
     if (coaster.isRiding && own === coaster.rideView?.camera) return { kind: 'skyride' };
