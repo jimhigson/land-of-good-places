@@ -1,6 +1,7 @@
 import type { Camera, Sprite } from 'three';
 import type { Player } from '../../entities/Player';
 import type { LabelManager, LabelView, ManagedLabel } from '../../ui/LabelManager';
+import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import type { GameViews } from '../views/GameViews';
 import type { RenderView } from '../views/RenderView';
@@ -39,6 +40,11 @@ interface SlotView {
  *   picture through another follow camera it is scaled by how much more of
  *   the world a pixel of that picture covers. What its owner decided stays
  *   the owner's: whether it wants to be up at all, and where it is.
+ * - **Somebody talking** (`SpeechBubble`) is asked of each picture's own
+ *   follow camera instead: is its speaker in that shot and near, how big, and
+ *   kept whole inside that picture's edges (`SpeechBubble.fitView`). So what
+ *   is said to one child is up in her half, at her size, wherever the other
+ *   child is; and it is in the other's too where she can see the speaker.
  * - **Which are drawn** is decided for each picture separately
  *   (`LabelManager.resolve` once for each, `apply` as each is drawn).
  *
@@ -56,6 +62,8 @@ export class ViewLabels implements ViewScope {
   /** Every other label's sprite, and the size its owner gave it this frame. */
   private readonly others: Sprite[] = [];
   private readonly base: number[] = [];
+  /** Everybody talking: asked of each picture's own camera, not scaled from player one's. */
+  private readonly bubbles: SpeechBubble[] = [];
   private readonly slots: SlotView[] = [];
   private entered = false;
   /**
@@ -84,11 +92,17 @@ export class ViewLabels implements ViewScope {
   resolve(dt: number): void {
     const { labels, views, sessions } = this;
     // What every owner left: the size to scale from, for this frame.
-    const { others, base } = this;
+    const { others, base, bubbles } = this;
     others.length = 0;
     base.length = 0;
+    bubbles.length = 0;
     for (const { label } of labels.states) {
       if (this.own.has(label)) continue;
+      if (label instanceof SpeechBubble) {
+        label.keep();
+        bubbles.push(label);
+        continue;
+      }
       const sprite = (label as { sprite?: Sprite }).sprite;
       if (!sprite?.isSprite) continue;
       others.push(sprite);
@@ -153,6 +167,10 @@ export class ViewLabels implements ViewScope {
     const scale = perPixel / this.sessions.first.camera.worldUnitsPerPixel;
     const { others, base } = this;
     for (let i = 0; i < others.length; i += 1) others[i]!.scale.set(base[2 * i]! * scale, base[2 * i + 1]! * scale, 1);
+    // Through a camera that is not a follow camera (a stall's, a ride's), a bubble is as its owner left it.
+    const own = view.ownCamera ? null : follow;
+    const { bubbles } = this;
+    for (let i = 0; i < bubbles.length; i += 1) bubbles[i]!.fitView(own, scale);
   }
 
   private slotView(slot: number, camera: Camera, rect: ViewRect): LabelView {

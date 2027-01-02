@@ -266,6 +266,7 @@ export class PlayerHalves {
     this.host.actionChips.bounds = null;
     this.host.actionChips.neighbours = null;
     this.host.actionChips.share(null, null);
+    this.host.actionChips.clearOf = null;
     for (const { session } of this.halves) session.actions?.chips.share(null, null);
     this.panes.dispose();
   }
@@ -342,6 +343,8 @@ export class PlayerHalves {
         // Each child's chips are her own, over whatever both have selected; and in one picture of them
         // both her row is laid clear of the other child and of the other child's row (`ActionChips.neighbours`).
         chips.identity.owner = i;
+        // Where the other child is being answered at the thing both are at, her row is laid clear of the words.
+        chips.clearOf ??= () => labels.answerOver(chips);
         chips.neighbours = shown && views.joined ? this.neighboursOf(i) : null;
       }
       if (highlights) highlights.view = own ? i : undefined;

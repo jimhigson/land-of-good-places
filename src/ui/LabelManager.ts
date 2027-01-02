@@ -126,6 +126,11 @@ export interface LabelIdentity {
    * two children's both stand, in one picture of them both, and are kept
    * apart by the plain margin: each child needs her own chip over the snow
    * they both stand on, at the lift they both call. Never set with one player.
+   *
+   * **On somebody's words** (`speech`, `actionFeedback`): the child they are the answer
+   * to. They put away that child's own chip for the thing, as ever, and not
+   * the other child's: hers stays up, clear of the words
+   * ({@link LabelManager.answerOver}), because she has not been answered yet.
    */
   owner?: number;
 }
@@ -191,6 +196,8 @@ export class LabelManager {
   private readonly accepted: Entry[] = [];
   private readonly contenders: Entry[] = [];
   private readonly itemBest = new Map<string, Entry>();
+  /** Which child the words over each item are the answer to, this frame, in the picture being resolved (`LabelIdentity.owner`). Empty with one player. */
+  private readonly answered = new Map<string, number>();
   /** No label is drawn at all while this is set: a scene is on (the fireworks). */
   quiet = false;
   /**
@@ -340,18 +347,23 @@ export class LabelManager {
 
     // 2 — one candidate per item.
     this.itemBest.clear();
+    this.answered.clear();
     for (const entry of entries) {
       if (!entry.wanted) continue;
       const item = this.itemOf(entry);
       const best = this.itemBest.get(item);
       if (!best || this.precedes(entry, best)) this.itemBest.set(item, entry);
+      const { kind, owner } = entry.label.identity;
+      if (owner !== undefined && isAnswer(kind)) this.answered.set(item, owner);
     }
     this.contenders.length = 0;
     for (const entry of entries) {
       if (!entry.wanted) continue;
       const best = this.itemBest.get(this.itemOf(entry))!;
+      // Her own answer is up: her chip for the thing is put away, under whichever name it goes by.
+      if (this.answered.size > 0 && this.answeredHer(entry)) entry.verdict = 'item';
       // The other child's own label for the same thing is not a second label of hers: both stand.
-      if (best === entry || this.eachHerOwn(entry, best)) this.contenders.push(entry);
+      else if (best === entry || this.eachHerOwn(entry, best) || anothersAnswer(best, entry)) this.contenders.push(entry);
       else entry.verdict = 'item';
     }
 
@@ -389,6 +401,32 @@ export class LabelManager {
   /** Rule 1's key: which item a label speaks for. */
   private itemOf(entry: Entry): string {
     return entry.label.identity.item;
+  }
+
+  /** Whether words that are the answer to this label's own child are up for its item (`LabelIdentity.owner`; a second child's chip for a thing both are at is `<item>#hers`). */
+  private answeredHer(entry: Entry): boolean {
+    const { kind, owner, item } = entry.label.identity;
+    if (owner === undefined || isAnswer(kind)) return false;
+    return this.answered.get(item.endsWith(HERS) ? item.slice(0, -HERS.length) : item) === owner;
+  }
+
+  /**
+   * **Where the words another child is being answered with are, over the
+   * thing `label` is for**, in picture `slot`'s pixels, or null: `label`
+   * (a child's chips) is laid clear of them, since they do not put it away
+   * (`LabelIdentity.owner`). As the last frame left them.
+   */
+  answerOver(label: ManagedLabel, slot = this.slot): Readonly<ScreenRect> | null {
+    const { owner, item } = label.identity;
+    if (owner === undefined) return null;
+    const thing = item.endsWith(HERS) ? item.slice(0, -HERS.length) : item;
+    const entries = this.list(slot);
+    for (let i = 0; i < entries.length; i += 1) {
+      const entry = entries[i]!;
+      const its = entry.label.identity;
+      if (its.owner !== undefined && its.owner !== owner && its.item === thing && isAnswer(its.kind) && entry.wasShown) return entry.rect;
+    }
+    return null;
   }
 
   /** Rule 1's one exception: the same kind of label for the same item, one each for two children (`LabelIdentity.owner`). */
@@ -432,6 +470,21 @@ export class LabelManager {
     }
     return false;
   }
+}
+
+/** Words said back to a child who pressed something. */
+function isAnswer(kind: LabelKind): boolean {
+  return kind === 'speech' || kind === 'actionFeedback';
+}
+
+/** How a second child's chips name a thing player one's are up for as well (`ActionChips.update`). */
+const HERS = '#hers';
+
+/** `best` is the answer another child was given, and `entry` is this child's own: it is not put away by it. Never so with one player. */
+function anothersAnswer(best: Entry, entry: Entry): boolean {
+  const answer = best.label.identity;
+  const mine = entry.label.identity.owner;
+  return isAnswer(answer.kind) && answer.owner !== undefined && mine !== undefined && answer.owner !== mine;
 }
 
 /** Two labels that are each a different child's own ({@link LabelIdentity.owner}). Never so with one player. */

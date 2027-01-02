@@ -3319,7 +3319,7 @@ export class HotelInterior {
     // longer and more embellished."* The flash and the star fire on the line
     // that hands the key over rather than on the button press, so the
     // celebration lands on the words rather than three sentences before them.
-    this.say(checkInLines(this.deps.clock()), 3);
+    this.say(checkInLines(this.deps.clock()), 3, by);
   }
 
   /**
@@ -3343,8 +3343,12 @@ export class HotelInterior {
    * `cheerAt` is the index of the line the rainbow flash belongs to, or −1 for
    * a script with nothing to celebrate.
    */
-  private say(lines: readonly string[], cheerAt: number): void {
+  private say(lines: readonly string[], cheerAt: number, by?: Actor): void {
     if (lines.length === 0) return;
+    // Whose answer it is, with two playing: it puts away her chip at the desk and not the other child's (`LabelIdentity.owner`).
+    const whose = this.receptionBubble.identity;
+    if (by && (this.players?.all.length ?? 1) > 1) whose.owner = by.index;
+    else delete whose.owner;
     this.speech = { lines, index: 0, timer: lineSeconds(lines[0] ?? ''), cheerAt };
     this.receptionBubble.setText(lines[0] ?? null);
     this.receptionist?.setExpression('happy');
@@ -3391,7 +3395,7 @@ export class HotelInterior {
     // A returning guest gets a shorter hello — the long one is the check-in,
     // and a hotel that reads you the whole welcome every time you walk past
     // the desk is a hotel you stop walking past.
-    this.say(returningLines(this.deps.clock()), -1);
+    this.say(returningLines(this.deps.clock()), -1, by);
   }
 
   /**

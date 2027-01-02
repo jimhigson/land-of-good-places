@@ -260,3 +260,92 @@ describe('each child\'s own save', () => {
     world.releaseVisitor(two);
   });
 });
+
+describe('somebody talking, in each child\'s own picture', () => {
+  it('a bubble over a speaker beside player two, far from player one, is up in her picture at her size and not in player one\'s', async () => {
+    const { Group, Vector3 } = await import('three');
+    const { IsoCamera } = await import('../../src/core/IsoCamera');
+    const { SpeechBubble } = await import('../../src/ui/SpeechBubble');
+    const { LabelManager } = await import('../../src/ui/LabelManager');
+    const { ViewLabels } = await import('../../src/game/hud/viewLabels');
+    const places = [new Vector3(0, 0, 0), new Vector3(300, 0, 0)];
+    const cameras = places.map((place, index) => {
+      const camera = new IsoCamera();
+      camera.resize(640, 720);
+      camera.snapTo(place);
+      // Player two is zoomed further out than player one.
+      if (index === 1) camera.snapZoomTarget(0.6);
+      camera.update({ dt: 1 / 60, elapsed: 0, frame: 0 } as never, camera.focusPoint, new Vector3(), undefined, 1.2, 0);
+      camera.camera.updateMatrixWorld(true);
+      return camera;
+    });
+    const manager = new LabelManager();
+    const bubble = manager.add(new SpeechBubble({ id: 'desk-speech', item: 'desk', kind: 'speech' }));
+    const speaker = new Group();
+    speaker.position.set(301, 0, -1);
+    speaker.add(bubble.sprite);
+    speaker.updateMatrixWorld(true);
+    bubble.setText('Welcome to the hotel!');
+    bubble.anchorAt(0, 2, 0);
+    const { NameLabel } = await import('../../src/ui/NameLabel');
+    const names = places.map((place, index) => {
+      const label = new NameLabel({ id: 'player', item: index === 0 ? 'player' : `player:${index}`, kind: 'playerName' }, index === 0 ? 'Eleri' : 'Wren');
+      const body = new Group();
+      body.position.copy(place);
+      label.sprite.position.y = 2.2;
+      body.add(label.sprite);
+      body.updateMatrixWorld(true);
+      return manager.add(label);
+    });
+    const all = places.map((position, index) => ({ index, player: { label: names[index]!, position, keepNameInView: () => undefined }, camera: cameras[index]! }));
+    const sessions = { all, first: all[0]!, at: (index: number) => all[index] ?? null };
+    const rects = [{ x: 0, y: 0, width: 640, height: 720 }, { x: 640, y: 0, width: 640, height: 720 }];
+    const views = { count: 2, at: (index: number) => ({ index, follow: cameras[index]!, camera: cameras[index]!.camera, ownCamera: null, rect: rects[index]! }) };
+    const labels = new ViewLabels(manager, sessions as never, views as never);
+    // As its owner does, every frame: for player one's camera, which is 300 m away.
+    bubble.updateScreenSize(cameras[0]!);
+    labels.resolve(1 / 60);
+    expect(manager.verdictOf(bubble, 0), 'not in player one\'s picture').toBe('unwanted');
+    // Seen red with bubbles scaled from player one's camera as other labels are: "expected 'unwanted' to be 'shown'".
+    expect(manager.verdictOf(bubble, 1), 'up in player two\'s').toBe('shown');
+    labels.enter(1, views.at(1) as never);
+    expect(bubble.sprite.visible, 'drawn in her picture').toBe(true);
+    // Its words are as tall in her picture as the rule says, whatever either zoom is.
+    const perPixel = cameras[1]!.worldUnitsPerPixel;
+    const state = manager.statesOf(1).find((one) => one.label === bubble)!;
+    expect((state.rect.bottom - state.rect.top) * perPixel).toBeCloseTo(bubble.sprite.scale.y * (bubble.contentBox.y1 - bubble.contentBox.y0), 1);
+    labels.leave();
+    expect(bubble.sprite.visible, 'and put away again after the last picture').toBe(false);
+    // A picture through a stall's or a ride's camera has it as its owner left it.
+    bubble.fitView(cameras[1]!);
+    bubble.fitView(null);
+    expect(bubble.sprite.visible).toBe(false);
+  });
+
+  it('words that are one child\'s answer put her chip away and not the other child\'s, which is told where they are', async () => {
+    const { LabelManager } = await import('../../src/ui/LabelManager');
+    const { ScriptedLabel, VIEW } = await import('./labelScenario');
+    const log: string[] = [];
+    const manager = new LabelManager();
+    const owned = (label: InstanceType<typeof ScriptedLabel>, owner: number): InstanceType<typeof ScriptedLabel> => {
+      (label.identity as { owner?: number }).owner = owner;
+      return label;
+    };
+    // Both at the desk: player one's chip, player two's for the same thing, and the receptionist answering player two.
+    const mine = manager.add(owned(new ScriptedLabel('chips-0', 'desk', 'callToAction', log).at(100, 100), 0));
+    const herChip = manager.add(owned(new ScriptedLabel('chips-1', 'desk#hers', 'callToAction', log).at(100, 40), 1));
+    const words = manager.add(owned(new ScriptedLabel('desk-say', 'desk', 'actionFeedback', log).at(300, 100), 1));
+    manager.resolve(VIEW, 1 / 60);
+    // Seen red without the owner's rule: "expected 'item' to be 'shown'" (player one's chip put away for sixteen seconds).
+    expect(manager.verdictOf(mine), 'player one has not been answered: her chip stays').toBe('shown');
+    // Seen red without `answeredHer`: "expected 'shown' to be 'item'".
+    expect(manager.verdictOf(herChip), 'player two has: hers is put away').toBe('item');
+    expect(manager.verdictOf(words)).toBe('shown');
+    expect(manager.answerOver(mine), 'and player one\'s row is told where the words are').toEqual({ left: 300, top: 100, right: 380, bottom: 130 });
+    expect(manager.answerOver(herChip), 'her own answer is nothing to keep clear of').toBeNull();
+    // With no owner on the words (one player, or nobody named), they put away every chip for the thing, as ever.
+    delete (words.identity as { owner?: number }).owner;
+    manager.resolve(VIEW, 1 / 60);
+    expect(manager.verdictOf(mine)).toBe('item');
+  });
+});

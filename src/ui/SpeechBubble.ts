@@ -224,6 +224,46 @@ export class SpeechBubble implements ManagedLabel {
     this.sprite.position.copy(clamped);
   }
 
+  /** What its owner left this frame ({@link keep}): wanted or not, how big, and where the clamp put it. */
+  private readonly kept = { wanted: false, width: 1, height: 1, position: new Vector3() };
+
+  /**
+   * **What its owner decided this frame is kept**, before it is fitted to
+   * each picture in turn ({@link fitView}): with two players the owner sized
+   * and clamped it for one camera, and that is what the next frame's owner,
+   * and a picture drawn through that camera, must find.
+   */
+  keep(): void {
+    const { kept, sprite } = this;
+    kept.wanted = this.wanted;
+    kept.width = sprite.scale.x;
+    kept.height = sprite.scale.y;
+    kept.position.copy(sprite.position);
+  }
+
+  /**
+   * **Fitted to one picture** (two players, `game/hud/viewLabels.ts`): wanted
+   * where that picture's camera has its speaker in shot and near, sized so
+   * its words are the same size in every picture, and kept whole inside that
+   * picture's edges: {@link updateScreenSize} for `camera`, from the anchor.
+   * Its owner asked all three of player one's camera alone, so a receptionist
+   * talking to the other child, 300 m from player one, was never up at all.
+   *
+   * `camera` null: a picture through a camera that is not a follow camera (a
+   * stall's, a ride's). There it is as its owner left it ({@link keep}),
+   * `scale` times the size.
+   */
+  fitView(camera: IsoCamera | null, scale = 1): void {
+    if (camera) {
+      this.updateScreenSize(camera);
+      return;
+    }
+    const { kept, sprite } = this;
+    this.setWanted(kept.wanted);
+    sprite.scale.set(kept.width * scale, kept.height * scale, 1);
+    sprite.position.copy(kept.position);
+  }
+
   /**
    * Puts the bubble over its speaker's head, in the parent's local space —
    * the same coordinates a caller used to write into `sprite.position`.

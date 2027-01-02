@@ -216,6 +216,13 @@ export class ActionChips implements GameSystem, ManagedLabel {
    * row to the label manager, which drew one and hid the other.
    */
   neighbours: ChipNeighbours | null = null;
+  /**
+   * Where the words another child is being answered with are, over the thing
+   * this row is for, in this picture's pixels, or null
+   * (`LabelManager.answerOver`): they do not put this row away, so it is laid
+   * clear of them. `game/hud/PlayerHalves.ts` says, with two players.
+   */
+  clearOf: (() => Readonly<ScreenRect> | null) | null = null;
   /** What {@link keepClearOfThem} keeps clear of this frame, each grown by its own margin; kept to be used again. */
   private readonly them: ScreenRect[] = [];
   /** Which of them, and which side of it, the row was moved to last frame; -1 for none. */
@@ -587,6 +594,20 @@ export class ActionChips implements GameSystem, ManagedLabel {
       this.keepClearOfThem(this.neighbours, halfRow, rowHeight, width, height);
       x = this.spot.x;
       y = this.spot.y;
+    }
+
+    // Clear of the words another child is being answered with at the same thing: over them, or under where there is no room over.
+    const answer = this.clearOf?.() ?? null;
+    if (answer) {
+      const mine = this.laidOut;
+      mine.left = x - halfRow;
+      mine.right = x + halfRow;
+      mine.top = y - rowHeight;
+      mine.bottom = y;
+      if (rectsTouch(mine, answer, BESIDE_GAP)) {
+        const over = answer.top - BESIDE_GAP;
+        y = over - rowHeight >= EDGE_MARGIN ? over : Math.min(height - EDGE_MARGIN, answer.bottom + BESIDE_GAP + rowHeight);
+      }
     }
 
     // Last, clear of the hop button: on the balloon that is the parachute, and a finger meant for a chip must not find it.
