@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { IsoCamera } from '../../src/core/IsoCamera';
-import { edgeSpot, seenIn, wayOnScreen, type EdgeSpot } from '../../src/game/views/findArrow';
+import { clearOfHer, edgeSpot, seenIn, wayOnScreen, type EdgeSpot } from '../../src/game/views/findArrow';
 import type { ViewRect } from '../../src/game/views/ViewLayout';
 import { upAt } from '../../src/world/terrain';
 
@@ -212,5 +212,21 @@ describe('wayOnScreen', () => {
     wayOnScreen(new Vector3(), new Vector3(0, 0, 5), new Vector3(0, 1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, -1), way); // flat-ok: a made-up camera's basis, as above.
     expect(way.x).toBeCloseTo(0, 9);
     expect(way.y).toBeGreaterThan(0);
+  });
+});
+
+describe('the badge and the child whose part of an angled screen it is in', () => {
+  it('is never over her, and slides smoothly as the line turns', () => {
+    let last: { x: number; y: number } | null = null;
+    for (let i = 0; i <= 720; i += 1) {
+      const angle = (i * Math.PI) / 360;
+      // Her part's middle is this far from the line, near enough, at every turn of a 1280 x 720 screen.
+      const reach = 110 + 130 * Math.cos(angle) ** 2;
+      const spot = { x: 500 + Math.cos(angle) * reach, y: 300 + Math.sin(angle) * reach, angle };
+      clearOfHer(spot, 500, 300, -Math.sin(angle), Math.cos(angle), 150);
+      expect(Math.hypot(spot.x - 500, spot.y - 300)).toBeGreaterThanOrEqual(149.9);
+      if (last) expect(Math.hypot(spot.x - last.x, spot.y - last.y), `at ${i / 2} degrees`).toBeLessThan(20);
+      last = { x: spot.x, y: spot.y };
+    }
   });
 });

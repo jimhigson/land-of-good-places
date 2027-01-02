@@ -141,6 +141,23 @@ export function regionSpot(dx: number, dy: number, fromX: number, fromY: number,
 }
 
 /**
+ * Slides `spot` along (`alongX`, `alongY`), one long, until it is `room` from
+ * (`herX`, `herY`): where the line lies across a wide screen it is so near
+ * her that the badge was over her own name. Always the same way along, so a
+ * turning line moves it smoothly.
+ */
+export function clearOfHer(spot: EdgeSpot, herX: number, herY: number, alongX: number, alongY: number, room: number): void {
+  const dx = spot.x - herX;
+  const dy = spot.y - herY;
+  const along = dx * alongX + dy * alongY;
+  const off = dx * dx + dy * dy - along * along;
+  const need = Math.sqrt(Math.max(0, room * room - off));
+  if (need <= Math.abs(along)) return;
+  spot.x += (need - along) * alongX;
+  spot.y += (need - along) * alongY;
+}
+
+/**
  * Where `point` is in a picture `width` by `height` pixels drawn through
  * `camera`, into `out` as pixels from the picture's top-left corner. False,
  * with `out` left alone, for a point that is not in front of the eye.

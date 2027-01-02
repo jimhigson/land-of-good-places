@@ -7,7 +7,7 @@ import { TargetFinder, type FindWays } from '../game/session/findTarget';
 import { playerColourCss } from '../game/session/playerColours';
 import type { PlayerSession } from '../game/session/PlayerSession';
 import { sideOf } from '../game/views/angledRule';
-import { edgeSpot, placeInPicture, regionSpot, seenIn, wayOnScreen, type EdgeSpot } from '../game/views/findArrow';
+import { clearOfHer, edgeSpot, placeInPicture, regionSpot, seenIn, wayOnScreen, type EdgeSpot } from '../game/views/findArrow';
 import type { GameViews } from '../game/views/GameViews';
 import type { ViewRect } from '../game/views/ViewLayout';
 import { SPACE_GARDEN } from '../world/spaces';
@@ -32,6 +32,8 @@ const MOVED_PX = 0.5;
 const TURNED = (0.5 * Math.PI) / 180;
 /** Room between the badge's ring and the edge of her half for its pointer and a little air, pixels, and how far over a door it sits. */
 const EDGE_MARGIN = 24;
+/** On an angled screen, the badge is at least this far from the middle of her part, where she and her name are, CSS px. */
+const HER_ROOM = 150;
 const OVER_DOOR = 56;
 /** Straight down the screen, as a page turns things. */
 const DOWN = Math.PI / 2;
@@ -190,6 +192,7 @@ export class FindArrows {
         const out = viewer.index === 0 ? 1 : -1;
         const toLine = -out * sideOf(middle.x, middle.y, rect.width, rect.height, angle.angle);
         regionSpot(_way.x, _way.y, middle.x, middle.y, rect.width, rect.height, toLine, out * Math.cos(angle.angle), out * Math.sin(angle.angle), badge.inset, _spot);
+        clearOfHer(_spot, middle.x, middle.y, -Math.sin(angle.angle), Math.cos(angle.angle), HER_ROOM);
         this.move(badge, left + _spot.x, top + _spot.y, _spot.angle);
       } else {
         const { position } = viewer.player;
