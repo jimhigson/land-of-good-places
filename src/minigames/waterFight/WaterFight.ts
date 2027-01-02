@@ -1062,6 +1062,10 @@ class WaterFight implements MiniGame {
    * so a narrow window gets more sky and a wide one gets more lawn, and the
    * garden itself is always all there.
    */
+  carriedOn(): void {
+    this.controls?.endFrame();
+  }
+
   resize(width: number, height: number): void {
     this.viewWidth = Math.max(1, width);
     this.viewHeight = Math.max(1, height);

@@ -153,6 +153,13 @@ export interface MiniGame {
 
   init(context: MiniGameContext): void;
   update(frame: MiniGameFrame): void;
+  /**
+   * The park carried on after a pause that stopped this game with it (two
+   * players: {@link update} is not called meanwhile). What was pressed while it
+   * stood still was for the pause: a game that hears keys or the glass itself
+   * forgets it here.
+   */
+  carriedOn?(): void;
   /** Called once on entry and again whenever the canvas changes size. */
   resize(width: number, height: number): void;
   /** Optional: take over drawing entirely (extra passes, post effects). */

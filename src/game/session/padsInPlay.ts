@@ -79,7 +79,11 @@ export class PadsInPlay {
       this.putAway();
       return;
     }
-    if (who !== this.upFor) this.say(who);
+    if (who !== this.upFor) {
+      // One child's is back and the other's is not: the press that woke hers is not one to carry on without the other's.
+      this.say(who);
+      this.upAt = now;
+    }
     if (now - this.upAt < CARRY_ON_AFTER_MS) return;
     // Where no pause can be pressed (a ride has player one), hop or pause on anything still carries on.
     for (const { input } of sessions.all) {

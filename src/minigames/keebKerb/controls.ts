@@ -79,7 +79,8 @@ export interface KeebControls {
   dispose(): void;
 }
 
-export function createControls(touch: boolean): KeebControls {
+/** `shared`: two players, whose RB is the park's one pause (`game/menus/pausePresses.ts`) and no longer this game's as well. */
+export function createControls(touch: boolean, shared = false): KeebControls {
   const keys = new Set<string>();
   let confirmQueued = false;
   let stepQueued = 0;
@@ -264,8 +265,8 @@ export function createControls(touch: boolean): KeebControls {
         action: frame.held.has('interactSecond'),
         drop: frame.held.has('photo'),
         down: frame.y <= -PAD_TILT,
-        // Start (the park's 'inventory') and RB (its 'menu') both pause.
-        start: frame.held.has('menu') || frame.held.has('inventory'),
+        // Start (the park's 'inventory') and RB (its 'menu') both pause; with two players RB is the park's.
+        start: (!shared && frame.held.has('menu')) || frame.held.has('inventory'),
         back: frame.held.has('cancel'),
       };
       if (now.start && !padPrevious.start) startQueued = true;

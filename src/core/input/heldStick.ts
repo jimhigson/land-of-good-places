@@ -1,5 +1,6 @@
 import { GAMEPAD_DEADZONE } from '../constants';
 import { applyRadialDeadzone } from './InputSystem';
+import { isParkPress } from './parkPress';
 
 /** Where to draw the on-screen stick: where the finger went down, and where it is. */
 export interface StickTouch {
@@ -49,9 +50,10 @@ export interface PlayerHands {
   area(): { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
 }
 
-/** Whether a press is in her part of the page. Anywhere, with nobody to share with. */
-export function inHands(hands: PlayerHands | undefined, event: { readonly clientX: number; readonly clientY: number }): boolean {
+/** Whether a press is in her part of the page, and not on the park's own pause (`parkPress.ts`). Any press, with nobody to share with. */
+export function inHands(hands: PlayerHands | undefined, event: { readonly clientX: number; readonly clientY: number; readonly target?: EventTarget | null }): boolean {
   if (!hands) return true;
+  if (isParkPress(event.target)) return false;
   const { left, top, width, height } = hands.area();
   return event.clientX >= left && event.clientX < left + width && event.clientY >= top && event.clientY < top + height;
 }

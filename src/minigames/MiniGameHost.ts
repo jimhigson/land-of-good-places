@@ -151,6 +151,8 @@ export class MiniGameHost {
   private holdOpen: (() => Promise<void>) | null = null;
   /** True while the shut curtain waits on {@link holdOpen}: the game is built and drawn, but not yet played. */
   private revealing = false;
+  /** The real pause was on last frame, and her game stood still for it. */
+  private stopped = false;
 
   constructor(options: MiniGameHostOptions) {
     this.engine = options.engine;
@@ -291,7 +293,14 @@ export class MiniGameHost {
    */
   update(dt: number): void {
     // Two players, and the real pause is on: her game stands still with the park and the other child.
-    if (this.place?.paused?.()) return;
+    if (this.place?.paused?.()) {
+      this.stopped = true;
+      return;
+    }
+    if (this.stopped) {
+      this.stopped = false;
+      this.game?.carriedOn?.();
+    }
     // Her half is not the window: it changes shape as the screen is shared out, with no resize to say so.
     if (this.place && this.phase !== 'idle') this.fit();
     switch (this.phase) {

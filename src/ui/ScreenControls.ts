@@ -1,6 +1,7 @@
 import { iconSvg, type IconName } from '../core/icons';
 import { isTouchDevice } from '../core/device';
 import type { PlayerControls, VirtualButtons } from '../core/input';
+import { markParkPress } from '../core/input/parkPress';
 import { setDataFlag } from './dataFlag';
 import { catalogueThing, thingIcon } from './thingIcon';
 
@@ -131,6 +132,7 @@ export class ScreenControls {
 
     this.leave = this.button('screen-btn shop-close leave-x', '✕', 'Leave', 'cancel');
     this.pause = this.button('screen-btn park-pause', 'pause', 'Pause', 'menu');
+    markParkPress(this.pause);
     this.look.className = 'look-hint';
     for (const button of [this.leave, this.pause, this.look]) {
       button.hidden = true;

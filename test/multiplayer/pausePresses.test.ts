@@ -116,14 +116,13 @@ describe('each child has a pause that is only a pause (mp/s3-pause)', () => {
     expect(two.justPressed('menu')).toBe(true);
   });
 
-  it('RB that is a game’s own (Keeb-Kerb) is left to the game', () => {
-    presses = new PausePresses([one, two], (index) => index === 0);
+  it('RB is the park’s pause in Keeb-Kerb’s cabinet too, and only Start is that game’s own', () => {
     one.hasPad = true;
     one.padHeld.add('menu');
     one.pressed.add('menu');
     frame();
-    expect(gameStore.get().paused).toBe(false);
-    expect(one.pressed.has('menu')).toBe(true);
+    expect(gameStore.get().paused).toBe(true);
+    expect(one.pressed.has('menu')).toBe(false);
   });
 
   it('the button in her corner (realPause.press) stops, carries on, and does nothing over a book', () => {

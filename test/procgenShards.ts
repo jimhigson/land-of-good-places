@@ -333,6 +333,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/every-pad.test.ts',
     'test/multiplayer/otherDevice.test.ts',
     'test/multiplayer/fingerSides.test.ts',
+    'test/multiplayer/parkPress.test.ts',
   ],
 ];
 

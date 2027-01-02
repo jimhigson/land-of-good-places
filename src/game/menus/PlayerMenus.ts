@@ -39,8 +39,6 @@ export interface MenusHost {
   readonly screenControls: { readonly pausable: boolean };
   /** The card of what is new, up over everybody in the first moment of a visit: either child's button shuts it. */
   readonly whatsNew: { readonly isOpen: boolean; close(): void };
-  /** Player one's curtain game: Keeb-Kerb pauses itself on the pad's RB, which is then not the park's. */
-  readonly miniGames: { readonly ownsPadStartAndBack: boolean };
 }
 
 /** Any button of a pad but the one that uses a thing: while one of her things is up front in her book, it puts it back (`Game`'s own list, for player one). */
@@ -88,7 +86,7 @@ export class PlayerMenus {
     this.pauseCard = new PauseCard(document.body, (index) => realPause.press(index), (index, offer) => this.give(index, offer));
     const { all } = host.sessions;
     for (let i = 1; i < all.length; i += 1) this.children.push(new ChildMenus(all[i]!, host, parts, () => this.mapPane(i)));
-    this.presses = new PausePresses(all.map((session) => session.input), (index) => index === 0 && host.miniGames.ownsPadStartAndBack);
+    this.presses = new PausePresses(all.map((session) => session.input));
     host.sessions.afterRead = () => this.presses.hear();
     // The real pause puts no child's map away: it is there when the park carries on.
     host.parkMap.staysThroughPause = true;

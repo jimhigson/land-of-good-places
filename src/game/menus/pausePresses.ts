@@ -32,7 +32,9 @@ export interface PauseControls extends Pick<PlayerControls, 'justPressed'> {
  *   RB on a pad (B is its way out), and the button in her own corner for a
  *   mouse or a finger (`realPause.press`, straight from the button). It
  *   stops the park from anywhere: a ride's seat, a shop, a game behind a
- *   curtain.
+ *   curtain. In Keeb-Kerb's cabinet too, whose own pause is Start alone with
+ *   two players (`keebKerb/controls.ts`): one RB stopped both, or carried the
+ *   park on and stopped her game.
  * - **Escape is still the way out of things, and pauses where there is
  *   nothing to leave**: that is heard where it always was (`Game.parkControls`,
  *   `ChildMenus.parkKeys`).
@@ -46,13 +48,10 @@ export interface PauseControls extends Pick<PlayerControls, 'justPressed'> {
  */
 export class PausePresses {
   private readonly players: readonly PauseControls[];
-  /** Whether player `index`'s RB belongs to the game she is in (Keeb-Kerb pauses itself on it). */
-  private readonly padIsAGames: (index: number) => boolean;
   private readonly padWas: boolean[];
 
-  constructor(players: readonly PauseControls[], padIsAGames: (index: number) => boolean = () => false) {
+  constructor(players: readonly PauseControls[]) {
     this.players = players;
-    this.padIsAGames = padIsAGames;
     this.padWas = players.map(() => false);
   }
 
@@ -65,7 +64,7 @@ export class PausePresses {
     for (let i = 0; i < players.length; i += 1) {
       const input = players[i]!;
       const pad = input.gamepadFrame?.held.has('menu') === true;
-      const padPressed = pad && !this.padWas[i] && !this.padIsAGames(i);
+      const padPressed = pad && !this.padWas[i];
       this.padWas[i] = pad;
       // RB is a pause and nothing else: what it used to leave is left by B. (Over a park something else holds, it is that thing's to hear.)
       if (padPressed && (held || !paused)) input.takePress('menu');

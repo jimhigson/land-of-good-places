@@ -1,5 +1,6 @@
 import '../../ui/pauseCard.css';
 import { iconSvg } from '../../core/icons';
+import { markParkPress } from '../../core/input/parkPress';
 import { isTouchDevice } from '../../core/device';
 import type { HintDevice } from '../../ui/useKey';
 import { fingersAreHers, type PlayerDevices } from '../session/deviceSplit';
@@ -80,6 +81,7 @@ export class PauseCard {
     this.give = give;
     this.root.className = 'pause-layer';
     this.root.hidden = true;
+    markParkPress(this.root);
     this.card.className = 'pause-card';
     this.card.setAttribute('role', 'status');
     const head = document.createElement('div');

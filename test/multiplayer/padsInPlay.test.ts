@@ -302,6 +302,34 @@ describe('the park stops for a controller that went in play', () => {
     expect(g.paused()).toBe(false);
   });
 
+  it('two of the same make asleep: the hop that wakes one child’s does not carry on without the other’s', () => {
+    const g = play();
+    g.plug(0, 'Same');
+    g.plug(1, 'Same');
+    g.frame();
+    expect(g.one.padSeat).toBe(0);
+    g.m.unplug(0);
+    g.m.unplug(1);
+    g.frame();
+    expect(g.paused()).toBe(true);
+    g.wait(3000);
+    // One comes back, at the other's number, and A is what wakes it.
+    const back = g.plug(1, 'Same');
+    press(back, PAD.A);
+    for (let i = 0; i < 4; i += 1) g.frame();
+    press(back, PAD.A, false);
+    g.frame();
+    expect(g.one.padSeat).toBe(1);
+    expect(g.paused()).toBe(true);
+    expect(g.page.hidden()).toBe(false);
+    expect(g.page.words()).toBe('Player 2’s controller has gone to sleep');
+    // Her next one, made with the card about her sister in front of her, does.
+    g.wait(700);
+    press(back, PAD.A);
+    g.frame();
+    expect(g.paused()).toBe(false);
+  });
+
   it('a park that was already stopped stays stopped when the controller is back', () => {
     const g = play();
     g.frame();

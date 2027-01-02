@@ -128,7 +128,7 @@ class KeebKerb implements MiniGame {
 
   init(context: MiniGameContext): void {
     this.context = context;
-    this.controls = createControls(context.touch);
+    this.controls = createControls(context.touch, context.hands !== undefined);
     this.hud = new KeebHud(context.overlay, this.controls, context.touch);
     if (this.options.startLevel !== undefined) {
       this.startLevel(clampKeebKerbLevel(this.options.startLevel));
@@ -449,6 +449,10 @@ class KeebKerb implements MiniGame {
       outcome: this.completed ? 'finished' : 'quit',
       message: this.completed ? 'Keeb-Kerb made it home!' : 'See you soon, Keeb-Kerb!',
     });
+  }
+
+  carriedOn(): void {
+    this.controls?.clearPresses();
   }
 
   resize(width: number, height: number): void {

@@ -167,9 +167,28 @@
   right: calc(5.375rem + var(--pane-safe-right));
 }
 
+/* The face paint picker fills her half. Held upright its cross is in that
+   corner, so it stands beside the pause; on its side its tray of designs is,
+   so the designs start below it. */
+@media (orientation: portrait) {
+  .player-pane[data-pause='true'] .facepaint-close {
+    right: calc(5.375rem + var(--pane-safe-right));
+  }
+}
+
+@media (orientation: landscape) {
+  .player-pane[data-pause='true'] .facepaint-tray {
+    padding-top: calc(4.75rem + var(--pane-safe-top));
+    /* From the top while they do not all fit: a centred column loses its first row above the scroll. */
+    justify-content: safe center;
+  }
+}
+
 /* …and the pause button itself over every pane and what is in one (a curtain
-   game's layer covers its child's whole half, and took the press). */
-:has(> .player-pane) > .park-pause {
+   game's layer covers its child's whole half, and took the press). A second
+   child's is in her own pane, over whatever she has open there. */
+:has(> .player-pane) > .park-pause,
+.player-pane .park-pause {
   z-index: 46;
 }
 

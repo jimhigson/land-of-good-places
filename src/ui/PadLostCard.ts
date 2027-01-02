@@ -1,5 +1,6 @@
 import './padLost.css';
 import { iconSvg } from '../core/icons';
+import { markParkPress } from '../core/input/parkPress';
 
 /**
  * **"Whose controller has gone to sleep"**: the card over the stopped park
@@ -21,6 +22,7 @@ export class PadLostCard {
     const root = document.createElement('div');
     root.className = 'pad-lost';
     root.hidden = true;
+    markParkPress(root);
     root.setAttribute('role', 'alertdialog');
 
     const card = document.createElement('div');
