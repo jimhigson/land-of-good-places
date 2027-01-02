@@ -84,7 +84,7 @@ describe("the Keeb-Kerb cabinet, played by a child who is not player one", () =>
     const first = awardKeebKerbKeychain(hers);
     expect(first.first).toBe(true);
     expect(hasKeebKerbKeychain(hers.get()), 'the keychain is in her own things').toBe(true);
-    expect(hers.get().player.wornKeychain, 'and on her backpack').toBe(first.item.uid);
+    expect(hers.get().wornKeychainUid, 'and on her backpack').toBe(first.item.uid);
     expect(hasKeebKerbKeychain(gameStore.get()), "the control: player one's things have none").toBe(false);
     expect(awardKeebKerbKeychain(hers).first, 'a second finish is no second prize').toBe(false);
     expect(keebKerbProgress(hers.get(), new SaveFlags()).finished).toBe(true);
