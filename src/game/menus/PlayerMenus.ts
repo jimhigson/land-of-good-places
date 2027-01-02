@@ -100,6 +100,11 @@ export class PlayerMenus {
     return layoutViews(engine.width, engine.height, { kind: 'two', maps: [index === 0 || this.host.parkMap.isOpen, index === 1 || (this.children[0]?.map.isOpen ?? false)] }).maps[index] ?? null;
   }
 
+  /** The Cute-o-dex of the child of that number who is not player one, or null: for what her book opens (`game/tools/PlayerTools.ts`: "Read it again!"). */
+  dexOf(index: number): CuteODex | null {
+    return this.children[index - 1]?.dex ?? null;
+  }
+
   /** Whether a pointer event is on a second child's map: the park's own taps and pinches leave it alone. */
   holds(target: EventTarget | null): boolean {
     for (const child of this.children) if (child.map.holds(target)) return true;

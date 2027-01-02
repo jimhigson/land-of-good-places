@@ -1,6 +1,6 @@
 import type { Camera, Mesh, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { bookById, type LibraryBook } from '../books';
-import type { BookReader, BookReaderOptions, ReaderFraming } from './BookReader';
+import type { BookReader, BookReaderOptions, ReaderFraming, ReaderOwner } from './BookReader';
 import type * as ReaderChunk from './readerChunk';
 import type { PaintedFace } from './pageFaces';
 import type { LongPlace } from './longBook';
@@ -47,7 +47,7 @@ const READER_PARTS = allOf(READER, LIBRARY_ROOM, TOY_BALLOONS_GLB, REPTILE_CREAT
  * reads is forwarded, so the check reads the same object the game does.
  */
 export class LazyBookReader {
-  private readonly options: LazyReaderOptions;
+  private options: LazyReaderOptions;
   private reader: BookReader | null = null;
   private loading: Promise<BookReader> | null = null;
   /** The book asked for while the chunk was loading; opened when it lands. */
@@ -56,6 +56,22 @@ export class LazyBookReader {
 
   constructor(options: LazyReaderOptions) {
     this.options = options;
+  }
+
+  /**
+   * **With two players it is one child's own**, over her own part of the
+   * screen (`container`: her pane) and stopping nobody (`ReaderOwner`). Said
+   * once the screen's halves are made and before any book is opened: a
+   * reader already built is left as it is.
+   */
+  inHalf(container: HTMLElement, own: ReaderOwner): void {
+    if (this.reader || this.loading) return;
+    this.options = { ...this.options, container, own };
+  }
+
+  /** Whose pictures: her own store's, player one's with one player. */
+  private get store(): typeof gameStore {
+    return this.options.own?.store ?? gameStore;
   }
 
   /** True once the reader's chunk has been fetched and built. */
@@ -159,14 +175,14 @@ export class LazyBookReader {
 
   /** `book`, for the owl to hold open and turn the pages of — once the reader, whose painting it is, is in. */
   async owlBook(book: LibraryBook, scene: Scene, camera: () => Camera): Promise<OwlBook> {
-    const [[{ OwlBook }, , toys, creatures, hotel], reader] = await Promise.all([READER_PARTS.load(), this.load(), loadLook(kidLookOf(gameStore.get()))]);
+    const [[{ OwlBook }, , toys, creatures, hotel], reader] = await Promise.all([READER_PARTS.load(), this.load(), loadLook(kidLookOf(this.store.get()))]);
     return new OwlBook(this.options.renderer, { toys, creatures, hotel }, book, () => reader.warmStep(), scene, camera);
   }
 
   /** Opens it, once all she wears in its pictures is here, and its words if it is the long book. The park is held meanwhile, as for the chunk. */
   private openNow(reader: BookReader, book: LibraryBook): boolean {
     // Every picture of her is drawn once, so all she has on must be here first.
-    const dressed = loadLook(kidLookOf(gameStore.get()));
+    const dressed = loadLook(kidLookOf(this.store.get()));
     if (!book.long && !dressed) return reader.openLibraryBook(book);
     this.pendingBook = book;
     Promise.all([book.long ? reader.fetchLongBook(book) : null, dressed]).then(

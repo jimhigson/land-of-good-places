@@ -197,3 +197,10 @@
 .player-pane .facepaint-hint {
   bottom: calc(6rem + var(--pane-safe-bottom));
 }
+
+/* ---- her own book, open over her own half (mp/s3-tools) ------------------ */
+
+/* Her row of buttons is put away under it, as player one's is while she reads (`Game.updateHud`). */
+.player-pane:has(.book-reader[data-open='true']) .hud-bar {
+  visibility: hidden;
+}

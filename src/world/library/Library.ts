@@ -197,8 +197,9 @@ export interface LibraryDeps {
  * reopened from its bookmark open the one way.
  */
 export interface LibraryBookOpener {
-  /** Opens a book at its title page; false for an id that is not a book. */
-  open(bookId: string): boolean;
+  /** Opens a book at its title page, for `by` (player one where nobody is named), in her own part of the screen; false for an id that is not a book. */
+  open(bookId: string, by?: Actor): boolean;
+  /** Some child has a book open. */
   isOpen(): boolean;
   /** `book` for the owl to hold open at story time, as soon as its chunk is in ({@link StoryBook}). */
   owlBook?(book: LibraryBook): Promise<OwlBook>;
@@ -587,6 +588,7 @@ export class Library implements GameSystem, VisitorHost {
     );
     const storyTime = new StoryTime(content.owl, () => this.kidsAttached, () => this.listener());
     storyTime.others = () => this.cardForOtherListeners();
+    storyTime.firstListens = () => this.playerIsSeated;
     if (this.storyWanted) storyTime.requestStoryTime();
     this.storyWanted = false;
     this.room = {
@@ -941,14 +943,29 @@ export class Library implements GameSystem, VisitorHost {
     }
   }
 
-  /** A story player one sat through has ended: every other child still on her cushion has the Story listener card too, in her own things. */
+  /** Whether `by` is sitting on a story cushion: player one, or another child. What her own story camera asks (`game/tools/storyCameras.ts`). */
+  seatedFor(by: Actor): boolean {
+    if (by.index === 0) return this.playerIsSeated;
+    const sitter = this.sitters.peek(by);
+    return sitter != null && sitter.seatedOn !== null && by.player.rideHolder === sitter.holder;
+  }
+
+  /** A child other than player one who is on a story cushion, or null. */
+  private otherListener(): Actor | null {
+    const players = this.players;
+    if (!players?.shared) return null;
+    for (const actor of players.all) if (actor.index > 0 && this.seatedFor(actor)) return actor;
+    return null;
+  }
+
+  /** A story has been sat through: every other child still on her cushion has the Story listener card too, in her own things. */
   private cardForOtherListeners(): void {
     const players = this.players;
     if (!players) return;
     for (const actor of players.all) if (actor.index > 0 && this.sitters.peek(actor)?.seatedOn != null) discoverSecret(STORY_LISTENER_SECRET_ID, actor.store);
   }
 
-  /** A child who is not player one, with her own controls: the doors open for her too, and the owl's card, the cushions, the cat, the dragon and the secret book are as much hers. The books and the story's camera are still player one's. */
+  /** A child who is not player one, with her own controls: the doors open for her too, and the owl's card, the cushions, the cat, the dragon and the secret book are as much hers. Each child reads in her own part of the screen and has her own story camera (`game/tools/`). */
   attachVisitor(player: Player, controls: SpaceTransitionControls): void {
     this.occupancy.add(player, controls);
   }
@@ -1190,8 +1207,8 @@ export class Library implements GameSystem, VisitorHost {
       // The plan's order: story → owl → glow → seated jump. Story time first, so
       // a story begun this frame flies this frame; then the owl (her words, her
       // shush, her life and the recommended book's glow), then the seat. A
-      // story is player one's: its clock counts while she is in.
-      room.storyTime.update(dt, first.inside);
+      // story is anybody's who is in: its clock counts while any child is.
+      room.storyTime.update(dt, someone !== null);
       room.storyBook.update(dt, room.storyTime, this.bookOpener);
       // In the den the owl cannot see her, so no "Shhh!" there (plan item 8);
       // story time goes on regardless — its clock counts in the room or the den.
@@ -1764,8 +1781,10 @@ export class Library implements GameSystem, VisitorHost {
   /** Story time's view of her: on one of her cushions, and where her feet are, room-local. */
   private listener(): StoryListenerView {
     const view = this.listenerView;
-    view.seated = this.playerIsSeated;
-    const at = this.player?.position;
+    // Player one on her cushion; or, with her not listening, another child on hers.
+    const other = this.playerIsSeated ? null : this.otherListener();
+    view.seated = this.playerIsSeated || other !== null;
+    const at = (other?.player ?? this.player)?.position;
     if (at) {
       view.feet.x = at.x - LIBRARY_ORIGIN_X;
       view.feet.y = at.y - LIBRARY_FLOOR_Y; // flat-ok: her height above the reading room's own flat floor, in its own space off the sphere
@@ -1796,11 +1815,13 @@ export class Library implements GameSystem, VisitorHost {
       standZ: LIBRARY_ORIGIN_Z + slot.stand.z,
       verb: 'Read',
       highlight: highlightObject(mesh),
+      // Whoever presses reads it, in her own part of the screen: both children may read at once, the same book even.
+      everyone: true,
       actions: () =>
         pressAction(
           room.owl.recommendedBookId === book.id ? LIBRARY_CHIPS.readGlowing : LIBRARY_CHIPS.read,
-          () => {
-            this.bookOpener?.open(book.id);
+          (by) => {
+            this.bookOpener?.open(book.id, by);
           },
           'book',
           // This book, in its own cover (`ui/thingIcon.ts`).
@@ -1942,11 +1963,12 @@ export class Library implements GameSystem, VisitorHost {
       standZ: LIBRARY_ORIGIN_Z + LIBRARY_DRAGONS_BOOK_STAND.z,
       verb: 'Read',
       highlight: highlightObject(room.den.longBook.book),
+      everyone: true,
       actions: () =>
         pressAction(
           LIBRARY_CHIPS.read,
-          () => {
-            if (this.bookOpener?.open(DRAGONS_BOOK.id)) room.den.listen();
+          (by) => {
+            if (this.bookOpener?.open(DRAGONS_BOOK.id, by)) room.den.listen();
           },
           'book',
           { kind: 'book', book: DRAGONS_BOOK },

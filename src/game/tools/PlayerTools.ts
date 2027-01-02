@@ -1,17 +1,26 @@
 import type { Shopping } from '../../Shopping';
+import type { CuteODex } from '../../ui/CuteODex';
+import type { World } from '../../world/World';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import type { GameViews } from '../views/GameViews';
+import { Readers, type ReadersParts } from './readers';
 import { ShirtDrawing, type ShirtParts } from './shirtDrawing';
+import { StoryCameras } from './storyCameras';
 
 /** What of the game the tools are opened in. `Game` is one. */
 export interface ToolsHost {
   readonly views: GameViews;
   readonly shopping: Shopping;
   readonly sessions: PlayerSessions;
+  readonly world: World;
 }
 
 /** What `Game` alone can do for them. */
-export type ToolsParts = ShirtParts;
+export type ToolsParts = ShirtParts &
+  Omit<ReadersParts, 'bookClosed'> & {
+    /** The Cute-o-dex of a child who is not player one, or null (`game/menus/PlayerMenus.ts`). */
+    dexOf(index: number): CuteODex | null;
+  };
 
 /**
  * **A child's own tools, in her own half** (Jim, 1 Jan 2027: *"both players
@@ -27,9 +36,37 @@ export class PlayerTools {
   /** Drawing her own T-shirt: at the shirt stall, from her wardrobe. */
   readonly shirt: ShirtDrawing;
 
+  /** Each child's own book reader. */
+  readonly books: Readers;
+  /** A second child's own story camera; null with one player. */
+  private readonly stories: StoryCameras | null;
+
   constructor(host: ToolsHost, parts: ToolsParts) {
-    this.shirt = new ShirtDrawing(host.sessions, parts);
-    host.views.tools.push(() => host.shopping.listOpen);
-    host.views.tools.push(() => this.shirt.anyOpen);
+    const { sessions, world, views } = host;
+    this.shirt = new ShirtDrawing(sessions, parts);
+    this.books = new Readers(sessions, { ...parts, bookClosed: (index) => parts.dexOf(index)?.refresh() });
+    // "Read it again!" in a second child's own Cute-o-dex opens her own reader, and its prize waits for her own book.
+    for (let i = 1; i < sessions.all.length; i += 1) {
+      parts.dexOf(i)?.setBookReader({ open: (bookId) => this.books.open(bookId, world.players.at(i) ?? undefined), isOpen: () => this.books.of(i)?.isOpen ?? false });
+    }
+    this.stories = sessions.shared ? new StoryCameras(sessions, world.players, world.library, world.physics) : null;
+    views.tools.push(() => host.shopping.listOpen);
+    views.tools.push(() => this.shirt.anyOpen);
+    views.tools.push(() => this.books.anyOpen);
+  }
+
+  /**
+   * **Straight after every child's controls are read** (`Game.tick`), before
+   * her menus hear them and before anybody walks: what a second child has
+   * open has this frame's controls. Nothing with one player.
+   */
+  control(dt: number): void {
+    if (!this.stories) return;
+    this.books.control(dt);
+    this.stories.update(dt);
+  }
+
+  dispose(): void {
+    this.books.dispose();
   }
 }

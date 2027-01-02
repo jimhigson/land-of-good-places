@@ -1,4 +1,4 @@
-import type { Object3D, PerspectiveCamera, Vector3 } from 'three';
+import type { Object3D, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import type { ShaderWarmup, WarmVariant } from '../../boot/shaderWarmup';
 import type { Engine } from '../../core/Engine';
 import type { IsoCamera } from '../../core/IsoCamera';
@@ -7,7 +7,6 @@ import type { Player } from '../../entities';
 import type { MiniGameHost } from '../../minigames';
 import type { Sky, World } from '../../world';
 import type { ItemCull } from '../../world/itemCull';
-import type { LazyBookReader } from '../../world/library/reader/LazyBookReader';
 import type { GameViews } from '../views/GameViews';
 
 /**
@@ -33,7 +32,8 @@ export interface RenderHost {
    * in the other's. `at(0)` is {@link miniGames}.
    */
   readonly booths: { readonly each: boolean; at(index: number): MiniGameHost | null };
-  readonly bookReader: LazyBookReader;
+  /** Every open library book, each over its own child's part of the screen (`game/tools/readers.ts`): one, over the whole of it, with one player. */
+  readonly bookReader: { render(renderer: WebGLRenderer): void };
   readonly parkWarmup: ShaderWarmup;
   readonly revealHold: RevealHold;
   readonly player: Player;

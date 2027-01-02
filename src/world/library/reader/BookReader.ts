@@ -15,6 +15,7 @@ import {
   Scene,
   SRGBColorSpace,
   type Texture,
+  Vector2,
   Vector3,
   type MeshToonMaterial,
   type WebGLRenderer,
@@ -23,7 +24,9 @@ import {
 import { inkPassOf, renderInked } from '../../../core/inkPass';
 import { OverlayPause } from '../../../core/overlayPause';
 import { PALETTE } from '../../../core/palette';
-import { gameStore, type GameState } from '../../../state';
+import { gameStore, type CharacterStore, type GameState } from '../../../state';
+import { flagsOf } from '../../../state/profile';
+import { drawing } from '../../../core/pictureView';
 import { kidLookOf } from '../../../entities/kidLook';
 import { minTextPx, uiUnitPx } from '../../../core/uiScale';
 import { tapCandidate, tapDriftedTooFar, type TapCandidate } from '../../../core/input/tapGesture';
@@ -300,6 +303,9 @@ interface Swing {
   t: number;
 }
 
+/** The canvas's size in CSS pixels, for {@link BookReader.renderInPart}. */
+const _canvas = /* @__PURE__ */ new Vector2();
+
 export interface BookReaderOptions {
   readonly renderer: WebGLRenderer;
   readonly models: PictureModels;
@@ -309,6 +315,25 @@ export interface BookReaderOptions {
   readonly onFinished: (book: LibraryBook) => void;
   /** Called after the book closes, however it was closed. */
   readonly onClosed?: () => void;
+  /** With two players: whose reader it is, in her own part of the screen. Left out, the whole screen's, player one's. */
+  readonly own?: ReaderOwner;
+}
+
+/**
+ * **One child's own reader, of two on the screen** (Jim, 1 Jan 2027: a menu
+ * one child opens runs in her own half and the other plays on). The book is
+ * drawn over her own part of the canvas, which is where `container` is (her
+ * pane); the girl in its pictures, what she has read and her ribbon are her
+ * own store's; and the park is not stopped for it.
+ */
+export interface ReaderOwner {
+  readonly store: CharacterStore;
+  /** Which picture of the screen is hers (`core/pictureView.ts`): what the ink drawn over it is kept by. */
+  readonly index: number;
+  /** The browser's one focus is hers to move (the keyboard is hers, and she is player one). Otherwise the button a press takes is kept here. */
+  readonly focus: boolean;
+  /** The keyboard is hers: Page Up and Page Down, and a key's first press. */
+  readonly keys: boolean;
 }
 
 /**
@@ -433,7 +458,15 @@ export class BookReader {
   private volume: LongBookVolume | null = null;
   /** The page of it she is on, however the pages fall. */
   private longPage: LongPage | null = null;
-  private readonly bookmark = new LongBookmark();
+  private readonly bookmark: LongBookmark;
+  /** Whose it is with two players, or null: the whole screen's. */
+  private readonly own: ReaderOwner | null;
+  private readonly store: CharacterStore;
+  /** The button a press takes, for a child who has not the browser's focus ({@link ReaderOwner.focus}). */
+  private pointed: HTMLButtonElement | null = null;
+  /** Her own part of the canvas, in CSS pixels from its top left, as {@link layout} last found it. */
+  private readonly part = { x: 0, y: 0, width: 0, height: 0 };
+  private watch: ResizeObserver | null = null;
   private readonly drawings = new LongBookDrawings((file) => this.repaintDrawing(file));
   /** She asked for the contents by key or controller: its first line is the one a press takes, once it is there. */
   private toLines = false;
@@ -452,6 +485,9 @@ export class BookReader {
     this.onClosed = options.onClosed ?? null;
     this.renderer = options.renderer;
     this.models = options.models;
+    this.own = options.own ?? null;
+    this.store = this.own?.store ?? gameStore;
+    this.bookmark = new LongBookmark(flagsOf(this.store));
     this.artist = new PageArtist(options.renderer, options.models);
     this.canvas = options.renderer.domElement;
 
@@ -535,8 +571,34 @@ export class BookReader {
     this.root.addEventListener('pointerup', this.onPointerUp);
     this.root.addEventListener('pointercancel', this.onPointerCancel);
 
-    window.addEventListener('keydown', this.onKeyDown);
+    if (!this.own || this.own.keys) window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('resize', this.onResize);
+    // Her part of the screen changes size with no window doing so: her map opens beside it.
+    if (this.own && typeof ResizeObserver !== 'undefined') {
+      this.watch = new ResizeObserver(this.onResize);
+      this.watch.observe(this.root);
+    }
+  }
+
+  /** The browser's focus is this reader's to move: always with one player. */
+  private get hasFocus(): boolean {
+    return !this.own || this.own.focus;
+  }
+
+  /** The button the keys or a controller are on. */
+  private focused(): Element | null {
+    return this.hasFocus ? document.activeElement : this.pointed;
+  }
+
+  /** Puts the keys or a controller on `button`: by the browser's focus, or for a child who has not that, kept here and shown as a controller's is. */
+  private focusOn(button: HTMLButtonElement): void {
+    if (this.hasFocus) button.focus({ preventScroll: true });
+    else this.padFocus(button);
+  }
+
+  /** Where the book is drawn, in CSS pixels from the window's top left: the canvas, or her own part of it. */
+  private viewBox(): DOMRect {
+    return (this.own ? this.root : this.canvas).getBoundingClientRect();
   }
 
   // ---------------------------------------------------------------- state
@@ -709,13 +771,14 @@ export class BookReader {
     this.spreadsAt = Array.from({ length: this.wholeBook }, (_, spread) => spread);
     this.leafAt = betweenSpreads(this.spreadsAt);
     this.finishedThisOpening = false;
-    this.look = readerLookFromPlayer(gameStore.get());
+    this.look = readerLookFromPlayer(this.store.get());
     // On a tall screen, the book opens on its first page with anything on it.
     this.faceInView = this.readableFrom(0);
 
     if (!this.open) {
       this.open = true;
-      this.pause.sync(true);
+      // With two players the park goes on for the other child: only the real pause stops both.
+      if (!this.own) this.pause.sync(true);
     }
     this.root.dataset.open = 'true';
     this.setPageHeight(PAGE_CANVAS_HEIGHT);
@@ -727,9 +790,9 @@ export class BookReader {
     this.ensureCover('front');
     this.refreshButtons();
     this.byPointer = false;
-    this.nextButton.focus({ preventScroll: true });
+    this.focusOn(this.nextButton);
     // `ui/useKey.ts` keeps which device she is using on the page itself.
-    if (document.documentElement.dataset['input'] === 'gamepad') this.padFocus(this.nextButton);
+    if (!this.own && document.documentElement.dataset['input'] === 'gamepad') this.padFocus(this.nextButton);
     return true;
   }
 
@@ -777,6 +840,7 @@ export class BookReader {
     // canvases, and a child walking about the park has no use for them.
     this.artist.clear();
     this.drawings.clear();
+    this.pointed = null;
     this.pause.sync(false);
     this.onClosed?.();
   }
@@ -983,7 +1047,7 @@ export class BookReader {
     if (this.volume && Math.abs(moveY) >= STEER_FIRE && Math.abs(moveY) > Math.abs(moveX)) {
       if (this.steerArmed) {
         const stops = [this.contentsButton, ...this.lines.buttons, this.nextButton];
-        const now = stops.indexOf(document.activeElement as HTMLButtonElement);
+        const now = stops.indexOf(this.focused() as HTMLButtonElement);
         const at = now < 0 ? stops.length - 1 : now;
         this.padFocus(stops[Math.min(stops.length - 1, Math.max(0, at + (moveY > 0 ? -1 : 1)))]!);
       }
@@ -1016,7 +1080,7 @@ export class BookReader {
    */
   pressFocused(): void {
     if (!this.open) return;
-    const focused = document.activeElement as HTMLButtonElement;
+    const focused = this.focused() as HTMLButtonElement;
     const others = [this.prevButton, this.closeButton, ...(this.volume ? [this.contentsButton, ...this.lines.buttons] : [])];
     // On the back cover there is no page to go on to: what is left is to go.
     const target = others.includes(focused) ? focused : this.shutTo === 1 && !this.swing ? this.closeButton : this.nextButton;
@@ -1130,7 +1194,7 @@ export class BookReader {
     if (!this.warmQueue) {
       this.warmQueue = [
         () => this.warmBook(),
-        ...pictureWarmSteps(this.renderer, readerLookFromPlayer(gameStore.get()), this.models, this.pinned),
+        ...pictureWarmSteps(this.renderer, readerLookFromPlayer(this.store.get()), this.models, this.pinned),
       ];
     }
     this.warmQueue.shift()?.();
@@ -1163,9 +1227,37 @@ export class BookReader {
   /** Draws the book over whatever has already been drawn this frame. */
   render(renderer: WebGLRenderer): void {
     if (!this.open) return;
+    if (this.own) return this.renderInPart(renderer);
     renderer.clearDepth();
     renderer.render(this.backdrop, this.camera);
     renderInked(renderer, this.scene, this.camera);
+  }
+
+  /**
+   * With two players: over her own part of the canvas and nothing else, with
+   * the ink kept as her picture's is, whether or not the screen is in halves
+   * at this moment. Asked once every picture has been drawn, with the whole
+   * canvas to draw on, which is how it is left.
+   */
+  private renderInPart(renderer: WebGLRenderer): void {
+    const { x, y, width, height } = this.part;
+    if (width < 1 || height < 1) return;
+    renderer.getSize(_canvas);
+    const view = drawing.view;
+    drawing.view = this.own!.index;
+    // From the canvas's bottom left, as the renderer counts.
+    renderer.setViewport(x, _canvas.y - y - height, width, height);
+    renderer.setScissor(x, _canvas.y - y - height, width, height);
+    renderer.setScissorTest(true);
+    try {
+      renderer.clearDepth();
+      renderer.render(this.backdrop, this.camera);
+      renderInked(renderer, this.scene, this.camera);
+    } finally {
+      drawing.view = view;
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, _canvas.x, _canvas.y);
+    }
   }
 
   dispose(): void {
@@ -1175,6 +1267,7 @@ export class BookReader {
     this.root.removeEventListener('pointercancel', this.onPointerCancel);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('resize', this.onResize);
+    this.watch?.disconnect();
     this.root.remove();
   }
 
@@ -1218,7 +1311,17 @@ export class BookReader {
       if (each === button) each.dataset.padFocus = 'true';
       else delete each.dataset.padFocus;
     }
-    button?.focus({ preventScroll: true });
+    if (this.hasFocus) {
+      button?.focus({ preventScroll: true });
+      return;
+    }
+    // No focus of the browser's to say which line of the contents she is on.
+    const was = this.pointed;
+    this.pointed = button;
+    if (button?.classList.contains('book-line')) {
+      const { chapter } = button.dataset;
+      this.chooseLine(chapter === 'bookmark' ? chapter : Number(chapter));
+    } else if (was?.classList.contains('book-line')) this.chooseLine(null);
   }
 
   /** See {@link toLines}. */
@@ -1231,8 +1334,8 @@ export class BookReader {
   /** The page button keys or a controller are on, or null: a finger or a mouse needs no telling. */
   private pointedButton(): HTMLButtonElement | null {
     if (this.byPointer) return null;
-    const button = [this.nextButton, this.prevButton].find((each) => each === document.activeElement);
-    return button && !button.disabled && (button.dataset.padFocus || button.matches(':focus-visible')) ? button : null;
+    const button = [this.nextButton, this.prevButton].find((each) => each === this.focused());
+    return button && !button.disabled && (button.dataset.padFocus || (this.hasFocus && button.matches(':focus-visible'))) ? button : null;
   }
 
   /** The leaf a press of `button` would turn, or -1 where it only moves across to the facing page. */
@@ -1576,9 +1679,16 @@ export class BookReader {
    * sides — whichever lets the book be bigger on this screen.
    */
   private layout(): void {
-    const view = this.canvas.getBoundingClientRect();
+    const view = this.viewBox();
     const width = Math.max(1, view.width || window.innerWidth);
     const height = Math.max(1, view.height || window.innerHeight);
+    if (this.own) {
+      const canvas = this.canvas.getBoundingClientRect();
+      this.part.x = view.left - canvas.left;
+      this.part.y = view.top - canvas.top;
+      this.part.width = view.width;
+      this.part.height = view.height;
+    }
     this.camera.aspect = width / height;
 
     // A tall screen frames one page at a time (see the class doc); a wide one
@@ -1712,12 +1822,12 @@ export class BookReader {
       const bottom = this.toScreen(new Vector3(x, 0, 0));
       shortest = Math.min(shortest, Math.abs(bottom.y - top.y)); // flat-ok: CSS pixels on screen, not metres
     }
-    return Number.isFinite(shortest) ? shortest : this.canvas.getBoundingClientRect().height;
+    return Number.isFinite(shortest) ? shortest : this.viewBox().height;
   }
 
   /** A book-space point, in CSS pixels from the top left of the window (client coordinates). */
   private toScreen(point: Vector3): { x: number; y: number } {
-    const view = this.canvas.getBoundingClientRect();
+    const view = this.viewBox();
     const world = point.clone().applyMatrix4(this.bookRoot.matrixWorld);
     const ndc = world.project(this.camera);
     return {
@@ -1740,7 +1850,7 @@ export class BookReader {
   private screenRect(mesh: Mesh): { left: number; top: number; right: number; bottom: number } {
     mesh.updateWorldMatrix(true, false);
     const position = mesh.geometry.getAttribute('position');
-    const view = this.canvas.getBoundingClientRect();
+    const view = this.viewBox();
     const point = new Vector3();
     let left = Infinity;
     let top = Infinity;
@@ -1883,15 +1993,15 @@ export class BookReader {
     // on the floor; hand it to whatever is still useful — the other page, or
     // at the very end, the ✕ that is the only thing left to press.
     // The controller's ring goes with it.
-    const focused = document.activeElement;
+    const focused = this.focused();
     // Not while it is still shutting: the presses that turned the last pages are not one to go.
     if (((atEnd && !this.swing) || stuck) && focused === this.nextButton) {
       if (this.nextButton.dataset.padFocus) this.padFocus(this.closeButton);
-      else this.closeButton.focus({ preventScroll: true });
+      else this.focusOn(this.closeButton);
     }
     if (atStart && focused === this.prevButton) {
       if (this.prevButton.dataset.padFocus) this.padFocus(this.nextButton);
-      else this.nextButton.focus({ preventScroll: true });
+      else this.focusOn(this.nextButton);
     }
     this.prevButton.disabled = atStart;
     this.nextButton.disabled = stuck;
@@ -2099,7 +2209,7 @@ export class BookReader {
       to = { chapter: line, paragraph: 0, word: 0 };
     }
     if (to) this.goToPage(volume.pageAt(to));
-    this.nextButton.focus({ preventScroll: true });
+    this.focusOn(this.nextButton);
   }
 
   /** Straight to `place` (the title page for none), with no page turned. `page`: exactly that one, if it is still laid out. */

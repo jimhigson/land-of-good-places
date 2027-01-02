@@ -1,4 +1,4 @@
-import { saveFlags } from '../../../state/flags';
+import { saveFlags, type SaveFlags } from '../../../state/flags';
 import type { SavedBookPlace, SavedLongBook } from '../../../state/save';
 import { DRAGONS_BOOK_CHAPTERS } from '../longBooks';
 import type { LongPlace } from './longBook';
@@ -17,15 +17,22 @@ const same = (a: LongPlace | null, b: LongPlace | null): boolean =>
   a !== null && b !== null && a.chapter === b.chapter && a.paragraph === b.paragraph && a.word === b.word;
 
 export class LongBookmark {
+  /** Whose ribbon: her own save's flags (`state/profile.ts`' `flagsOf`), player one's where none is given. */
+  private readonly flags: SaveFlags;
+
+  constructor(flags: SaveFlags = saveFlags) {
+    this.flags = flags;
+  }
+
   /** She has gone somewhere from the chapters page and not turned a page since. */
   private looking = false;
 
   get at(): LongPlace | null {
-    return fromSaved(saveFlags.longBook.at);
+    return fromSaved(this.flags.longBook.at);
   }
 
   get done(): readonly number[] {
-    return saveFlags.longBook.done;
+    return this.flags.longBook.done;
   }
 
   get allDone(): boolean {
@@ -34,7 +41,7 @@ export class LongBookmark {
 
   /** Where "Back to my bookmark" goes, or null for nowhere but here. */
   get back(): LongPlace | null {
-    return this.looking ? this.at : fromSaved(saveFlags.longBook.was);
+    return this.looking ? this.at : fromSaved(this.flags.longBook.was);
   }
 
   open(): void {
@@ -62,8 +69,8 @@ export class LongBookmark {
     const back = this.back;
     if (back && !this.looking) {
       const left = this.at;
-      const { was: _was, ...rest } = saveFlags.longBook;
-      saveFlags.setLongBook({ ...rest, at: toSaved(back), ...(left ? { was: toSaved(left) } : {}) });
+      const { was: _was, ...rest } = this.flags.longBook;
+      this.flags.setLongBook({ ...rest, at: toSaved(back), ...(left ? { was: toSaved(left) } : {}) });
     }
     this.looking = false;
     return back;
@@ -77,6 +84,6 @@ export class LongBookmark {
   }
 
   private save(change: Partial<Omit<SavedLongBook, 'v'>>): void {
-    saveFlags.setLongBook({ ...saveFlags.longBook, ...change });
+    this.flags.setLongBook({ ...this.flags.longBook, ...change });
   }
 }

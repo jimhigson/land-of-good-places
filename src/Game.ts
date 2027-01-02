@@ -1028,12 +1028,12 @@ export class Game {
     // a book taken down off the Library's shelves (#718) — the same object, so
     // the two can never open a book two ways.
     const bookOpener = {
-      open: (bookId: string) => this.bookReader.openBook(bookId),
+      open: (bookId: string, by?: import('./world/players').Actor) => this.tools.books.open(bookId, by),
       isOpen: () => this.bookReader.isOpen,
       owlBook: (book: LibraryBook) => this.bookReader.owlBook(book, this.engine.scene, () => this.camera.camera),
     };
     this.cuteODex.setBookReader(bookOpener);
-    this.world.library.attachBookReader(bookOpener);
+    this.world.library.attachBookReader({ ...bookOpener, isOpen: () => this.tools.books.anyOpen });
     // The arcade's Keeb-Kerb cabinet (#791): its Play chip opens the game
     // through the host's one booth-less opener.
     this.world.arcade.attachKeebKerb(() => this.openKeebKerbAtCabinet());
@@ -1530,7 +1530,7 @@ export class Game {
       camera: this.camera,
       miniGames: this.miniGames,
       booths: this.booths,
-      bookReader: this.bookReader,
+      bookReader: { render: (renderer) => this.tools.books.render(renderer) },
       parkWarmup: this.parkWarmup,
       revealHold: this.revealHold,
       player: this.player,
@@ -1559,6 +1559,9 @@ export class Game {
       opened: () => (this.parkMap.close(), this.petMenu.close()),
       drawn: () => (this.rebuildPlayer(), this.saveSystem.flush(), this.shirtShot.begin((seen) => (seen && this.player.turnAbout(), this.world.building.shops.shirts.praise(this.player)))),
       praise: (by) => this.world.building.shops.shirts.praise(by.player),
+      renderer: this.engine.renderer,
+      bookReader: this.bookReader,
+      dexOf: (i) => this.menus?.dexOf(i) ?? null,
     });
 
     this.engine.onResize((width, height) => {
@@ -3455,6 +3458,7 @@ export class Game {
     this.tapBurst.dispose();
     this.raceHud.dispose();
     this.menus?.dispose();
+    this.tools.dispose();
     this.halves?.dispose();
     this.together?.dispose();
     this.screenControls.dispose();
@@ -3521,6 +3525,7 @@ export class Game {
     this.sessions.readOthers();
     this.booths.control(tick.dt);
     this.shopping.controlOthers(tick.dt);
+    this.tools.control(tick.dt);
     this.menus?.control(tick.dt);
     this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
@@ -3879,7 +3884,7 @@ export class Game {
     // disembark animation should show once for both players"*), and on foot
     // they share one while they are close (`game/views/Together.ts`).
     // A selfie has the whole screen unless it has her own half; a ride's camera unless each child's ride has her own; a curtain game unless each has her own.
-    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.selfie !== null ? !this.selfieInHalf : this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || (this.miniGames.active && !this.booths.each) || this.bookReader.isOpen || this.tools.shirt.covers;
+    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.selfie !== null ? !this.selfieInHalf : this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || (this.miniGames.active && !this.booths.each) || (this.bookReader.isOpen && !this.sessions.shared) || this.tools.shirt.covers;
     if (!this.together) this.views.arrange(whole);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.

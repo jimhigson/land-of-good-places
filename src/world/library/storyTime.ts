@@ -109,6 +109,8 @@ export class StoryTime {
   private readonly listener: () => StoryListenerView;
   /** The end of a story player one listened through: what any other child sitting there is given. `Library` says. */
   others: (() => void) | null = null;
+  /** Whether player one is the one on a cushion (`Library`): unsaid, she is, as with one player. */
+  firstListens: (() => boolean) | null = null;
   private phaseValue: StoryPhase = 'idle';
   private clock = STORY_FIRST_AFTER;
   private gatherFor = 0;
@@ -294,7 +296,8 @@ export class StoryTime {
   private disperse(): void {
     const listener = this.listener();
     if (this.listenedThrough && listener.seated) {
-      discoverSecret(STORY_LISTENER_SECRET_ID);
+      // Player one's card, if it was she who listened: with two players it may have been the other child alone.
+      if (this.firstListens?.() ?? true) discoverSecret(STORY_LISTENER_SECRET_ID);
       // Another child who sat through it with her has the card too, in her own things.
       this.others?.();
       this.awarded = true;
