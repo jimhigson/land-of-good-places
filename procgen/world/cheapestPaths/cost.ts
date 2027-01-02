@@ -82,16 +82,27 @@ export const MOST = 5;
 const MINUTE = 60;
 /** What a walk of so many metres costs, as metres. */
 export const walkCosts = (metres: number, { longWalks }: Costs): number => (longWalks === 1 ? metres : metres * (metres / SPEED / MINUTE) ** (longWalks - 1));
-/** The width that costs least for so many walks. */
-export const widthFor = (walks: number, { busy }: Costs): number => Math.min(MOST, Math.max(LEAST, USUAL * Math.sqrt(walks / busy)));
+/** How fast material gets cheaper below the usual width: 1 is by the width alone. */
+const thinning = ({ narrow }: Costs): number => Math.log(narrow) / Math.log(LEAST / USUAL);
 /** What a metre's material costs, to the usual width's: by its width from there up, and down to `narrow` for the narrowest. */
-const material = (width: number, { narrow }: Costs): number => (width >= USUAL ? width / USUAL : (width / USUAL) ** (Math.log(narrow) / Math.log(LEAST / USUAL)));
+const material = (width: number, costs: Costs): number => (width >= USUAL ? width / USUAL : (width / USUAL) ** thinning(costs));
+/** What a metre of a path so wide costs, along x or z: its material, and its walkers in each other's way. */
+const atWidth = (width: number, walks: number, direction: number, costs: Costs): number => direction * material(width, costs) + (walks / costs.busy) * (USUAL / width);
+/**
+ * The width that costs least for so many walks: the better of the best from the usual width up and the best below it,
+ * so a path is thinned for as long as that saves more than it costs, before anyone asks whether to take it up.
+ */
+export const widthFor = (walks: number, costs: Costs): number => {
+  const wide = Math.min(MOST, Math.max(USUAL, USUAL * Math.sqrt(walks / costs.busy)));
+  const power = thinning(costs);
+  const thin = Math.min(USUAL, Math.max(LEAST, USUAL * (walks / costs.busy / power) ** (1 / (power + 1))));
+  return atWidth(thin, walks, 1, costs) <= atWidth(wide, walks, 1, costs) ? thin : wide;
+};
 /** What a metre more of path is taken to cost while who walks it is not known: most of them are narrow. */
 export const layingCosts = ({ pathCost, narrow }: Costs): number => pathCost * (1 - LEAST / USUAL + narrow);
 /** What a metre of path costs, along x or z, with so many walks along it. */
 const metreCosts = (walks: number, direction: number, costs: Costs): number => {
-  const width = widthFor(walks, costs);
-  return costs.pathCost * (direction * material(width, costs) + (walks / costs.busy) * (USUAL / width));
+  return costs.pathCost * atWidth(widthFor(walks, costs), walks, direction, costs);
 };
 
 /**
