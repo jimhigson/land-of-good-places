@@ -399,3 +399,63 @@ describe('the trees, for either child', () => {
     expect(one.riding).toBe(false);
   });
 });
+
+describe('what is in the way, in each child\'s own picture', () => {
+  it('a tree between player two\'s camera and her fades in her picture and stands solid in player one\'s; in one picture of both it fades', async () => {
+    const { PerspectiveCamera, Vector3 } = await import('three');
+    const { FoliageFade } = await import('../../src/world/FoliageFade');
+    const occluders = world.scenery.foliageOccluders;
+    const index = occluders.findIndex((each) => each !== undefined && Math.hypot(each.x, each.z) > 30);
+    const tree = occluders[index]!;
+    // Player one stands far from the tree; player two behind it, her camera on the other side and above.
+    const hers = new Vector3(tree.x + 3, tree.centreY - 1, tree.z);
+    const mine = new Vector3(tree.x + 200, tree.centreY - 1, tree.z);
+    const lensOne = new PerspectiveCamera();
+    lensOne.position.set(mine.x - 12, mine.y + 9, mine.z);
+    const lensTwo = new PerspectiveCamera();
+    lensTwo.position.copy(hers).add(new Vector3().subVectors(new Vector3(tree.x, tree.centreY, tree.z), hers).multiplyScalar(3));
+    for (const lens of [lensOne, lensTwo]) lens.updateMatrixWorld(true);
+    const fade = new FoliageFade(world.scenery, () => lensOne);
+    let shared = false;
+    let indoors = false;
+    fade.watch([{ position: () => (indoors ? null : hers), lens: () => (shared ? lensOne : lensTwo), shares: () => shared }]);
+    // A building, too: it says it hides whoever stands at `hers`.
+    const written: number[] = [];
+    fade.addOccluder({ x: tree.x, z: tree.z, centreY: tree.centreY, halfHeight: 4, radius: 2, setFade: (alpha) => void written.push(alpha), hides: (_camera, player) => player.distanceTo(hers) < 0.01 });
+    written.length = 0;
+    const frames = (count: number): void => {
+      for (let i = 0; i < count; i += 1) fade.update({ dt: 1 / 60, playerPosition: mine } as never);
+    };
+    const slots = (fade as unknown as { slots: { occluderIndex: number; alpha: number; others: number[]; materials: { opacity: number }[] }[] }).slots;
+    frames(60);
+    const slot = slots.find((each) => each.occluderIndex === index);
+    // Seen red with the stand-in put away the frame after she began it: "for player two: expected 1 to be less than 0.4".
+    expect(slot, 'the tree is faded for somebody').toBeDefined();
+    expect(slot!.alpha, 'not for player one').toBe(1);
+    expect(slot!.others[0], 'for player two').toBeLessThan(0.4);
+    expect(slot!.materials[0]!.opacity, 'between pictures it is player one\'s: solid').toBe(1);
+    expect(written, 'the building has not been written to: player one\'s is solid still').toEqual([]);
+    fade.scope.enter(1);
+    expect(slot!.materials[0]!.opacity, 'in player two\'s picture it is out of her way').toBeLessThan(0.4);
+    expect(written.at(-1), 'and so is the building').toBeLessThan(0.4);
+    fade.scope.enter(0);
+    expect(slot!.materials[0]!.opacity, 'in player one\'s it is solid').toBe(1);
+    expect(written.at(-1)).toBe(1);
+    fade.scope.leave();
+    expect(slot!.materials[0]!.opacity).toBe(1);
+    // One picture of both, through player one's camera, player two behind the tree from it.
+    lensOne.position.copy(lensTwo.position);
+    lensOne.updateMatrixWorld(true);
+    shared = true;
+    frames(2);
+    expect(slot!.materials[0]!.opacity, 'one picture of both: what hides either fades').toBeLessThan(0.4);
+    // She goes indoors: it comes back, and the tree is the park's own again.
+    shared = false;
+    indoors = true;
+    frames(240);
+    expect(slots.some((each) => each.occluderIndex === index), 'the stand-in is put away').toBe(false);
+    expect(written.at(-1), 'the building is solid again').toBe(1);
+    fade.watch([]);
+    fade.dispose();
+  });
+});

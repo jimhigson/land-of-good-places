@@ -152,12 +152,40 @@ const FADE_HALF_LIFE = 0.16;
 // full reasoning, including why they cannot simply be exported from this file.
 const NEAR_PLAYER_RADIUS_SQ = NEAR_PLAYER_RADIUS * NEAR_PLAYER_RADIUS;
 
+/**
+ * **Another picture of the park** (two players): the child it is of, and
+ * what it is drawn through. A tree or a building between *her* camera and
+ * her fades in *her* picture, as player one's does in hers
+ * ({@link FoliageFade.watch}).
+ */
+export interface FadeWatcher {
+  /** Where she is, or null while nothing in the park can be in her way (she is indoors). */
+  position(): Readonly<Vector3> | null;
+  /** The lens her picture is drawn through this frame. */
+  lens(): Camera;
+  /** Her picture is player one's too: one picture of them both, in which what hides either fades. */
+  shares(): boolean;
+}
+
 interface FadeSlot {
   /** Index into `Scenery.foliageOccluders`, or -1 while this slot is free. */
   occluderIndex: number;
+  /** How solid it is for player one, and, in {@link others}, for each {@link FadeWatcher} in turn. */
   alpha: number;
+  readonly others: number[];
+  /** Who has it in her way this frame, a bit each: 1 for player one, then the watchers in turn. It is a stand-in until nobody has. */
+  wanting: number;
   readonly meshes: readonly Mesh[];
   readonly materials: readonly MeshToonMaterial[];
+}
+
+/** Where a child is who is not in the park: nothing is near her, and what she had faded comes back. */
+const NOWHERE: Readonly<Vector3> = /* @__PURE__ */ new Vector3(1e7, 0, 1e7);
+
+/** Nobody else has it faded (`FadeSlot.others`). */
+function solid(others: readonly number[]): boolean {
+  for (let k = 0; k < others.length; k += 1) if (others[k]! <= 0.995) return false;
+  return true;
 }
 
 /** How far round her face leaves are in a close-up's way, metres: half her head. */
@@ -178,7 +206,10 @@ export class FoliageFade implements GameSystem {
    * an alpha. That is the whole reason the two lists are separate — the pool
    * above exists only because instanced foliage cannot be faded in place.
    */
-  private readonly selfFading: { readonly occluder: SightlineOccluder; alpha: number }[] = [];
+  private readonly selfFading: { readonly occluder: SightlineOccluder; alpha: number; readonly others: number[]; shown: number }[] = [];
+
+  /** The other pictures of the park, with two players; none with one. */
+  private watchers: readonly FadeWatcher[] = [];
 
   private readonly scenery: Scenery;
   /**
@@ -220,7 +251,7 @@ export class FoliageFade implements GameSystem {
         meshes.push(mesh);
         materials.push(material);
       }
-      this.slots.push({ occluderIndex: -1, alpha: 1, meshes, materials });
+      this.slots.push({ occluderIndex: -1, alpha: 1, others: [], wanting: 0, meshes, materials });
     }
   }
 
@@ -230,11 +261,93 @@ export class FoliageFade implements GameSystem {
   /** A picture taken from close up of this: leaves round it, or round the lens, are in the way as well as those between, and go altogether. */
   closeUp: Readonly<Vector3> | null = null;
 
+  /**
+   * **Two players: the other pictures of the park.** Each child's own
+   * picture fades what is between her own camera and her, so one fade per
+   * thing is kept for each of them ({@link fade}), and {@link scope} puts
+   * each picture's in the scene just before it is drawn. In one picture of
+   * both, what hides either child fades. An empty list is one player again.
+   */
+  watch(watchers: readonly FadeWatcher[]): void {
+    this.watchers = watchers;
+    for (const slot of this.slots) {
+      slot.others.length = 0;
+      for (let k = 0; k < watchers.length; k += 1) slot.others.push(1);
+    }
+    for (const entry of this.selfFading) {
+      entry.others.length = 0;
+      for (let k = 0; k < watchers.length; k += 1) entry.others.push(1);
+    }
+    this.show(null);
+  }
+
+  /** Each picture's own fades, put in the scene as that picture is drawn, and the frame's put back after the last (`game/views/viewScope.ts`). */
+  readonly scope = {
+    enter: (index: number): void => {
+      if (this.watchers.length > 0) this.show(index);
+    },
+    leave: (): void => {
+      if (this.watchers.length > 0) this.show(null);
+    },
+  };
+
   update(context: FrameContext): void {
     const { dt, playerPosition } = context;
-    const occluders = this.scenery.foliageOccluders;
     // World space: a ride's camera is mounted on its car, so its `position` is local.
-    const cameraPosition = this.lens().getWorldPosition(this.lensAt);
+    this.fade(0, dt, playerPosition, this.lens().getWorldPosition(this.lensAt));
+    const { watchers } = this;
+    if (watchers.length === 0) return;
+    for (let k = 0; k < watchers.length; k += 1) {
+      const watcher = watchers[k]!;
+      this.fade(k + 1, dt, watcher.position() ?? NOWHERE, watcher.lens().getWorldPosition(this.lensAt));
+    }
+    this.show(null);
+  }
+
+  /**
+   * How solid a fade with player one's `alpha` and the watchers' `others` is
+   * drawn in picture `index`: its own child's. `null` is the frame's own,
+   * between pictures and in one picture of everybody: player one's, and the
+   * least of hers and of each child who shares her picture.
+   */
+  private shownIn(index: number | null, alpha: number, others: readonly number[]): number {
+    if (index === 0) return alpha;
+    if (index !== null) return others[index - 1] ?? alpha;
+    let least = alpha;
+    const { watchers } = this;
+    for (let k = 0; k < watchers.length; k += 1) if (watchers[k]!.shares()) least = Math.min(least, others[k] ?? 1);
+    return least;
+  }
+
+  /** Puts picture `index`'s fades in the scene ({@link shownIn}). Two players only. */
+  private show(index: number | null): void {
+    for (const slot of this.slots) {
+      if (slot.occluderIndex === -1) continue;
+      const alpha = this.shownIn(index, slot.alpha, slot.others);
+      for (let p = 0; p < MAX_PARTS; p += 1) {
+        if (!slot.meshes[p]?.visible) continue;
+        const material = slot.materials[p];
+        if (material) material.opacity = alpha;
+      }
+    }
+    for (const entry of this.selfFading) {
+      const alpha = this.shownIn(index, entry.alpha, entry.others);
+      // Only when it is another picture's: a building's fade is written into every one of its materials.
+      if (alpha === entry.shown) continue;
+      entry.shown = alpha;
+      entry.occluder.setFade(alpha);
+    }
+  }
+
+  /**
+   * One child's fades, eased a frame on: `who` 0 is player one (exactly what
+   * {@link update} always did for her, written into the scene as it goes),
+   * `who` k + 1 is watcher k, whose fades are only kept ({@link show} draws
+   * them). `playerPosition` and `cameraPosition` are hers and her lens's.
+   */
+  private fade(who: number, dt: number, playerPosition: Readonly<Vector3>, cameraPosition: Vector3): void {
+    const occluders = this.scenery.foliageOccluders;
+    const closeUp = who === 0 ? this.closeUp : null;
 
     for (let i = 0; i < occluders.length; i += 1) {
       const occluder = occluders[i];
@@ -250,16 +363,24 @@ export class FoliageFade implements GameSystem {
       // them. Skips the sightline maths entirely.
       if (slotIndex === -1 && !nearPlayer) continue;
 
-      const wantsFade = nearPlayer && !this.resting && this.onSightline(cameraPosition, playerPosition, occluder);
+      const wantsFade = nearPlayer && !this.resting && this.onSightline(cameraPosition, playerPosition, occluder, closeUp);
 
       if (slotIndex === -1) {
-        if (wantsFade) this.beginFade(i, occluder);
+        if (wantsFade) this.beginFade(i, occluder, who);
         continue;
       }
 
       const slot = this.slots[slotIndex];
       if (!slot) continue;
-      slot.alpha = damp(slot.alpha, wantsFade ? (this.closeUp ? 0 : MIN_ALPHA) : 1, FADE_HALF_LIFE, dt);
+      slot.wanting = wantsFade ? slot.wanting | (1 << who) : slot.wanting & ~(1 << who);
+      if (who > 0) {
+        // Another child's: kept, and drawn in her own picture (`show`).
+        const alpha = damp(slot.others[who - 1] ?? 1, wantsFade ? MIN_ALPHA : 1, FADE_HALF_LIFE, dt);
+        slot.others[who - 1] = alpha;
+        if (slot.wanting === 0 && slot.alpha > 0.995 && solid(slot.others)) this.endFade(i);
+        continue;
+      }
+      slot.alpha = damp(slot.alpha, wantsFade ? (closeUp ? 0 : MIN_ALPHA) : 1, FADE_HALF_LIFE, dt);
       for (let p = 0; p < MAX_PARTS; p += 1) {
         if (slot.meshes[p]?.visible) {
           const material = slot.materials[p];
@@ -267,7 +388,8 @@ export class FoliageFade implements GameSystem {
         }
       }
 
-      if (!wantsFade && slot.alpha > 0.995) this.endFade(i);
+      // Still a stand-in while it is faded in another child's picture.
+      if (slot.wanting === 0 && slot.alpha > 0.995 && solid(slot.others)) this.endFade(i);
     }
 
     // Self-fading occluders. Same sightline rule, no pool — see `selfFading`.
@@ -302,6 +424,15 @@ export class FoliageFade implements GameSystem {
           : this.capsuleOnSightline(cameraPosition, playerPosition, occluder));
       const target = wantsFade ? MIN_ALPHA : 1;
 
+      if (who > 0) {
+        // Another child's: kept, and drawn in her own picture (`show`).
+        const now = entry.others[who - 1] ?? 1;
+        if (now === target) continue;
+        const next = carried ? target : damp(now, target, FADE_HALF_LIFE, dt);
+        entry.others[who - 1] = Math.abs(next - target) < 0.002 ? target : next;
+        continue;
+      }
+
       // `damp` approaches its target asymptotically and never quite arrives, so
       // without the snap below this would keep writing materials every frame
       // for the whole life of the park. Snap, then skip once settled.
@@ -313,6 +444,7 @@ export class FoliageFade implements GameSystem {
       // (measured from 0.48, 17 Dec 2026).
       entry.alpha = carried ? target : damp(entry.alpha, target, FADE_HALF_LIFE, dt);
       if (Math.abs(entry.alpha - target) < 0.002) entry.alpha = target;
+      entry.shown = entry.alpha;
       occluder.setFade(entry.alpha);
     }
   }
@@ -325,7 +457,7 @@ export class FoliageFade implements GameSystem {
    * welcome here.
    */
   addOccluder(occluder: SightlineOccluder): void {
-    this.selfFading.push({ occluder, alpha: 1 });
+    this.selfFading.push({ occluder, alpha: 1, others: this.watchers.map(() => 1), shown: 1 });
     occluder.setFade(1);
   }
 
@@ -348,7 +480,7 @@ export class FoliageFade implements GameSystem {
         try {
           fn();
         } finally {
-          for (const entry of fading) entry.occluder.setFade(entry.alpha);
+          for (const entry of fading) entry.occluder.setFade(entry.shown);
         }
       },
     };
@@ -372,9 +504,9 @@ export class FoliageFade implements GameSystem {
    * tree is not between the two at all — behind the camera, or at (or past)
    * the player.
    */
-  private onSightline(camera: Vector3, player: Vector3, occluder: FoliageOccluder): boolean {
+  private onSightline(camera: Vector3, player: Readonly<Vector3>, occluder: FoliageOccluder, closeUp: Readonly<Vector3> | null): boolean {
     const { x, centreY, z, radius } = occluder;
-    if (this.closeUp) return besideLine(this.leaves.set(x, centreY, z), camera, this.closeUp) < radius + CLOSE_UP_MARGIN;
+    if (closeUp) return besideLine(this.leaves.set(x, centreY, z), camera, closeUp) < radius + CLOSE_UP_MARGIN;
     return this.pointOnSightline(camera, player, x, centreY, z, radius);
   }
 
@@ -443,7 +575,7 @@ export class FoliageFade implements GameSystem {
     return false;
   }
 
-  private beginFade(occluderIndex: number, occluder: FoliageOccluder): void {
+  private beginFade(occluderIndex: number, occluder: FoliageOccluder, who: number): void {
     const slotIndex = this.slots.findIndex((slot) => slot.occluderIndex === -1);
     if (slotIndex === -1) return; // pool exhausted — vanishingly rare; that tree just stays solid
 
@@ -451,6 +583,8 @@ export class FoliageFade implements GameSystem {
     if (!slot) return;
     slot.occluderIndex = occluderIndex;
     slot.alpha = 1; // matches how the instanced original looked a moment ago — nothing pops
+    slot.others.fill(1);
+    slot.wanting = 1 << who;
     this.occluderSlot[occluderIndex] = slotIndex;
 
     for (let p = 0; p < MAX_PARTS; p += 1) {

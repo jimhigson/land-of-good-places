@@ -7,6 +7,8 @@ import { ScreenControls, type ControlsExtent } from '../../ui/ScreenControls';
 import { Transitions } from '../../ui/Transitions';
 import type { Highlights } from '../../world/Highlights';
 import { doorToward } from '../../world/doorToward';
+import type { FoliageFade } from '../../world/FoliageFade';
+import { SPACE_GARDEN } from '../../world/spaces';
 import type { World } from '../../world/World';
 import type { HoverIntent } from '../pointer/HoverIntent';
 import { fingersAreHers } from '../session/deviceSplit';
@@ -41,6 +43,8 @@ export interface HalvesHost {
   readonly transitions: Transitions;
   /** Player one's action chips: the page's, over her own picture and kept inside it (`bounds`). */
   readonly actionChips: ActionChips;
+  /** What gets out of the way between a camera and its child: each picture's own, with two (`FoliageFade.watch`). */
+  readonly foliageFade: FoliageFade;
   /** Both children aboard one vehicle are one full-screen picture from outside (`session/RideScreens.ts`): each is in it. */
   readonly rideScreens: { readonly shared: unknown };
 }
@@ -183,6 +187,15 @@ export class PlayerHalves {
     uiRoot.style.setProperty('--own-corner-colour', playerColourCss(0));
     this.pads = new PadsInPlay(sessions, uiRoot);
     this.removeScopes.push(addViewScope(this.only), addViewScope(this.labels));
+    // The trees and buildings between each child's own camera and her get out of the way in her own picture.
+    host.foliageFade.watch(
+      sessions.all.slice(1).map((session) => ({
+        position: () => (session.space === SPACE_GARDEN ? session.player.position : null),
+        lens: () => (views.split ? (session.view?.camera ?? session.camera.camera) : views.at(0).camera),
+        shares: () => views.joined,
+      })),
+    );
+    this.removeScopes.push(addViewScope(host.foliageFade.scope), () => host.foliageFade.watch([]));
     this.place();
   }
 
