@@ -43,7 +43,8 @@ import {
   type CruiserStationPose,
   type StationSide,
 } from './cruiserStation';
-import { pavedWalk, STATION_APPROACH_WIDTH, walkLegs, type WalkPoint } from './stationWalks';
+import { PATH_GRAPH } from '../pathGraph';
+import { pavedWalk, SKYRIDE_WAY_OUT, STATION_APPROACH_WIDTH, walkLegs, type WalkPoint } from './stationWalks';
 import { BOARD_X, CruiserRiders, HOP_LIFT, HOP_SECONDS } from './cruiserRiders';
 import { setCruiserService } from './cruiserService';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
@@ -577,6 +578,7 @@ export class Coaster implements GameSystem {
           CART_ENVELOPE.halfWidth,
           stationWorld(physics, train.bridges),
           plot ? { x: plot.x, z: plot.z } : undefined,
+          PATH_GRAPH.nodes.find(({ id }) => id === SKYRIDE_WAY_OUT),
         );
       },
       { value: null },
@@ -857,6 +859,7 @@ export class Coaster implements GameSystem {
     const entryFoot = entry[entry.length - 2]!;
     const exitFoot = exit[1]!;
     const spur = `exit-${name}`;
+    const out = PATH_GRAPH.nodes.some(({ id }) => id === SKYRIDE_WAY_OUT) ? SKYRIDE_WAY_OUT : spur;
     const nodes: PathNode[] = [
       { id: `stairs-${name}-entry`, kind: 'exit', x: entryFoot[0], z: entryFoot[1] },
       { id: `stairs-${name}-exit`, kind: 'exit', x: exitFoot[0], z: exitFoot[1] },
@@ -869,7 +872,7 @@ export class Coaster implements GameSystem {
     });
     const edges: PathEdge[] = [
       { from: spur, to: nodes[0]!.id, paved: true, route: route('entry', entry) },
-      { from: nodes[1]!.id, to: spur, paved: true, route: route('exit', exit) },
+      { from: nodes[1]!.id, to: out, paved: true, route: route('exit', exit) },
     ];
     return { nodes, edges };
   }

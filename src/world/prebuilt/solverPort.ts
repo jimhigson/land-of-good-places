@@ -82,6 +82,8 @@ export interface ParkSolver {
     cartHalfWidth: number,
     world: StationWorld,
     plot?: { readonly x: number; readonly z: number },
+    /** Where the path from its way out begins, if not there too. */
+    leave?: { readonly x: number; readonly z: number },
   ): CruiserStationPose;
   /** Where the Sky Cruiser's pylons stand. */
   cruiserPylons(

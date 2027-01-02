@@ -39,7 +39,7 @@ export const PATH_COST = 2;
 /** What a path at 45 degrees costs, to one along x or z: a mild preference, "not banning diagonal, but discouraging them". */
 export const DIAGONAL_COST = 1.6;
 /** What a park's paths are judged by. */
-export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 20, narrow: 0.35, junction: 0 };
+export const COSTS: Costs = { pathCost: PATH_COST, diagonalCost: DIAGONAL_COST, longWalks: 2, busy: 20, narrow: 0.35, junction: 60 };
 /** The heat, in walks, at which grass is half way to being as easy to walk on as paving. */
 const PULL = 40;
 /** Changes tried from each start, and in tidying. */

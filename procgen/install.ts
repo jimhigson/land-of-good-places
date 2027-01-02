@@ -25,6 +25,6 @@ installParkSolver({
   desirePaths: (view) => layLawnFills(view.relay),
   bridgeFootprints: searchBridgeFootprints,
   slideLegs: (points, isClear) => recordBuilt('slideLegs', planSlideLegs(points, isClear)),
-  cruiserStation: (route, arrive, cartHalfWidth, world, plot) => recordBuilt('cruiserStation', planCruiserStation(route, arrive, cartHalfWidth, world, plot)),
+  cruiserStation: (route, arrive, cartHalfWidth, world, plot, leave) => recordBuilt('cruiserStation', planCruiserStation(route, arrive, cartHalfWidth, world, plot, leave)),
   cruiserPylons: (route, isClear, clearTreesNear) => recordBuilt('pylons', planCruiserPylons(route, isClear, clearTreesNear)),
 });

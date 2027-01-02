@@ -9,6 +9,7 @@ import { FERRIS_APPROACH_WIDTH, ferrisApproach } from '../../../src/minigames/fe
 import { FERRIS_WHEEL_EXIT } from '../../../src/minigames/ferrisWheel/exit';
 import { STALL_PLACEMENTS, STALL_STANDS } from '../../../src/minigames/stallPlacement';
 import { ANCHORS, ANCHORS_BY_ID } from '../../../src/world/anchors';
+import { SKYRIDE_WAY_OUT } from '../../../src/world/coaster/stationWalks';
 import { COASTER_PLANS } from '../../../src/world/coaster/plan';
 import { PARK_LAYOUT, entranceFacing, hasOwnDoor } from '../../../src/world/parkLayout';
 import { GATE_CORRIDOR_START_Z, PLAZA, type PathEdge, type PathNode } from '../../../src/world/paths';
@@ -17,6 +18,7 @@ import { SLIDE_PLAN } from '../../../src/world/slide/plan';
 import { BOOTH_PATH_WIDTH, BOOTH_RIDES, boothApproach, hasTicketBooth } from '../../../src/world/ticketBooth/spots';
 import { TRAIN_PLAN, platformsOf } from '../../../src/world/train/plan';
 import { edgeDistanceAlong } from '../parkLayout';
+import { skyrideWayOut } from '../coaster/wayOut';
 import { PATH_WIDTH } from './ground';
 import type { Lawn } from './lawns';
 import { far, pathOf, type Place, type Spot } from './lines';
@@ -38,8 +40,6 @@ export interface Arrivals {
 
 /** From a path's middle to the edge of a lawn it leads to, metres: its lamps stand between. */
 const OFF_A_LAWN = 4;
-
-export const skyrideOut: { at: Spot | null } = { at: null };
 
 export function arrivals(lawns: readonly Lawn[]): Arrivals {
   const nodes: PathNode[] = [];
@@ -97,11 +97,12 @@ export function arrivals(lawns: readonly Lawn[]): Arrivals {
   // Where a ride puts her down is somewhere to walk away from.
   for (const { name, exitX, exitZ } of [COASTER_PLANS.cruiser, RAIL_RACE_PLAN, SLIDE_PLAN]) reach(`exit-${name}`, 'exit', [exitX, exitZ], [[exitX, exitZ]], EXIT_SPUR_WIDTH);
   // The Skyride is walked to at its way in and away from at its way out.
-  if (skyrideOut.at) {
+  const wayOut = skyrideWayOut(COASTER_PLANS.cruiser);
+  if (wayOut) {
     places[places.findIndex(({ id }) => id === 'exit-skyCruiser')] = { id: 'exit-skyCruiser', x: COASTER_PLANS.cruiser.exitX, z: COASTER_PLANS.cruiser.exitZ, halfOf: 'skyCruiser' };
-    const [x, z] = skyrideOut.at;
-    nodes.push({ id: 'out-skyCruiser', kind: 'exit', x, z });
-    places.push({ id: 'out-skyCruiser', x, z, halfOf: 'skyCruiser' });
+    const [x, z] = wayOut;
+    nodes.push({ id: SKYRIDE_WAY_OUT, kind: 'exit', x, z });
+    places.push({ id: SKYRIDE_WAY_OUT, x, z, halfOf: 'skyCruiser' });
   }
   // The balloon's lawn and the picnic's, as far as their edge, on the fountain's side.
   for (const { id, x, z, radius } of lawns) {
