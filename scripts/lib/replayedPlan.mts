@@ -25,6 +25,9 @@ export async function replayUpToThePaths(seed: number): Promise<void> {
     ...(balloonSite ? [{ id: 'lawn-balloon' as const, x: balloonSite.x, z: balloonSite.z, radius: BALLOON_RADIUS }] : []),
     ...(picnicSite ? [{ id: 'lawn-picnic' as const, x: picnicSite.x, z: picnicSite.z, radius: PICNIC_LAYOUTS[picnicSite.layout]!.radius }] : []),
   ]);
+  // `LGP_PATHS_FROM=<file.json>`: a net of paths chosen off a map, which this park's are to be.
+  const from = process.env['LGP_PATHS_FROM'];
+  if (from) (await import('../../procgen/world/cheapestPaths/index.ts')).beginAt((JSON.parse(readFileSync(from, 'utf8')) as { net: Parameters<typeof import('../../procgen/world/cheapestPaths/index.ts').beginAt>[0] }).net);
   const replayed = (real: FeatureBuilder): FeatureBuilder => {
     let placed = false;
     return {

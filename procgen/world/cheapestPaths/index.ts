@@ -59,6 +59,11 @@ function ringRoad(): RouteDefinition {
 
 export interface CheapestPaths { readonly net: Net; readonly graph: PathGraph; readonly total: number; readonly metres: number; readonly seconds: number }
 
+let chosen: Net | null = null;
+/** The paths somebody has chosen for this park off a map: the search begins at them, and only betters them. */
+export function beginAt(net: Net): void { chosen = net; }
+export const begunAt = (): Net | null => chosen;
+
 /**
  * The park's paths, or the place no path reaches. Yields between its steps.
  * `before`: what was chosen last time, where only a spot has been shut since:

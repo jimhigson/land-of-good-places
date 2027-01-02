@@ -39,7 +39,7 @@ import { crossingSitesSearch, refusedBridgeSiteCount } from './train/crossingPla
 import { type SolvedCrossingSites } from '../../src/world/train/crossingSite';
 import { type PathGraph } from '../../src/world/paths';
 import { doormatNoPathReaches, stringFromEnv } from './pathGround';
-import { cheapestPaths } from './cheapestPaths/index';
+import { begunAt, cheapestPaths } from './cheapestPaths/index';
 import type { Net } from './cheapestPaths/cost';
 import type { Refused } from './cheapestPaths/ground';
 import { resetPlanCaches } from '../../src/boot/planCaches';
@@ -1073,7 +1073,7 @@ function builders(): readonly FeatureBuilder[] {
      */
     *solve() {
       const refused: Refused[] = [];
-      const last: { net: Net | null } = { net: null };
+      const last: { net: Net | null } = { net: begunAt() };
       for (;;) {
         const seenBefore = new Map(pathRefusals());
         const laid = yield* layPaths(refused, last);
