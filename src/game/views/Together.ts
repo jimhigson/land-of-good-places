@@ -127,7 +127,10 @@ export class Together {
     }
     if (whole) {
       if (this.mode !== 'whole') this.giveUp(a, b);
-      views.arrange(true);
+      // Both aboard one vehicle: one picture, with each child's buttons on her own side of it (her way off, her photo).
+      const aboard = a.screen.claim?.vehicle;
+      const both = aboard !== undefined && aboard === b.screen.claim?.vehicle;
+      views.arrange(!both, both);
       line.set(null, false, false);
       return null;
     }

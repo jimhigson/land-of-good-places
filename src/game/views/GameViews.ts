@@ -139,7 +139,7 @@ export class GameViews {
 
   /**
    * Two players are in one picture over the whole screen: close enough on
-   * foot to share it (`Together.ts`). Not {@link split}, and not one picture
+   * foot to share it, or aboard one vehicle (`Together.ts`). Not {@link split}, and not one picture
    * because something else has the screen.
    */
   get joined(): boolean {

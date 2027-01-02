@@ -16,8 +16,8 @@ const NOWHERE: ViewRect = { x: 0, y: 0, width: 0, height: 0 };
  * (`GameViews.revision`): nothing is written in a frame that has not changed
  * the layout. While one picture has the whole screen (a ride, a photo)
  * player one's pane is the whole screen and the others are put away. Two
- * children close enough to share one picture of the park (`Together.ts`)
- * keep a half each over it, so each child's buttons stay on her own side.
+ * children close enough to share one picture of the park, or aboard one
+ * vehicle (`Together.ts`), keep a half each over it, so each child's buttons stay on her own side.
  *
  * Nothing that was on the screen with one player is moved into a pane:
  * `#ui-root` and all that is in it stay as they are.
