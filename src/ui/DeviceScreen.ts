@@ -57,10 +57,6 @@ export interface DeviceScreenHandlers {
 const PICTURE: Record<Exclude<Device, number>, IconName> = { keyboard: 'keyboard', mouse: 'mouse', touch: 'hand' };
 const WORD: Record<Exclude<Device, number>, string> = { keyboard: 'Keys', mouse: 'Mouse', touch: 'Screen' };
 /** The standard controller's buttons that work this screen. */
-const PAD_A = 0;
-const PAD_B = 1;
-const DPAD_UP = 12;
-const DPAD_DOWN = 13;
 const DPAD_LEFT = 14;
 const DPAD_RIGHT = 15;
 const LEFT_KEYS = ['ArrowLeft', 'KeyA'];
@@ -74,9 +70,6 @@ export class DeviceScreen {
   private readonly handlers: DeviceScreenHandlers;
   private readonly presence: Presence;
   private readonly pushes = new Pushes();
-  /** Up and down, and A and B, of each controller: see {@link hearOtherPads}. */
-  private readonly steps = new Pushes();
-  private readonly buttons = new Map<number, number>();
   private board: Board;
   /** Controllers that appeared with a button down and have not let go of it yet: see {@link press}. */
   private waking: number[] = [];
@@ -94,7 +87,6 @@ export class DeviceScreen {
     this.lit = this.board.setup ? 'device-go' : this.board.present.touch ? 'device-share' : 'device-back';
     // What is held as the screen opens was for the screen before.
     this.readPushes();
-    this.hearOtherPads(false);
 
     this.root = document.createElement('div');
     this.root.className = 'shop-panel device-screen';
@@ -129,32 +121,8 @@ export class DeviceScreen {
     for (const index of this.devices.gamepads.connected) if (this.devices.gamepads.justPressed(index)) pressed.push(index);
     this.show(board);
     for (const device of pressed) this.jump(device);
-    this.hearOtherPads();
+    // Up and down, A and B of every controller are heard by the screens' own loop (`screenLoop.ts`, every pad at once).
   };
-
-  /**
-   * **Every controller works this screen, not only the last one woken.** The
-   * screens before the park hear one controller, the newest (`screenLoop`,
-   * `GamepadHub.first`), which is right for one player and would leave the
-   * other child here pressing A at nothing. So the rest are read here: up and
-   * down, A and B.
-   */
-  private hearOtherPads(act = true): void {
-    const hub = this.devices.gamepads;
-    for (const index of hub.connected) {
-      const pad = hub.pad(index);
-      if (!pad) continue;
-      const y = isButtonPressed(pad, DPAD_UP) ? -1 : isButtonPressed(pad, DPAD_DOWN) ? 1 : (pad.axes[1] ?? 0);
-      const step = this.steps.read(index, y);
-      const now = (isButtonPressed(pad, PAD_A) ? 1 : 0) | (isButtonPressed(pad, PAD_B) ? 2 : 0);
-      const went = now & ~(this.buttons.get(index) ?? now);
-      this.buttons.set(index, now);
-      if (!act || index === hub.firstIndex || this.closed) continue;
-      if (step !== 0) this.step(step);
-      if (went & 2) this.back();
-      else if (went & 1) this.press();
-    }
-  }
 
   /**
    * The use button, A or Space, on what is lit. **Not the press that woke a
@@ -189,8 +157,6 @@ export class DeviceScreen {
     for (const index of this.board.present.pads) {
       if (board.present.pads.includes(index)) continue;
       this.pushes.forget(index);
-      this.steps.forget(index);
-      this.buttons.delete(index);
     }
     for (const index of board.present.pads) if (!this.board.present.pads.includes(index)) this.waking.push(index);
     const asked = this.board.setup === null;
