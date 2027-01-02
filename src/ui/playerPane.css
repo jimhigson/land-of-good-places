@@ -69,6 +69,12 @@
   border-color: var(--player-1, #fff);
 }
 
+/* The chips of a child who does not hold the mouse: it presses none of them
+   (`SessionActions`, `views/paneMouse.ts`), and its pointer says so. */
+.action-chips[data-mouse='out'] .action-chip {
+  cursor: var(--cursor-none, not-allowed);
+}
+
 /* ---- her own HUD ------------------------------------------------------- */
 
 /* What `#ui-root` is to the one HUD, for a second child's: a row at the top

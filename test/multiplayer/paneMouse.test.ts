@@ -20,11 +20,12 @@ function pane() {
     removeEventListener: (type: string) => void listeners.delete(type),
   } as unknown as HTMLElement;
   /** Whether a press of `type` by `pointerType` is stopped on its way in. */
-  const stopped = (type: string, pointerType?: string): boolean => {
+  /** Whether a press of `type` by `pointerType` is stopped on its way in. `detail`: how many clicks it counts, none for a key's. */
+  const stopped = (type: string, pointerType?: string, detail = 1): boolean => {
     let stop = false;
     const heard = listeners.get(type);
     if (!heard?.capture) return false;
-    heard.listener({ type, pointerType, stopPropagation: () => (stop = true), preventDefault: () => undefined } as unknown as Event);
+    heard.listener({ type, pointerType, detail, stopPropagation: () => (stop = true), preventDefault: () => undefined } as unknown as Event);
     return stop;
   };
   return { element, stopped, listeners };
@@ -46,5 +47,27 @@ describe('a pane whose child does not hold the mouse', () => {
 
     back();
     expect(listeners.size, 'put back as it was').toBe(0);
+  });
+
+  /**
+   * Player two's E in her face paint picker chose nothing once player one's
+   * mouse had clicked in it: her key presses the lit button by clicking it
+   * (`Screens.press`), a click that says no pointer, and after a mouse's
+   * press in her half every such click was taken for the mouse's.
+   *
+   * **Seen red** (2 Jan 2027) without the count of clicks: "her own key's
+   * click is hers, after a mouse's press: expected true to be false".
+   */
+  it('takes the click her own key makes, whatever the mouse pressed before it', () => {
+    const { element, stopped } = pane();
+    keepMouseOut(element);
+    expect(stopped('pointerdown', 'mouse')).toBe(true);
+    expect(stopped('click', 'mouse')).toBe(true);
+    // `element.click()`: no pointer (Chrome says '', Safari nothing at all) and no clicks counted.
+    expect(stopped('click', '', 0), "her own key's click is hers, after a mouse's press").toBe(false);
+    expect(stopped('click', undefined, 0)).toBe(false);
+    // The mouse's own next click, in a browser that does not say what made it, is still stopped.
+    expect(stopped('pointerdown', 'mouse')).toBe(true);
+    expect(stopped('click', undefined, 1)).toBe(true);
   });
 });

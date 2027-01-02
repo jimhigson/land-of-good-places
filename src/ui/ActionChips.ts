@@ -391,6 +391,15 @@ export class ActionChips implements GameSystem, ManagedLabel {
     return this.shown;
   }
 
+  /**
+   * The row itself, which is on the page and in no child's pane: for whoever
+   * says what may press it (`game/views/paneMouse.ts`, for a child who does
+   * not hold the mouse).
+   */
+  get element(): HTMLElement {
+    return this.root;
+  }
+
   dispose(): void {
     this.menuWatch?.disconnect();
     this.root.remove();

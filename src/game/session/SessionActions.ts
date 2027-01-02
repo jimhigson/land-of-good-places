@@ -11,6 +11,7 @@ import { Selection } from '../../world/Selection';
 import type { World } from '../../world/World';
 import { newClickIntent, performClick, resolveClick, type ClickDeps } from '../pointer/clickIntent';
 import { parkClickDeps } from '../pointer/parkClicks';
+import { keepMouseOut } from '../views/paneMouse';
 import { HerWardrobe } from './herWardrobe';
 import { seatInPark } from './parkWalks';
 import type { PlayerSession } from './PlayerSession';
@@ -47,6 +48,8 @@ export interface ActionsHost {
 export class SessionActions {
   readonly selection: Selection;
   readonly chips: ActionChips;
+  /** Undoes keeping the mouse off her chips, or null: the mouse is hers. */
+  private letMouseIn: (() => void) | null = null;
   readonly highlights: Highlights;
   readonly petPrompt: PetPrompt;
   /** What her presses on the park reach (`game/pointer/clickIntent.ts`): a finger in her half, as the mouse is player one's. */
@@ -115,6 +118,12 @@ export class SessionActions {
     this.wardrobe = new HerWardrobe(session, actor, world);
     this.chips = new ActionChips(host.page, this.selection, () => host.lens(session), () => player.riding, player, undefined, () => session.hint);
     world.labels.add(this.chips);
+    // Her chips are on the page, over both pictures, so her pane's own rule does not reach them: the mouse is
+    // another child's, and it pressed her chip for her ("Call the lift" sent her up, from the other half).
+    if (!session.devices.mouse) {
+      this.letMouseIn = keepMouseOut(this.chips.element);
+      this.chips.element.dataset.mouse = 'out';
+    }
     session.selection = this.selection;
 
     this.clicks = parkClickDeps({
@@ -170,6 +179,7 @@ export class SessionActions {
   dispose(): void {
     this.wardrobe.dispose();
     this.host.world.labels.remove(this.chips);
+    this.letMouseIn?.();
     this.chips.dispose();
     this.highlights.dispose();
     this.selection.dispose();

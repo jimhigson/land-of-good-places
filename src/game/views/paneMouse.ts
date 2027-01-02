@@ -10,7 +10,9 @@ const PRESSES = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'd
  * picker) still took a click, so player one's mouse ended player two's game.
  *
  * Every press of a mouse on anything inside `pane` is stopped before it gets
- * there. A finger is not a mouse: a shared touch screen is untouched.
+ * there. A finger is not a mouse: a shared touch screen is untouched. Nor is
+ * her own key's press of a button (a click with no pointer and no count).
+ * `pane` is her pane, or anything else that is hers and on the page: her chips.
  * Answers what puts it back.
  */
 export function keepMouseOut(pane: HTMLElement): () => void {
@@ -19,7 +21,10 @@ export function keepMouseOut(pane: HTMLElement): () => void {
   const stop = (event: Event): void => {
     const type = (event as Partial<PointerEvent>).pointerType;
     if (event.type === 'pointerdown') byMouse = type === 'mouse';
-    const mouse = type === 'mouse' || ((type === undefined || type === '') && byMouse);
+    // A click her own use key made (`Screens.press` clicks the lit button) says no pointer either, and counts no
+    // clicks: it is hers, whatever the mouse pressed in her half before it. The mouse's own counts at least one.
+    const unsaid = type === undefined || type === '';
+    const mouse = type === 'mouse' || (unsaid && byMouse && (event.type === 'contextmenu' || ((event as Partial<MouseEvent>).detail ?? 0) > 0));
     if (!mouse) return;
     event.stopPropagation();
     event.preventDefault();
