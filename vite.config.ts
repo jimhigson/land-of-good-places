@@ -318,8 +318,13 @@ export default defineConfig({
         // for at the start, and one compresses better: 70 KB less to fetch before she plays (31 December 2026).
         codeSplitting: {
           groups: [
-            { name: 'models', test: /\.glb\?/ },
-            { name: 'crowd', test: /src\/entities\/npc\// },
+            { name: 'models', test: /\.glb\?/, priority: 3 },
+            { name: 'crowd', test: /src\/entities\/npc\//, priority: 2 },
+            // What opens the page (`main.ts` and all it is made of), and then the park's own. Without these two, all that
+            // the start shares with something that comes later (what two players need is made of the same menus and
+            // the same half of `Game`) is split off in a dozen chunks, and compresses worse: 34 KB (2 January 2027).
+            { name: 'start', test: /src\/main\.ts$/, priority: 1 },
+            { name: 'park', test: /src\/(world\/World|game\/pointer\/parkClicks|ui\/ParkMap|ui\/ActionChips)\.ts$/ },
           ],
         },
       },
