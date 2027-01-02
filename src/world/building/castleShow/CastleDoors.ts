@@ -129,7 +129,7 @@ export class CastleDoors {
     this.route = route;
     this.cars = cars;
     this.root.name = 'castle-doors';
-    this.glass = new GlassFade(this.root);
+    this.glass = new GlassFade(this.root, { keepsOutline: true });
     castleToWorld(new Vector3(), this.root.position);
     castleQuaternionAt(new Vector3(), this.root.quaternion);
     this.root.updateMatrixWorld(true);
