@@ -6,7 +6,7 @@ import { outsideOwnView, PointerViews } from '../../src/game/session/pointerView
 import { AngledSplit, splitAsked } from '../../src/game/views/AngledSplit';
 import { regionSpot } from '../../src/game/views/findArrow';
 import { GameViews } from '../../src/game/views/GameViews';
-import { choosePane, CORNERS, cutRegion, LINE_ROOM, newRegion, ownerAt, paneIn, sideOf, straightNear, TURN_FASTEST, turnToward, wrapAngle } from '../../src/game/views/angledRule';
+import { buttonsAcross, choosePane, CORNERS, hopOnLeft, cutRegion, LINE_ROOM, newRegion, ownerAt, paneIn, sideOf, straightNear, TURN_FASTEST, turnToward, wrapAngle } from '../../src/game/views/angledRule';
 
 /**
  * **The angled split's arithmetic** (Jim, 1 Jan 2027: the line
@@ -113,6 +113,47 @@ describe('the angled split: a corner of the display for each child\'s pane', () 
     // Player two goes round to the left: player one's part is the right-hand side now.
     choosePane(W, H, Math.PI, 0, cutRegion(W, H, Math.PI, 0, region));
     expect(CORNERS[region.corner]![0]).toBe(1);
+  });
+});
+
+describe('the angled split: her buttons in her pane', () => {
+  /** The sizes the style sheet gives them (`style.css`, `playerPane.css`), px at the smallest root size. */
+  const PILL = 60;
+  const IN = 20;
+  const PAUSE = { size: 70, in: 17.5 };
+
+  it('her row, her pause button and her hop button are never over each other, on a computer or a phone, at any angle', () => {
+    const worst = new Map<string, string>();
+    for (const [w, h] of [[W, H], [390, 844], [844, 390]] as const) {
+      for (const player of [0, 1]) {
+        const region = newRegion();
+        for (const angle of ANGLES) {
+          cutRegion(w, h, angle, player, region);
+          choosePane(w, h, angle, player, region);
+          const { pane, corner } = region;
+          const right = corner === 1 || corner === 2;
+          const down = corner >= 2;
+          const across = buttonsAcross(pane.width, down);
+          const columns = Math.max(1, across);
+          const gap = across === 3 ? 25 : 10;
+          const wide = columns * PILL + (columns - 1) * gap;
+          const rows = Math.ceil(3 / columns);
+          const tall = rows * PILL + (rows - 1) * gap;
+          const hopSize = pane.height <= 205 ? 70 : pane.height <= 460 || pane.width <= 260 ? 90 : 110;
+          const beside = !right || across === 0 ? 0 : down ? 117.5 : 90;
+          const clear = across > 0 ? 0 : 95;
+          const row = { x: right ? pane.width - IN - beside - wide : IN, y: down ? pane.height - IN - clear - tall : IN + clear, w: wide, h: tall };
+          const pause = { x: pane.width - PAUSE.in - PAUSE.size, y: PAUSE.in, w: PAUSE.size, h: PAUSE.size };
+          const hop = { x: hopOnLeft(corner, pane) ? 17.5 : pane.width - 17.5 - hopSize, y: pane.height - 17.5 - hopSize, w: hopSize, h: hopSize };
+          for (const [one, other, name] of [[row, pause, 'row, pause'], [row, hop, 'row, hop'], [pause, hop, 'pause, hop']] as const) {
+            const x = Math.min(one.x + one.w, other.x + other.w) - Math.max(one.x, other.x);
+            const y = Math.min(one.y + one.h, other.y + other.h) - Math.max(one.y, other.y);
+            if (x > 1 && y > 1) worst.set(`${name} ${w} ${corner}`, `${name}: ${w}x${h} at ${((angle * 180) / Math.PI).toFixed(1)}, child ${player}, corner ${corner}, pane ${pane.width}x${pane.height}, ${x.toFixed(0)}x${y.toFixed(0)}`);
+          }
+        }
+      }
+    }
+    expect([...worst.values()]).toEqual([]);
   });
 });
 

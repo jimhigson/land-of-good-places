@@ -110,10 +110,18 @@
 
 /* A short half (a landscape phone cut in two rows, or a half cut again for
    a map): the button gives the picture room. */
-@container pane (max-height: 460px) {
+@container pane ((max-height: 460px) or (max-width: 260px)) {
   .screen-btn--hop {
     width: 4.5rem;
     height: 4.5rem;
+  }
+}
+
+/* Under her pause button in a strip across a phone: room for both. */
+@container pane (max-height: 205px) {
+  .screen-btn--hop {
+    width: 3.5rem;
+    height: 3.5rem;
   }
 }
 
@@ -227,6 +235,22 @@
 }
 
 .player-pane[data-angled='true'][data-corner-right='true'] .pane-hud > .hud-bar,
-.player-pane[data-angled='true'][data-corner-right='true'] .pane-hud > .hud-row {
+.player-pane[data-angled='true'][data-corner-right='true'] .pane-hud > .hud-row,
+.player-pane[data-angled='true'][data-corner-right='true'] .hud-menu {
   justify-content: flex-end;
+}
+
+/* Beside her own pause and hop buttons, where she has the glass: never under them (style.css has player one's). */
+.player-pane[data-pause='true'][data-corner-right='true'][data-corner-down='false'] .pane-hud > .hud-bar {
+  padding-right: 4.5rem;
+}
+
+.player-pane[data-pause='true'][data-corner-right='true'][data-corner-down='true'] .pane-hud > .hud-bar {
+  padding-right: 5.875rem;
+}
+
+/* On a phone, the pane's right-hand foot is the middle of the screen, and she is in it (`angledRule.ts`, `hopOnLeft`). */
+.player-pane[data-hop-left='true'] .screen-controls {
+  right: auto;
+  left: calc(0.875rem + var(--pane-safe-left));
 }

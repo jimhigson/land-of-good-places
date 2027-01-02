@@ -18,6 +18,7 @@ import type { PlayerSessions } from '../session/PlayerSessions';
 import { giveWipe, takeWipe } from '../session/sessionWipe';
 import type { GameViews } from '../views/GameViews';
 import { keepMouseOut } from '../views/paneMouse';
+import { buttonsAcross } from '../views/angledRule';
 import { PlayerPanes } from '../views/PlayerPanes';
 import { ViewOnly } from '../views/viewOnly';
 import { addViewScope } from '../views/viewScope';
@@ -341,7 +342,7 @@ export class PlayerHalves {
       const { hudAt } = this;
       hudAt.right = corner >= 0 ? corner === 1 || corner === 2 : own.x > 0;
       hudAt.down = corner >= 0 ? corner >= 2 : own.y > 0;
-      setOwnHud(this.uiRoot, hud ? part : null, hudAt.right, hudAt.down);
+      setOwnHud(this.uiRoot, hud ? part : null, hudAt.right, hudAt.down, buttonsAcross(own.width, hudAt.down));
     }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;

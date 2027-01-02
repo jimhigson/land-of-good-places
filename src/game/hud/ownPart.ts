@@ -51,12 +51,15 @@ const SIDES = ['top', 'right', 'bottom', 'left'] as const;
  * child's. Null: none is set, the straight split and one player, where they
  * are where they always were.
  */
-export function setOwnHud(root: HTMLElement, insets: OwnInsets | null, right = false, down = false): void {
+export function setOwnHud(root: HTMLElement, insets: OwnInsets | null, right = false, down = false, across = 3): void {
   // Which corner of the display hers is: her rows go to that corner of her part (style.css).
   if (insets && right) root.dataset.ownRight = 'true';
   else delete root.dataset.ownRight;
   if (insets && down) root.dataset.ownDown = 'true';
   else delete root.dataset.ownDown;
+  // How many of her buttons there is room for side by side (`angledRule.ts`'s `buttonsAcross`).
+  if (insets && across < 3) root.dataset.ownAcross = String(across);
+  else delete root.dataset.ownAcross;
   for (const side of SIDES) {
     if (insets) root.style.setProperty(`--own-hud-${side}`, `${insets[side]}px`);
     else root.style.removeProperty(`--own-hud-${side}`);

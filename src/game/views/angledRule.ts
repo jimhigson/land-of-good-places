@@ -168,6 +168,14 @@ export function paneIn(width: number, height: number, angle: number, player: num
       h = height;
       w = (spare + height * b) / -a;
     }
+    // No narrower and no lower than her buttons want, where the screen has that much: a long thin one is no use to her.
+    if (w < WIDE_ENOUGH) {
+      w = Math.min(WIDE_ENOUGH, width / 2 - LINE_ROOM);
+      h = Math.min(height, (spare + w * a) / -b);
+    } else if (h < WIDE_ENOUGH) {
+      h = Math.min(WIDE_ENOUGH, height / 2 - LINE_ROOM);
+      w = Math.min(width, (spare + h * b) / -a);
+    }
   } else if (a < -1e-9) w = Math.min(width, spare / -a);
   else if (b < -1e-9) h = Math.min(height, spare / -b);
   w = Math.max(0, Math.min(width, Math.floor(w / PANE_STEP) * PANE_STEP));
@@ -182,7 +190,17 @@ export function paneIn(width: number, height: number, angle: number, player: num
   return w * h;
 }
 
+/** A pane is made at least this wide and this tall, pixels, the one at the cost of the other. */
+const WIDE_ENOUGH = 200;
+
 const _try: Box = { x: 0, y: 0, width: 0, height: 0 };
+/** What {@link _try} is worth as a pane: its area, and much less where it is too narrow or too low for her buttons. */
+function worth(area: number): number {
+  const fits = Math.min(1, _try.width / FITS) * Math.min(1, _try.height / FITS);
+  return area * fits ** 8;
+}
+/** Her pause button and her hop button one over the other, or her column beside either, want this much, pixels. */
+const FITS = 184;
 
 /**
  * **Which corner of the display her pane is in**, and the pane, into
@@ -195,26 +213,50 @@ export function choosePane(width: number, height: number, angle: number, player:
   const had = region.corner;
   let best = -1;
   let bestArea = 0;
+  let bestWidth = 0;
+  let bestHeight = 0;
   for (let corner = 0; corner < 4; corner += 1) {
-    const area = paneIn(width, height, angle, player, corner, _try);
+    const area = worth(paneIn(width, height, angle, player, corner, _try));
     if (area > bestArea) {
       best = corner;
       bestArea = area;
+      bestWidth = _try.width;
+      bestHeight = _try.height;
     }
   }
   let corner = best < 0 ? Math.max(0, had) : best;
   if (had >= 0 && had !== best) {
-    const kept = paneIn(width, height, angle, player, had, _try);
+    const kept = worth(paneIn(width, height, angle, player, had, _try));
     // Big enough to hold her buttons, and not so much smaller than the best.
-    if (kept * CORNER_KEEPS >= bestArea && _try.width >= MIN_PANE && _try.height >= MIN_PANE) corner = had;
+    if (kept * CORNER_KEEPS >= bestArea && _try.width >= Math.min(bestWidth, MIN_WIDE) && _try.height >= Math.min(bestHeight, MIN_TALL)) corner = had;
   }
   paneIn(width, height, angle, player, corner, region.pane);
   region.corner = corner;
   return corner !== had;
 }
 
-/** A kept corner's pane is at least this big each way, pixels: under it the better corner is taken at once. */
-const MIN_PANE = 160;
+/** A kept corner's pane is at least this wide and this tall, pixels, or as wide and tall as the better one: under that her buttons do not fit and the better corner is taken at once. */
+const MIN_WIDE = 270;
+const MIN_TALL = 280;
+
+/**
+ * **How many of her buttons go side by side** in a pane this wide, pixels:
+ * the row and, beside it, the pause button or the hop button. A phone's pane
+ * has room for two or for one, and the rest go under; 0 is not even for one
+ * beside her hop button at the foot, so her column is over that.
+ */
+export function buttonsAcross(width: number, down: boolean): 0 | 1 | 2 | 3 {
+  return width >= 380 ? 3 : width >= (down ? 300 : 268) ? 2 : down && width < 200 ? 0 : 1;
+}
+
+/**
+ * Whether her hop button goes to the left of her pane and not the right: in
+ * the top left corner of a small screen, where the pane's other bottom corner
+ * is in the middle of the screen and she is standing in it.
+ */
+export function hopOnLeft(corner: number, pane: Readonly<Box>): boolean {
+  return corner === 0 && pane.width < 380 && pane.height >= (buttonsAcross(pane.width, false) === 2 ? 280 : 330);
+}
 
 // --- the turn ----------------------------------------------------------------
 

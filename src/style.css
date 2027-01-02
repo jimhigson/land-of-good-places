@@ -442,6 +442,42 @@ html {
   justify-content: flex-end;
 }
 
+/* Beside her pause button, which is in the top right corner of her part, and beside her hop button at its foot: never under either. */
+#ui-root[data-own-right='true']:not([data-own-down]):has(> .park-pause:not([hidden])) > .hud-bar {
+  padding-right: 4.5rem;
+}
+
+#ui-root[data-own-right='true'][data-own-down='true']:has(> .player-pane[data-player='0'] > .screen-controls[data-hidden='false']) > .hud-bar {
+  padding-right: 5.875rem;
+}
+
+/* A phone's part of an angled screen has room for two of them side by side, or for one (`angledRule.ts`, `buttonsAcross`; a second child's too). */
+#ui-root[data-own-across] > .hud-bar > .hud-menu,
+.player-pane:is([data-across='0'], [data-across='1'], [data-across='2']) .hud-menu {
+  gap: 0.5rem;
+  max-width: 6.5rem;
+}
+
+#ui-root:is([data-own-across='0'], [data-own-across='1']) > .hud-bar > .hud-menu,
+.player-pane:is([data-across='0'], [data-across='1']) .hud-menu {
+  max-width: 3rem;
+}
+
+/* No room beside the hop button: over it. */
+#ui-root[data-own-across='0'] > .hud-bar,
+.player-pane[data-across='0'] .pane-hud > .hud-bar {
+  margin-bottom: 4.75rem;
+}
+
+#ui-root#ui-root[data-own-across='0'] > .hud-bar,
+.player-pane.player-pane[data-across='0'] .pane-hud.pane-hud > .hud-bar {
+  padding-right: 0;
+}
+
+#ui-root[data-own-across][data-own-right='true'] > .hud-bar > .hud-menu {
+  justify-content: flex-end;
+}
+
 .hud-row {
   display: flex;
   gap: 0.625rem;
