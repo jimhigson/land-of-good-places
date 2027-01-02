@@ -70,6 +70,7 @@ class Park {
   her = new Vector3(20, 0, -10);
   doors: ClickDoor[] = [PARK_DOOR];
   /** The ray through the mouse. Straight down on the origin unless a test aims it. */
+  // flat-ok: a stand-in mouse ray over a stand-in flat world; the test has no planet.
   ray = new Ray(new Vector3(0, 50, 0), new Vector3(0, -1, 0));
   hidden = false;
   /** Does her route map reach the doorway. */

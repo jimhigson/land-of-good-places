@@ -201,6 +201,7 @@ describe('wayOnScreen', () => {
   it('the same place keeps the last answer', () => {
     const way = { x: 7, y: -3 };
     const here = new Vector3(4, 0, 4);
+    // flat-ok: a made-up camera's basis handed to a pure function; no park is built.
     expect(wayOnScreen(here, new Vector3(4.01, 2, 4.01), new Vector3(0, 1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, -1), way)).toBe(false);
     expect(way).toEqual({ x: 7, y: -3 });
   });
@@ -208,7 +209,7 @@ describe('wayOnScreen', () => {
   it('down the screen is towards the camera', () => {
     const way = { x: 0, y: 0 };
     // Screen up is -z here: a target at +z is below her on the screen, so y is positive (a page's down).
-    wayOnScreen(new Vector3(), new Vector3(0, 0, 5), new Vector3(0, 1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, -1), way);
+    wayOnScreen(new Vector3(), new Vector3(0, 0, 5), new Vector3(0, 1, 0), new Vector3(1, 0, 0), new Vector3(0, 0, -1), way); // flat-ok: a made-up camera's basis, as above.
     expect(way.x).toBeCloseTo(0, 9);
     expect(way.y).toBeGreaterThan(0);
   });
