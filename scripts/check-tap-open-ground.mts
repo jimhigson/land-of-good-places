@@ -250,6 +250,13 @@ async function tapThePark(page: Page, options: { grid: number; few: number; safe
       }
       return result;
     };
+    // A press on a door walks her to it (`performClick`'s `door`): a walk, if it set her off anywhere.
+    const walkTo = g.tapNavigator.navigateTo;
+    g.tapNavigator.navigateTo = function (this: any, ...args: unknown[]) {
+      const result = walkTo.apply(this, args);
+      heard.via = this.isNavigating ? 'walk' : 'nothing';
+      return result;
+    };
     const navigate = g.tapNavigator.handleTap;
     g.tapNavigator.handleTap = function (this: unknown, ...args: unknown[]) {
       const result = navigate.apply(this, args);
