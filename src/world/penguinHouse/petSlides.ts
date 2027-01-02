@@ -68,7 +68,7 @@ export class PetIceSlides {
   line: SlidingLine | null = null;
   private going: Going | null = null;
   private wait = FIRST;
-  private readonly rng = new Rng(0x9e75);
+  private readonly rng: Rng;
   private readonly penguins: Penguins;
   private readonly onSplash: (x: number, z: number) => void;
   private readonly at = new Vector3();
@@ -76,7 +76,10 @@ export class PetIceSlides {
   private readonly other = new Quaternion();
   private readonly place = placeOnSlide();
 
-  constructor(penguins: Penguins, onSplash: (x: number, z: number) => void) {
+  /** `turn`: which child's line this is, so that two children's pets do not set off on the same second. */
+  constructor(penguins: Penguins, onSplash: (x: number, z: number) => void, turn = 0) {
+    this.rng = new Rng(0x9e75 + turn * 7919);
+    this.wait = FIRST + turn * 5;
     this.penguins = penguins;
     this.onSplash = onSplash;
   }

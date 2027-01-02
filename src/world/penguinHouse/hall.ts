@@ -106,6 +106,8 @@ interface Guest {
   readonly her: { x: number; z: number };
   /** Where she and her pets tread, for the prints. */
   readonly walker: { at: Readonly<Vector3>; wheels: boolean };
+  /** A child after player one: her own pets' turns on the ice, made when she first comes in with a line. Player one's are the room's. */
+  petSlides: PetIceSlides | null;
 }
 
 /**
@@ -244,6 +246,7 @@ export class PenguinHall {
       wind: new RideWind(),
       her: { x: 0, z: 0 },
       walker: { at: actor.player.position, wheels: false },
+      petSlides: null,
     };
     return guest;
   }
@@ -599,6 +602,7 @@ export class PenguinHall {
       const guest = this.guests.peek(actor);
       if (guest) this.calmDown(guest);
       if (actor.index === 0) this.room.petSlides.callHome();
+      else guest?.petSlides?.callHome();
     }
     player.grip = 1;
     if (!last) return;
@@ -651,12 +655,23 @@ export class PenguinHall {
     this.feedingTime(this.room, context.dt);
     this.fishTime(this.room, context.dt);
     const { petSlides } = this.room;
-    // The pets that slide by themselves are player one's line: they do while she is in here.
-    const first = lead.actor.index === 0 ? lead : null;
-    if (first) petSlides.update(context.dt, first.her, !first.actor.player.riding && !this.deps.changing(), first.slide.going);
+    // The pets that slide by themselves: each child's own line, while she is in here. Player one's is the room's.
     let sliding: { readonly along: number; readonly speed: number } | null = null;
-    for (const guest of here) sliding ??= guest.slide.going;
-    this.room.penguins.update(context.dt, { ...her, slide: sliding ?? petSlides.sliding });
+    let pet: { readonly along: number; readonly speed: number } | null = null;
+    for (const guest of here) {
+      const { actor } = guest;
+      sliding ??= guest.slide.going;
+      const first = actor.index === 0;
+      if (!first && !guest.petSlides && actor.parade) {
+        guest.petSlides = new PetIceSlides(this.room.penguins, (x, z) => this.room.penguins.onSplash(x, z, 0.8), actor.index);
+        guest.petSlides.line = actor.parade;
+      }
+      const theirs = first ? petSlides : guest.petSlides;
+      if (!theirs) continue;
+      theirs.update(context.dt, guest.her, !actor.player.riding && !(first && this.deps.changing()), guest.slide.going);
+      pet ??= theirs.sliding;
+    }
+    this.room.penguins.update(context.dt, { ...her, slide: sliding ?? pet });
     this.whizz(this.room, context.dt);
     this.liven(this.room, context, her, lead.actor.player);
     this.room.prints.update(treading, petsTreading, this.room.webs);
@@ -673,7 +688,7 @@ export class PenguinHall {
     for (const guest of this.here) this.whizzOf(guest, spray, dt);
   }
 
-  /** One child's way down: her own camera stands off (player one's is the hall's; another child's is her own), her own wind. */
+  /** One child's way down: her own camera stands off and looks at the hill (player one's is the hall's; another child's is her own), her own wind. */
   private whizzOf(guest: Guest, spray: Spray, dt: number): void {
     const { going } = guest.slide;
     const { player } = guest.actor;
@@ -696,16 +711,19 @@ export class PenguinHall {
     const middle = toRoom(SLIDE.x, SLIDE.z);
     const [x, z] = [PENGUIN_ORIGIN_X + middle.x, PENGUIN_ORIGIN_Z + middle.z];
     (guest.focus ??= player.position.clone()).set(x + (player.position.x - x) * guest.follows, player.position.y + 0.6, z + (player.position.z - z) * guest.follows); // flat-ok: as above
+    // Player one's is claimed by the game (`slideFocus`); another child's own camera is told here, each frame she slides.
+    if (guest.actor.index > 0) camera?.setFocusOverride(guest.focus);
   }
   /** Down, or out of the house: her camera is as it was, and the wind drops. */
   private calmDown(guest: Guest): void {
+    if (guest.focus && guest.actor.index > 0) guest.actor.camera?.clearFocusOverride();
     guest.focus = null;
     if (guest.zoomBefore === null) return;
     (guest.actor.index === 0 ? this.deps.camera : guest.actor.camera)?.setZoomTarget(guest.zoomBefore);
     guest.zoomBefore = null;
     guest.wind.stop();
   }
-  /** What player one's camera looks at while she slides, in the world; else null. Another child's follow camera stays on her. */
+  /** What player one's camera looks at while she slides, in the world; else null. Another child's own camera is given hers by {@link whizzOf}. */
   get slideFocus(): Vector3 | null {
     const first = this.who();
     return (first && this.guests.peek(first)?.focus) ?? null;
