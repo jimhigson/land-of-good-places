@@ -109,20 +109,11 @@ export class GameViews {
   /**
    * **A frame of the angled split's line**, before {@link arrange}: see
    * `AngledSplit.turn`. `rect` also when something here needs a rectangle
-   * ({@link mapOpen}, {@link panelOpen}, {@link rectWanted}).
+   * ({@link mapOpen}, {@link panelOpen}).
    */
   turn(wayX: number, wayY: number, known: boolean, rect: boolean, seen: boolean, fixed: boolean, dt: number): void {
-    this.angle?.turn(this.engine.width, this.engine.height, wayX, wayY, known, rect || this.mapOpen || this.panelOpen || this.rectWanted, seen, fixed, dt);
+    this.angle?.turn(this.engine.width, this.engine.height, wayX, wayY, known, rect || this.mapOpen || this.panelOpen, seen, fixed, dt);
   }
-
-  /**
-   * **Something of a child's needs her part of the screen to be a
-   * rectangle** and is not one of the others said here ({@link mapOpen},
-   * {@link panelOpen}): a selfie in her own half. The angled line turns
-   * straight while it is. Said every frame by whoever owns those
-   * (`game/menus/PlayerMenus.ts`).
-   */
-  rectWanted = false;
 
   /** The angled split while the screen is laid out by it: not while the line lies straight, nor in one picture. */
   get angled(): AngledSplit | null {

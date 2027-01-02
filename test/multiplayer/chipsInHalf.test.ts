@@ -2,7 +2,7 @@ import '../../scripts/headless-dom.mjs';
 import { Group, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { FrameContext } from '../../src/core/types';
-import { ActionChips } from '../../src/ui/ActionChips';
+import { ActionChips, keepOutOfCorner } from '../../src/ui/ActionChips';
 import type { ScreenRect } from '../../src/ui/LabelManager';
 import type { InteractZone, ZoneAction } from '../../src/world/interact';
 import type { Selection } from '../../src/world/Selection';
@@ -149,5 +149,61 @@ describe('two children on one ride in one picture: a chip each', () => {
     two.chips.beside = null;
     two.x();
     expect(two.chips.identity.item).toBe('train-station-1');
+  });
+});
+
+describe('on an angled screen, where her picture is laid over all of it', () => {
+  const W = 1280;
+  const H = 720;
+  /** How far inside her side of the line the row's nearest corner is, px. */
+  const clear = (box: { left: number; right: number; bottom: number }, wayX: number, wayY: number): number => {
+    let least = Infinity;
+    for (const x of [box.left, box.right]) for (const y of [box.bottom, box.bottom - ROW_HEIGHT]) least = Math.min(least, (x - W / 2) * wayX + (y - H / 2) * wayY);
+    return least;
+  };
+
+  it('a thing in her part has its chip over it, where the thing is on the whole screen', () => {
+    const his = rig({ x: 0, y: 0, width: W, height: H }, W / H);
+    his.chips.part = { home: { x: 0, y: 0, width: 440, height: 608 }, wayX: -Math.cos(0.6), wayY: -Math.sin(0.6) };
+    his.put(-0.5);
+    const box = his.box();
+    expect((box.left + box.right) / 2).toBeCloseTo(W / 4, 0);
+    expect(box.bottom).toBeCloseTo(H / 2, 0);
+  });
+
+  it('a thing across the line, at any angle and for either child: the whole row stays on her side, on the screen', () => {
+    for (const who of [-1, 1]) {
+      for (let i = 0; i < 24; i += 1) {
+        const angle = (i * Math.PI) / 12;
+        const wayX = who * Math.cos(angle);
+        const wayY = who * Math.sin(angle);
+        const view = rig({ x: 0, y: 0, width: W, height: H }, W / H);
+        view.chips.part = { home: { x: 0, y: 0, width: 400, height: 300 }, wayX, wayY };
+        for (const across of [-0.95, -0.4, 0, 0.4, 0.95]) {
+          view.put(across);
+          const box = view.box();
+          expect(clear(box, wayX, wayY), `line at ${i * 15} degrees, child ${who}, thing at ${across}`).toBeGreaterThanOrEqual(12);
+          expect(box.left).toBeGreaterThanOrEqual(0);
+          expect(box.right).toBeLessThanOrEqual(W);
+          expect(box.bottom).toBeLessThanOrEqual(H);
+          expect(box.bottom).toBeGreaterThanOrEqual(ROW_HEIGHT);
+        }
+      }
+    }
+  });
+
+  it("keeps out of her own buttons whichever corner of the screen they are in, and leaves the other three alone", () => {
+    for (const fromRight of [false, true]) {
+      for (const fromFoot of [false, true]) {
+        const corner = { right: 260, bottom: 90, fromRight, fromFoot };
+        const spot = { x: fromRight ? W - 150 : 150, y: fromFoot ? H - 20 : 60 };
+        keepOutOfCorner(spot, corner, ROW / 2, ROW_HEIGHT, W, H);
+        const over = (fromRight ? W - spot.x - ROW / 2 : spot.x - ROW / 2) < 260 && (fromFoot ? H - spot.y : spot.y - ROW_HEIGHT) < 90;
+        expect(over).toBe(false);
+        const other = { x: fromRight ? 150 : W - 150, y: fromFoot ? 60 : H - 20 };
+        keepOutOfCorner(other, corner, ROW / 2, ROW_HEIGHT, W, H);
+        expect(other).toEqual({ x: fromRight ? 150 : W - 150, y: fromFoot ? 60 : H - 20 });
+      }
+    }
   });
 });

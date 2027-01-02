@@ -23,7 +23,7 @@ const DOOR = drawingSvg(
 
 /** The pointer: a fat arrowhead, in the colour of the child it points to. */
 const pointer = (colour: string): string =>
-  `<svg viewBox="0 0 11 14" aria-hidden="true" focusable="false"><path d="M1.500 1.500 9.800 7 1.500 12.500z" fill="${colour}" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
+  `<svg viewBox="0 0 15 11" aria-hidden="true" focusable="false"><path d="M1.500 1.300 13.500 5.500 1.500 9.700 4 5.500z" fill="${colour}" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 
 /** She is in the picture inside this much of its half-width and half-height: the badge goes. Outside the whole of it, the badge comes. Between, it stays as it is. */
 const SEEN_INSIDE = 0.9;

@@ -57,10 +57,11 @@
 
 .find-arrow__way svg {
   position: absolute;
-  right: -0.875rem;
+  /* Longer than it is wide: as wide as long, it reads as pointing three ways at once when it is turned. */
+  right: -1.125rem;
   top: 50%;
-  width: 1.375rem;
-  height: 1.75rem;
+  width: 1.875rem;
+  height: 1.375rem;
   transform: translateY(-50%);
   overflow: visible;
 }

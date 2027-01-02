@@ -1,6 +1,6 @@
 import { tintMarker } from '../../art/models/tapMarker';
 import { gameStore } from '../../state';
-import type { ActionChips, ChipNeighbours } from '../../ui/ActionChips';
+import type { ActionChips, ChipNeighbours, ChipPart } from '../../ui/ActionChips';
 import { FindArrows } from '../../ui/FindArrows';
 import { Hud } from '../../ui/Hud';
 import { ScreenControls, type ControlsExtent } from '../../ui/ScreenControls';
@@ -265,10 +265,27 @@ export class PlayerHalves {
     this.arrows.dispose();
     this.host.highlights.view = undefined;
     this.host.actionChips.bounds = null;
+    this.host.actionChips.part = null;
+    this.host.actionChips.menuAt = null;
     this.host.actionChips.neighbours = null;
     this.host.actionChips.share(null, null);
     for (const { session } of this.halves) session.actions?.chips.share(null, null);
     this.panes.dispose();
+  }
+
+  /** Which corner of her own part player one's purse and buttons are in. */
+  private readonly hudAt = { right: false, down: false };
+  private readonly chipParts: ChipPart[] = [];
+
+  /** Child `index`'s part of a screen whose line lies at `angle`, as her chips want it. */
+  private chipPart(index: number, angle: number): ChipPart {
+    const home = this.panes.rect(index);
+    const part = (this.chipParts[index] ??= { home, wayX: 0, wayY: 0 });
+    const to = index === 0 ? -1 : 1;
+    part.home = home;
+    part.wayX = to * Math.cos(angle);
+    part.wayY = to * Math.sin(angle);
+    return part;
   }
 
   /**
@@ -321,7 +338,10 @@ export class PlayerHalves {
       // on an angled screen, and on a straight one too, where she may have the right-hand half or the lower.
       const corner = views.angled?.regions[0].corner ?? -1;
       const hud = views.angle !== null && this.panes.shown(0) && !views.joined;
-      setOwnHud(this.uiRoot, hud ? part : null, corner >= 0 ? corner === 1 || corner === 2 : own.x > 0, corner >= 0 ? corner >= 2 : own.y > 0);
+      const { hudAt } = this;
+      hudAt.right = corner >= 0 ? corner === 1 || corner === 2 : own.x > 0;
+      hudAt.down = corner >= 0 ? corner >= 2 : own.y > 0;
+      setOwnHud(this.uiRoot, hud ? part : null, hudAt.right, hudAt.down);
     }
     for (let i = 0; i < this.halves.length; i += 1) {
       const { extent } = this.halves[i]!;
@@ -340,7 +360,11 @@ export class PlayerHalves {
       const chips = i === 0 ? this.host.actionChips : session.actions?.chips;
       const highlights = i === 0 ? this.host.highlights : session.actions?.highlights;
       if (chips) {
-        chips.bounds = own ? this.panes.rect(i) : null;
+        // On an angled screen her picture is laid over the whole of it: the row is over its thing in that, and on her side of the line.
+        const angled = own ? views.angled : null;
+        chips.bounds = own ? (angled ? views.at(i).rect : this.panes.rect(i)) : null;
+        chips.part = angled ? this.chipPart(i, angled.angle) : null;
+        if (i === 0) chips.menuAt = own && views.angle ? this.hudAt : null;
         // One picture of both on one ride: each child's chips on her own side of it, as her half would be.
         chips.rideHome = this.host.rideScreens.shared === null ? 0.5 : (i + 0.5) / this.halves.length;
         // In one picture a second child's chips for the very thing player one's are up for are drawn as well, clear of hers (`ActionChips.share`).

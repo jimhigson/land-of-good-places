@@ -135,6 +135,10 @@ const BESIDE_GAP = 8;
 export interface Corner {
   right: number;
   bottom: number;
+  /** The buttons are at the right of her picture, and {@link right} is how far in from there: player one's half of a split screen may be the right-hand one. */
+  fromRight?: boolean;
+  /** …and at the foot of it, {@link bottom} being how far up. */
+  fromFoot?: boolean;
 }
 const NO_CORNER: Readonly<Corner> = { right: 0, bottom: 0 };
 /** At a stall, how much further from her than need be the row is put, and how much further yet it may be left, CSS px: the picture sways, and a button must not. */
@@ -144,9 +148,10 @@ const LEFT_BE = 36;
 const at = { x: 0, y: 0 };
 
 /**
- * Moves a row hung from `spot` by its bottom middle out of the top-left
- * `corner`, the shorter way of along or down; down where along would leave the
- * screen.
+ * Moves a row hung from `spot` by its bottom middle out of the `corner` (the
+ * top-left one, unless it says otherwise), the shorter way of along or down;
+ * down where along would leave the screen. `height` is asked only of a corner
+ * at the foot.
  */
 export function keepOutOfCorner(
   spot: { x: number; y: number },
@@ -154,12 +159,13 @@ export function keepOutOfCorner(
   halfRow: number,
   rowHeight: number,
   width: number,
+  height = 0,
 ): void {
-  const along = corner.right - (spot.x - halfRow);
-  const down = corner.bottom - (spot.y - rowHeight);
+  const along = corner.right - (corner.fromRight ? width - spot.x - halfRow : spot.x - halfRow);
+  const down = corner.bottom - (corner.fromFoot ? height - spot.y : spot.y - rowHeight);
   if (along <= 0 || down <= 0) return;
-  if (along < down && corner.right + halfRow * 2 <= width - EDGE_MARGIN) spot.x += along;
-  else spot.y += down;
+  if (along < down && corner.right + halfRow * 2 <= width - EDGE_MARGIN) spot.x += corner.fromRight ? -along : along;
+  else spot.y += corner.fromFoot ? -down : down;
 }
 
 /** A part of the page, CSS px from the container's top-left corner. */
@@ -168,6 +174,49 @@ export interface ChipBounds {
   readonly y: number;
   readonly width: number;
   readonly height: number;
+}
+
+/**
+ * **Her part of a picture that is laid over more of the screen than is hers**:
+ * two players' angled split (`game/views/AngledSplit.ts`). The line between
+ * the children goes through the middle of {@link ActionChips.bounds}.
+ */
+export interface ChipPart {
+  /** The rectangle in her own corner of the display that is wholly hers: where a row with nowhere better goes, and how wide one may be. */
+  home: Readonly<ChipBounds>;
+  /** The way from the line into her part, one long, x to the right and y down. */
+  wayX: number;
+  wayY: number;
+}
+/** A row stays this far from the line between two children, CSS px. */
+const LINE_MARGIN = 14;
+
+/**
+ * Moves a row hung from `spot` by its bottom middle to her side of the line
+ * through the middle of a picture `width` by `height`: straight away from the
+ * line, then along it where the screen ends first.
+ */
+export function keepToPart(spot: { x: number; y: number }, part: Readonly<ChipPart>, halfRow: number, rowHeight: number, width: number, height: number): void {
+  const { wayX, wayY } = part;
+  // How far inside her part the row's own worst corner is.
+  const short = (): number => LINE_MARGIN - ((spot.x - width / 2) * wayX - Math.abs(wayX) * halfRow + (spot.y - rowHeight / 2 - height / 2) * wayY - (Math.abs(wayY) * rowHeight) / 2);
+  const inside = (): void => {
+    spot.x = clamp(spot.x, halfRow + EDGE_MARGIN, width - halfRow - EDGE_MARGIN);
+    spot.y = clamp(spot.y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
+  };
+  let by = short();
+  if (by <= 0) return;
+  spot.x += wayX * by;
+  spot.y += wayY * by;
+  inside();
+  by = short();
+  if (by <= 0.5) return;
+  // The screen's edge stopped it: the rest of the way is along the edge.
+  if (Math.abs(wayX) > 1e-3) spot.x += by / wayX;
+  inside();
+  by = short();
+  if (by > 0.5 && Math.abs(wayY) > 1e-3) spot.y += by / wayY;
+  inside();
 }
 
 export class ActionChips implements GameSystem, ManagedLabel {
@@ -209,6 +258,10 @@ export class ActionChips implements GameSystem, ManagedLabel {
    * is the whole container. `game/hud/PlayerHalves.ts` says.
    */
   bounds: Readonly<ChipBounds> | null = null;
+  /** On an angled screen, where {@link bounds} is the whole picture, which part of it is hers; else `null`. `game/hud/PlayerHalves.ts` says. */
+  part: Readonly<ChipPart> | null = null;
+  /** Which corner of her own picture the menu's buttons are in, where that may not be the top left: a screen that can be split at an angle. `null`: the top left. */
+  menuAt: { readonly right: boolean; readonly down: boolean } | null = null;
   /**
    * The other child and her row, while the two are in one picture: this row
    * keeps clear of both ({@link keepClearOfThem}). Two children stood together
@@ -247,6 +300,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private cappedAt = -1;
   /** The top-left corner the menu's buttons keep to themselves, CSS px of the whole container: its right and bottom edges. */
   private readonly menuCorner: Corner = { right: 0, bottom: 0 };
+  /** The same as a size, whichever corner they are in ({@link menuAt}): as far in from the sides of the corner. */
+  private readonly menuSize = { across: 0, down: 0 };
   /** {@link menuCorner} as her own picture has it: what of it reaches into {@link bounds}. */
   private readonly corner: Corner = { right: 0, bottom: 0 };
   private readonly menuWatch: ResizeObserver | null = null;
@@ -351,7 +406,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
     // In her own part of a shared screen the row wraps inside that part: the
     // style sheet's cap is the whole window's (`.action-chip-row`), and four
     // chips in a half ran off its edge. Written only when her part changes.
-    const cap = this.bounds ? Math.round(this.bounds.width * ROW_SHARE) : -1;
+    const mine = this.part?.home ?? this.bounds;
+    const cap = mine ? Math.round(mine.width * ROW_SHARE) : -1;
     if (cap !== this.cappedAt) {
       this.cappedAt = cap;
       this.row.style.maxWidth = cap < 0 ? '' : `${cap}px`;
@@ -520,15 +576,23 @@ export class ActionChips implements GameSystem, ManagedLabel {
     const height = bounds?.height ?? this.root.parentElement?.clientHeight ?? window.innerHeight;
     const left = bounds?.x ?? 0;
     const top = bounds?.y ?? 0;
-    this.corner.right = Math.max(0, this.menuCorner.right - left);
-    this.corner.bottom = Math.max(0, this.menuCorner.bottom - top);
+    const { corner, menuAt, part } = this;
+    if (menuAt) {
+      corner.right = this.menuSize.across;
+      corner.bottom = this.menuSize.down;
+    } else {
+      corner.right = Math.max(0, this.menuCorner.right - left);
+      corner.bottom = Math.max(0, this.menuCorner.bottom - top);
+    }
+    corner.fromRight = menuAt?.right ?? false;
+    corner.fromFoot = menuAt?.down ?? false;
     const halfRow = (this.rowWidth || 120) / 2;
     const rowHeight = this.rowHeight || 44;
 
     let x: number;
     let y: number;
     // At home at the foot: the middle of her picture's, or of her own side of one she shares.
-    const home = bounds ? null : this.home;
+    const home = part ? part.home : bounds ? null : this.home;
     const homeX = home ? home.x + home.width / 2 : width / 2;
     const homeY = (home ? home.y + home.height : height) - EDGE_MARGIN;
 
@@ -562,7 +626,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
     y = clamp(y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
     this.spot.x = x;
     this.spot.y = y;
-    keepOutOfCorner(this.spot, this.corner, halfRow, rowHeight, width);
+    keepOutOfCorner(this.spot, this.corner, halfRow, rowHeight, width, height);
+    if (part) keepToPart(this.spot, part, halfRow, rowHeight, width, height);
     x = this.spot.x;
     y = this.spot.y;
 
@@ -572,6 +637,14 @@ export class ActionChips implements GameSystem, ManagedLabel {
       this.side = keepClearOfHer(this.spot, this.her, halfRow, rowHeight, width, height, this.side, this.corner);
       if (!this.footIsTheirs || this.spot.y === y) {
         if (this.footIsTheirs && this.pictureStill) this.holdStill(x, halfRow, rowHeight, width);
+        x = this.spot.x;
+        y = this.spot.y;
+      }
+      // Whichever side of her it went to, it is still on her side of the line.
+      if (part && this.side) {
+        this.spot.x = x;
+        this.spot.y = y;
+        keepToPart(this.spot, part, halfRow, rowHeight, width, height);
         x = this.spot.x;
         y = this.spot.y;
       }
@@ -674,7 +747,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
         else x = rect.right + 1 + halfRow;
         at.x = clamp(x, halfRow + EDGE_MARGIN, width - halfRow - EDGE_MARGIN);
         at.y = clamp(y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
-        keepOutOfCorner(at, this.corner, halfRow, rowHeight, width);
+        keepOutOfCorner(at, this.corner, halfRow, rowHeight, width, height);
         const key = i * 4 + side;
         const moved = Math.hypot(at.x - spot.x, at.y - spot.y); // flat-ok: screen pixels, not the world
         const cost = covered(at.x, at.y) * 1e6 + moved - (key === this.themSide ? SIDE_STICKINESS_PX : 0);
@@ -704,15 +777,22 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private measureMenu(menu: HTMLElement, container: HTMLElement): void {
     this.menuCorner.right = 0;
     this.menuCorner.bottom = 0;
+    let first = Infinity;
+    let top = Infinity;
     const from = container.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(menu).columnGap) || 0;
     // Each button rather than the row, which is as wide as the screen.
     for (const button of menu.children) {
       const box = button.getBoundingClientRect();
       if (box.width === 0) continue;
+      first = Math.min(first, box.left - from.left);
+      top = Math.min(top, box.top - from.top);
       this.menuCorner.right = Math.max(this.menuCorner.right, box.right - from.left + gap);
       this.menuCorner.bottom = Math.max(this.menuCorner.bottom, box.bottom - from.top + gap);
     }
+    // Their own size, two gaps in from the sides of the screen and one beyond them.
+    this.menuSize.across = first < Infinity ? this.menuCorner.right - first + 2 * gap : 0;
+    this.menuSize.down = first < Infinity ? this.menuCorner.bottom - top + 2 * gap : 0;
   }
 
   /**
@@ -796,7 +876,7 @@ export function keepClearOfHer(
     y = clamp(y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
     at.x = x;
     at.y = y;
-    keepOutOfCorner(at, corner, halfRow, rowHeight, width);
+    keepOutOfCorner(at, corner, halfRow, rowHeight, width, height);
     x = at.x;
     y = at.y;
     // Clear of her beats any distance; among the clear, the shortest move,
