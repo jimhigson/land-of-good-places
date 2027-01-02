@@ -13,6 +13,8 @@ import type { Dust } from './dust';
 import { FERRIS_CAR_LOW_Y, HUB_Y } from '../../minigames/ferrisWheel/wheelProp';
 import { FIRE_LEFT_BEHIND, HOOK_AT, LET_GO_AT, RIDE_END, SPACE_FROM, SPACE_TO, TURN_FROM, atTheFoot, climbing, flightHeight, seenFromOutside, thrust } from '../../minigames/ferrisWheel/flight';
 import { rideWords, type RideWords } from '../../minigames/ferrisWheel/rideWords';
+import type { PlayerHands } from '../../core/input/heldStick';
+import { OwnPress } from '../../core/input/ownPress';
 import type { HintDevice } from '../../ui/useKey';
 import { closeBy, justBefore, passing, placeFriend } from '../../minigames/ferrisWheel/passes';
 import { FERRIS_TALK, FERRIS_WHEEL_EXIT } from '../../minigames/ferrisWheel/exit';
@@ -58,6 +60,9 @@ const HIDE_BY = 180;
 const THEM_LIT = 1.1;
 const THEM_LIT_SECONDS = 2;
 const WHITE = /* @__PURE__ */ new Color(0xffffff);
+
+/** All of the page, for two in one car: a finger anywhere on it is one of theirs. */
+const WHOLE_PAGE: PlayerHands = { keyboard: false, gamepad: false, area: () => ({ left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }) };
 
 /** True if she is where she pressed to board, and not on anything else. */
 function stillAtTheKiosk(player: Player | null, pressedAt: Vector3): boolean {
@@ -275,6 +280,8 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
   /** How far the sky's own light is turned up on two children seen in their car in the dark of space, 0 to 1 ({@link lightThem}). */
   private litUp = 0;
   private skyLight: HemisphereLight | null = null;
+  /** With two playing: where this car's own riders press ({@link OwnPress}). */
+  private press: OwnPress | null = null;
   /** What each rider's screen is told of it (`rides/aboard.ts`). */
   private readonly seats: { readonly rider: Actor; readonly note: Boarding; readonly give: (() => void) | null }[] = [];
   /** What each picture has of the park and its sky. Made when a second child is in the park. */
@@ -454,7 +461,7 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     this.rideView.mountOn(this.gondola.seat, GONDOLA_EYE);
     if (this.viewSize) this.rideView.resize(this.viewSize.width, this.viewSize.height);
     // With two playing, her own controls look round it, and the mouse only for the child whose it is.
-    if (this.share && this.by) lookWith(this.rideView, this.by, true);
+    if (this.share && this.by) this.steerFor(this.rideView, this.by);
 
     this.carInFront = false;
 
@@ -615,6 +622,29 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     light.groundColor.lerp(WHITE, 0.6 * this.litUp);
   }
 
+  /** With two playing: her own controls and her own fingers look round, and press. Two in one car share the one picture, so either's do, anywhere in it. */
+  private steerFor(view: RideCamera, by: Actor): void {
+    lookWith(view, by, true);
+    const { mate } = this;
+    let { fingers } = by;
+    const mine = by.controls;
+    const theirs = mate?.controls;
+    if (mate) fingers = fingers || mate.fingers ? WHOLE_PAGE : null;
+    if (mine && theirs) {
+      view.steeredBy = {
+        get moveX() { return mine.moveX + theirs.moveX; },
+        get moveY() { return mine.moveY + theirs.moveY; },
+        get peekX() { return mine.peekX + theirs.peekX; },
+        get peekY() { return mine.peekY + theirs.peekY; },
+      };
+      view.mouse = by.index === 0 || mate?.index === 0;
+      view.dragBy(fingers);
+    }
+    this.press?.dispose();
+    // A stand-in with no game round her (a headless check) has no page to press.
+    this.press = by.screen ? new OwnPress(fingers, view.mouse) : null;
+  }
+
   /** With two playing, each rider's screen is told what her picture is drawn through (`game/session/RideScreens.ts`). */
   private tellScreens(): void {
     if (!this.share) return;
@@ -630,6 +660,8 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
 
   /** Throws the ride away again. The park keeps nothing but the wheel. */
   private teardown(): void {
+    this.press?.dispose();
+    this.press = null;
     this.rideView?.dispose();
     this.rideView = null;
     this.gondola?.dispose();
@@ -1135,8 +1167,8 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     // With two playing, each rider's own controls: the frame's are player one's.
     const hers = this.share ? (this.by?.controls ?? null) : context.input;
     const theirs = this.mate?.controls ?? null;
-    if (hers?.pointerPress && this.pointAt(hers.pointerPress, this.by)) hers.takePointerPress();
-    if (theirs?.pointerPress && this.pointAt(theirs.pointerPress, this.mate)) theirs.takePointerPress();
+    const press = this.share ? (this.press?.take(this.middle) ?? null) : (hers?.pointerPress ?? null);
+    if (press && this.pointAt(press)) hers?.takePointerPress();
     if (!this.riding) return;
     const pressed = (hers?.justPressed('jump') ?? false) || (theirs?.justPressed('jump') ?? false);
     if (this.cardTime < 0 && pressed) this.waveAhead();
@@ -1400,21 +1432,30 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
     return Math.atan(Math.abs(at.x) * half) < Math.min(IN_FRONT, Math.atan(half) - FROM_THE_EDGE);
   }
 
+  /** Where this car's picture is on the page. */
+  private pictureOnPage(): DOMRect | null {
+    const canvas = document.getElementById('game-canvas');
+    if (!(canvas instanceof HTMLCanvasElement)) return null;
+    // Her own half of the screen, with two playing and a car each: her pane lies over her picture.
+    const pane = this.share && !this.mate ? (this.by?.screen?.overlay() ?? null) : null;
+    return (pane?.isConnected && pane.clientWidth > 0 ? pane : canvas).getBoundingClientRect();
+  }
+
+  private readonly middle = (): { x: number; y: number } => {
+    const bounds = this.pictureOnPage();
+    return bounds ? { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 } : { x: 0, y: 0 };
+  };
+
   /** Did it press anybody, or the card? */
-  private pointAt(press: { readonly x: number; readonly y: number }, by: Actor | null = null): boolean {
+  private pointAt(press: { readonly x: number; readonly y: number }): boolean {
     // The card says "Tap to go back to the park", so a tap has to do it — on a
     // phone there is no other press that can.
     if (this.cardTime >= 0) {
       if (this.cardTime > CARD_LOCKOUT) this.leave();
       return true;
     }
-    if (!this.rideView) return false;
-    const canvas = document.getElementById('game-canvas');
-    if (!(canvas instanceof HTMLCanvasElement)) return false;
-    // Her own half of the screen, with two playing and a car each: her pane lies over her picture.
-    const pane = this.share && !this.mate ? (by?.screen?.overlay() ?? null) : null;
-    const bounds = (pane?.isConnected && pane.clientWidth > 0 ? pane : canvas).getBoundingClientRect();
-    if (bounds.width <= 0 || bounds.height <= 0) return false;
+    const bounds = this.rideView ? this.pictureOnPage() : null;
+    if (!this.rideView || !bounds || bounds.width <= 0 || bounds.height <= 0) return false;
 
     this.pointer.set(
       ((press.x - bounds.left) / bounds.width) * 2 - 1,

@@ -129,6 +129,8 @@ const NOBODY: readonly Actor[] = [];
 export function lookWith(view: RideCamera | null, by: Actor, shared: boolean): void {
   if (!view) return;
   view.steeredBy = shared ? by.controls : null;
+  // A finger in her own part of the page drags it round.
+  if (shared) view.dragBy(by.fingers ?? null);
   // The mouse is always player one's.
   view.mouse = !shared || by.index === 0;
 }

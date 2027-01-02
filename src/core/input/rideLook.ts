@@ -50,18 +50,20 @@
  * drags only in a browser that will not let the pointer go.
  */
 
-import { createHeldStick, type HeldStick, type StickReading } from './heldStick';
+import { createHeldStick, type HeldStick, type PlayerHands, type StickReading } from './heldStick';
 import { mouseLook } from './mouseLook';
 
 /** Turn rate: `x` is drag-right, `y` is drag-up. */
 export type LookReading = StickReading;
 export type LookControl = HeldStick;
 
-export function createLookControl(): LookControl {
+/** `hands`: with two players, whose drag it is and where on the page (`PlayerHands`). */
+export function createLookControl(hands?: PlayerHands): LookControl {
   return createHeldStick({
     pad: 'sticks',
     range: 70,
     deadzone: 10,
     ignore: (event) => event.pointerType === 'mouse' && mouseLook.works,
+    ...(hands ? { hands } : {}),
   });
 }

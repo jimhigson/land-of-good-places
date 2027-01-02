@@ -1,4 +1,5 @@
 import type { InputSystem } from '../../core/input';
+import type { PlayerHands } from '../../core/input/heldStick';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
 import type { Parade } from '../../entities/parade/Parade';
@@ -20,6 +21,7 @@ export interface ActorParts {
   readonly frame: FrameContext;
   readonly screen: ActorScreen;
   readonly hint: HintDevice;
+  readonly fingers: PlayerHands | null;
   walkTo(x: number, y: number, z: number): boolean;
 }
 
@@ -72,6 +74,10 @@ class ParkPlayer implements Actor {
 
   get hint(): HintDevice | null {
     return this.parts?.hint ?? null;
+  }
+
+  get fingers(): PlayerHands | null {
+    return this.parts?.fingers ?? null;
   }
 
   walkTo(x: number, y: number, z: number): boolean {

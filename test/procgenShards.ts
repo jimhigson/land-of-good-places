@@ -126,6 +126,8 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s3-ferris: its new test files go under this line, and nowhere else in this list.
     // The headless park again, about ten seconds.
     'test/multiplayer/ferrisForBoth.test.ts',
+    // Whose finger a ride is pressed and looked round by: milliseconds.
+    'test/multiplayer/ownPress.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',

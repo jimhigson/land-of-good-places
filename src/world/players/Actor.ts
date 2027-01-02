@@ -1,5 +1,6 @@
 import type { PerspectiveCamera } from 'three';
 import type { InputSystem } from '../../core/input';
+import type { PlayerHands } from '../../core/input/heldStick';
 import type { Screens } from '../../core/input/Screens';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { FrameContext } from '../../core/types';
@@ -39,6 +40,8 @@ export interface Actor {
   readonly screen: ActorScreen | null;
   /** Which of her devices' buttons her hints name; `none` for a mouse or a finger. */
   readonly hint: HintDevice | null;
+  /** Her own part of the page for a finger to press and drag in, or null where the glass is not hers. */
+  readonly fingers: PlayerHands | null;
   /** Walks her there by the paths, as a tap does. False if she cannot. */
   walkTo(x: number, y: number, z: number): boolean;
 }

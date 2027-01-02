@@ -85,6 +85,11 @@ const STYLES = /* css */ `
   .fw-shout { top: calc(env(safe-area-inset-top, 0px) + 5.5rem); max-width: calc(100% - 1rem); }
 }
 
+/* A half of a phone on its side (two players): below her buttons too. */
+@container ferris (max-width: 500px) {
+  .fw-shout { top: 5.5rem; max-width: calc(100% - 1rem); margin-right: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fw-shout, .fw-card { animation: none; }
 }

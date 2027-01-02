@@ -1,6 +1,7 @@
 import { PerspectiveCamera, type Object3D } from 'three';
 import { mouseLook } from './input/mouseLook';
 import { clamp, damp } from './mathUtils';
+import type { PlayerHands } from './input/heldStick';
 import { createLookControl, type LookControl, type LookReading } from './input/rideLook';
 import {
   createOrientationLook,
@@ -230,7 +231,9 @@ export interface RideCameraOptions {
 export class RideCamera {
   readonly camera: PerspectiveCamera;
 
-  private readonly look: LookControl = createLookControl();
+  private look: LookControl = createLookControl();
+  /** {@link look} is one child's own fingers: read beside {@link steeredBy}. */
+  private fingered = false;
   /**
    * **Whose controls look round**, with two players: her own stick or keys
    * and nobody else's. Null (one player) reads every key, pad and finger, as
@@ -458,12 +461,33 @@ export class RideCamera {
     return this.sensorReading;
   }
 
+  /**
+   * **Whose fingers drag this view round, with two players**: a drag that
+   * starts in her own part of the page, beside {@link steeredBy}. Null: nobody's
+   * (the glass is not hers). Never called with one player, whose drag may
+   * start anywhere.
+   */
+  dragBy(hands: PlayerHands | null): void {
+    this.look.dispose();
+    this.look = createLookControl(hands ?? undefined);
+    this.fingered = hands !== null;
+  }
+
   /** Her own controls as a look reading: the stick or keys she walks with, and the stick she looks about with. */
   private readSteer(by: NonNullable<RideCamera['steeredBy']>): LookReading {
     const reading = this.steered;
     reading.x = Math.max(-1, Math.min(1, by.moveX + by.peekX));
     reading.y = Math.max(-1, Math.min(1, by.moveY + by.peekY));
     reading.wants = reading.x !== 0 || reading.y !== 0;
+    reading.dragging = false;
+    reading.touch = null;
+    if (!this.fingered) return reading;
+    const drag = this.look.read();
+    reading.x = Math.max(-1, Math.min(1, reading.x + drag.x));
+    reading.y = Math.max(-1, Math.min(1, reading.y + drag.y));
+    reading.wants ||= drag.wants;
+    reading.dragging = drag.dragging;
+    reading.touch = drag.touch;
     return reading;
   }
 

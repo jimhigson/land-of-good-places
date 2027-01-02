@@ -24,7 +24,8 @@ import type { RenderView } from '../views/RenderView';
 import { hintDeviceOf, type HintDevice } from '../../ui/useKey';
 import type { ActorParts } from '../../world/players/ParkPlayers';
 import type { CharacterStore } from '../../state/store';
-import type { PlayerDevices } from './deviceSplit';
+import type { PlayerHands } from '../../core/input/heldStick';
+import { fingersAreHers, type PlayerDevices } from './deviceSplit';
 import type { SessionActions } from './SessionActions';
 import { SessionScreen } from './SessionScreen';
 
@@ -222,6 +223,18 @@ export class PlayerSession implements FramePlayer, ActorParts {
   /** Which of her devices' buttons her hints name; none for a mouse (`ui/useKey.ts`). */
   get hint(): HintDevice {
     return hintDeviceOf(this.input, this.devices.keyboard);
+  }
+
+  private readonly ownGlass: PlayerHands = {
+    keyboard: false,
+    gamepad: false,
+    // Her pane is laid over her picture, wherever the screen's line is.
+    area: () => (this.screen.pane ?? document.documentElement).getBoundingClientRect(),
+  };
+
+  /** Her own part of the page for a finger to press and drag in, or null where the glass is not hers (`deviceSplit.ts`). */
+  get fingers(): PlayerHands | null {
+    return fingersAreHers(this.devices) ? this.ownGlass : null;
   }
 
   /** Walks her there by the paths, as a tap of hers does. False if she cannot set off. */

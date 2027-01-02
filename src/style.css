@@ -769,32 +769,10 @@ kbd {
   }
 }
 
-/* …and in half of a phone held up (two players): all four in her own half, whatever its height. */
+/* …and in half of a phone (two players), held up or on its side: all four in
+   her own half, whatever its height. No phone with one player is this small. */
 .shop-panel.picture-choice {
   container: choice / size;
-}
-
-@media (orientation: portrait) {
-  @container choice (max-height: 460px) {
-    .picture-choice[data-aside='true'] .picture-choice-grid {
-      gap: 0.5rem;
-      padding: 0.375rem 0.75rem 0.5rem;
-    }
-
-    .picture-choice[data-aside='true'] .picture-choice-one {
-      gap: 0.125rem;
-      padding: 0.25rem;
-    }
-
-    .picture-choice[data-aside='true'] .picture-choice-one .thing-icon {
-      height: clamp(2.5rem, calc((100cqh - 14.5rem) / 2), 9rem);
-    }
-
-    .picture-choice[data-aside='true'] .picture-choice-question {
-      padding-top: 0.5rem;
-      font-size: var(--lgp-text-md);
-    }
-  }
 }
 
 /* Somebody is talking to her: a press anywhere is for the next thing they say. */
@@ -859,6 +837,32 @@ kbd {
     left: auto;
     right: calc(0.875rem + env(safe-area-inset-right));
     transform: none;
+  }
+}
+
+/* Half a phone (two players; `choice` above). After the phone on its side, which a half of it also is. */
+@container choice (max-height: 460px) and (max-width: 500px) {
+  .picture-choice[data-aside='true'] .shop-card.picture-choice-card {
+    width: 100%;
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-grid {
+    gap: 0.5rem;
+    padding: 0.375rem 0.75rem 0.5rem;
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-one {
+    gap: 0.125rem;
+    padding: 0.25rem;
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-one .thing-icon {
+    height: clamp(2.5rem, calc((100cqh - 14.5rem) / 2), 9rem);
+  }
+
+  .picture-choice[data-aside='true'] .picture-choice-question {
+    padding-top: 0.5rem;
+    font-size: var(--lgp-text-md);
   }
 }
 
@@ -6167,6 +6171,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']:not([data-pane])) .action-
   inset: var(--own-part-top, 0px) var(--own-part-right, 0px) var(--own-part-bottom, 0px) var(--own-part-left, 0px);
   pointer-events: none;
   z-index: 40;
+  container: ferris / size;
 }
 
 /* --------------------------------------------------------------- journey title
