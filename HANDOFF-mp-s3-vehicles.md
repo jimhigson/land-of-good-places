@@ -29,8 +29,25 @@ here. Pushed after every commit. No pull request: the Overseer merges it.
 
 ## State
 
-- [ ] Nothing done yet: the list above is the plan.
+Taken over on 2 Jan 2027 by a second engineer (the first was stopped without
+warning and had not written this part; there was no unfinished-edits commit).
+The working branch was merged in at `131205d71` (clean; `tsc`,
+`typecheck:test` and the three test files below pass on the merge).
+
+| # | item | state | where | tested |
+|---|---|---|---|---|
+| 1 | big rides, both in one train | built | `ThrillRide.sitBeside`, `rides/passenger.ts` | `vehiclesForBoth.test.ts` (3) |
+| 2 | Skyride, both in one train | built | `Coaster.ts` | `vehiclesForBoth.test.ts` (2) |
+| 3 | one picture from outside; one off, other stays; ride ends | built | `RideScreens.ts` (`outside`), `ThrillRide.together` | same tests; browser: see "Played" |
+| 4 | a child who leaves the game on a ride | built | `World.releaseVisitor` (`letGo`) | `vehiclesForBoth.test.ts` |
+| 5 | castle giant slide | one after the other (`mp/s2-castle`): the second waits on the platform and goes when it is free | `Building.ts` | `castleForEach.test.ts` |
+| 6 | two in a lift car stand apart | castle: built (`LiftRideDeps.aside`). Ride lifts: each lift is one child's at a time | `liftRide.ts` | `castleForEach.test.ts` |
+| 7 | a floor panel each at every lift | castle and ride lifts: her own plate (`ui/liftPlate.ts`); hotel: `mp/s2-hotel` | `Building.ts`, `RideLifts.ts` | `castleForEach.test.ts` |
+| 8 | balloon: both in the basket, jump and parachute each, hop button's parachute face | built | `BalloonRide.ts`, `balloon/friend.ts`, `PlayerHalves.ts` | `vehiclesForBoth.test.ts` (2) |
+| 9 | Rail Race | one at a time; the other is told "Your turn next!" on the platform | `RailRace.interactZones` | `ridesForEach.test.ts` |
+| 10 | a selfie from a ride's seat, in her half | built | `childSelfie.ts` (`seatOf`), `Game.selfieInHalf` | not tested headless |
 
 ## Still player one's (precisely)
 
-Everything above, until struck here.
+See the end of this file once "Played" is filled in; until then treat every
+row above as built but not watched.
