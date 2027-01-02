@@ -509,8 +509,8 @@ describe('two children, one picture when close', () => {
     });
     const one = r.onScreen(0, r.a.player.position);
     const two = r.onScreen(1, r.b.player.position);
-    expect(Math.hypot(one.x - before.a.x, one.y - before.a.y)).toBeLessThan(8);
-    expect(Math.hypot(two.x - before.b.x, two.y - before.b.y)).toBeLessThan(8);
+    expect(Math.hypot(one.x - before.a.x, one.y - before.a.y)).toBeLessThan(8); // flat-ok: pixels on the screen.
+    expect(Math.hypot(two.x - before.b.x, two.y - before.b.y)).toBeLessThan(8); // flat-ok: pixels on the screen.
     r.run(BLEND_SECONDS + 1.5);
     expect(r.mode()).toBe('split');
     // As many metres to the pixel as her half of the straight split has.
