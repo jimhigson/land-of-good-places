@@ -3,7 +3,7 @@ import { GROUND_SPHERE_RADIUS } from '../parkSize';
 import type { Player, RideExit } from '../../entities/Player';
 import type { Physics } from '../../physics/Physics';
 import { createRideLift, type RideLiftModel } from '../../art/models/rideLift';
-import type { LiftPanelState } from '../building/liftRide';
+import type { LiftPanelSource, LiftPanelState } from '../building/liftRide';
 import { pressAction, type InteractZone } from '../interact';
 import type { Actor } from '../players';
 import { lawnOffLevel, liftFromGround, standOnSphere, terrainHeight, tiltToSphere } from '../terrain';
@@ -392,6 +392,22 @@ export class RideLift extends Lift<RideLiftStop> {
   /** Nothing on the page while the lift is another child's: the panel is player one's. */
   override panelState(): LiftPanelState | null {
     return this.panelHers && !this.panelHers() ? null : super.panelState();
+  }
+
+  /**
+   * **The same buttons for a child who is not player one**, whose plate is
+   * her own, in her own pane (`ui/liftPlate.ts`): what the panel would show
+   * were the lift hers, whoever the page's panel is for.
+   */
+  readonly plate: LiftPanelSource = {
+    panelState: () => this.plateState(),
+    call: () => this.call(),
+    floors: () => this.floors(),
+    go: (floor) => this.go(floor),
+  };
+
+  private plateState(): LiftPanelState | null {
+    return super.panelState();
   }
 
   /** Is this one of {@link interactZones}' ids? */

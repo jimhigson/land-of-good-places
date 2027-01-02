@@ -5,6 +5,7 @@ import type { InteractZone } from '../interact';
 import type { Actor, ParkPlayers } from '../players';
 import type { LiftDeps } from './Lift';
 import { RideLift, type RideLiftSite } from './RideLift';
+import { LiftPlate } from '../../ui/liftPlate';
 
 /** Who walks her, for {@link RideLifts.byLift}: `Game`'s tap navigator. */
 export interface LiftWalker {
@@ -39,6 +40,8 @@ export class RideLifts {
   /** With two playing: the child each lift is for now. */
   private readonly whose = new Map<RideLift, Actor>();
   private readonly cancelWalk: () => void;
+  /** A child after the first's own plate for each lift (`ui/liftPlate.ts`): made when she first has one to see. */
+  private readonly plates = new Map<RideLift, LiftPlate>();
   /** The child whose press is being answered, for the length of {@link callFor}. */
   private calling: Actor | null = null;
   /** Set by `Game` once its navigator exists. */
@@ -86,7 +89,9 @@ export class RideLifts {
     // Hers from the press, though the other child stands at its doors too.
     this.calling = by;
     const { x, y, z } = by.player.position;
-    lift.carry(lift.isAtDoors(1, x, y, z) ? 0 : 1, () => {});
+    // With a screen of her own she has her own plate with its floors (`update`); without one (a check's stand-in) it takes her to the other stop by itself.
+    if (by.screen) lift.call();
+    else lift.carry(lift.isAtDoors(1, x, y, z) ? 0 : 1, () => {});
     this.calling = null;
   }
 
@@ -121,6 +126,16 @@ export class RideLifts {
 
   update(dt: number): void {
     for (const lift of this.lifts) lift.update(dt);
+    // A child after the first has her own plate with her floor choices, in her own pane, for the lift that is hers now.
+    if (this.players?.shared) {
+      for (const lift of this.lifts) {
+        const rider = this.riderOf(lift);
+        const hers = rider && rider.index !== 0 ? rider : null;
+        let plate = this.plates.get(lift);
+        if (!plate && hers) this.plates.set(lift, (plate = new LiftPlate(lift.plate)));
+        plate?.update(hers, dt);
+      }
+    }
     // Her trip by a lift: walked to its door, she is carried, then walked on.
     const trip = this.trip;
     const player = this.player;
