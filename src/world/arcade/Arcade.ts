@@ -159,6 +159,7 @@ export class Arcade implements GameSystem, VisitorHost {
     this.physics.solid(building, 'mesh', 'arcade');
 
     this.nameLabel = new NameLabel({ id: 'arcade-name', item: ARCADE_ENTRANCE_ZONE, kind: 'name' }, ANCHORS_BY_ID.arcade.signTitle, ANCHORS_BY_ID.arcade.accent);
+    this.nameLabel.place = true;
     this.nameLabel.sprite.position.set(0, ARCADE_TOP_Y + 0.8, ARCADE_FRONT_Z);
     this.parkRoot.add(this.nameLabel.sprite);
   }

@@ -176,6 +176,7 @@ export class Planetarium implements GameSystem, VisitorHost {
     physics.solid(exterior.body, 'mesh', 'planetarium');
 
     this.nameLabel = new NameLabel({ id: 'planetarium-name', item: PLANETARIUM_ENTRANCE_ZONE, kind: 'name' }, ANCHORS_BY_ID.planetarium.signTitle, ANCHORS_BY_ID.planetarium.accent);
+    this.nameLabel.place = true;
     this.nameLabel.sprite.position.set(0, PLANETARIUM_TOP_Y + 0.8, PLANETARIUM_DRUM_Z);
     this.parkRoot.add(this.nameLabel.sprite);
   }

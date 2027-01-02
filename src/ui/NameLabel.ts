@@ -147,6 +147,24 @@ export class NameLabel implements ManagedLabel {
     this.size(worldUnitsPerPixel, distanceToCamera);
   }
 
+  /**
+   * **It is a place's name** (a building's, over its door), not somebody's:
+   * with two players it is up in each child's own picture where *her* camera
+   * is near it, whatever its owner decided for player one's
+   * ({@link fitPlace}). Its owner says so once.
+   */
+  place = false;
+
+  /**
+   * {@link fitView} for a place's name: by where that picture's camera is
+   * looking alone. Its owner holds it back while player one is indoors, and
+   * sizes it by her camera; neither says anything about the other child's
+   * picture, in which she may be standing at its door.
+   */
+  fitPlace(worldUnitsPerPixel: number, distanceToCamera: number): void {
+    this.size(worldUnitsPerPixel, distanceToCamera);
+  }
+
   /** Where the pill is painted on the canvas — read by `check:labels`. */
   get contentBox(): ContentBox {
     return (this.texture.userData['contentBox'] as ContentBox | undefined) ?? FULL_BOX;

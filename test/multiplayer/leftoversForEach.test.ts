@@ -301,10 +301,22 @@ describe('somebody talking, in each child\'s own picture', () => {
     const sessions = { all, first: all[0]!, at: (index: number) => all[index] ?? null };
     const rects = [{ x: 0, y: 0, width: 640, height: 720 }, { x: 640, y: 0, width: 640, height: 720 }];
     const views = { count: 2, at: (index: number) => ({ index, follow: cameras[index]!, camera: cameras[index]!.camera, ownCamera: null, rect: rects[index]! }) };
+    // A building's name over its door, a few steps from player two; its owner holds it back, player one being indoors.
+    const place = manager.add(new NameLabel({ id: 'arcade-name', item: 'arcade-entrance', kind: 'name' }, 'Arcade'));
+    place.place = true;
+    const door = new Group();
+    door.position.set(293, 0, 6);
+    place.sprite.position.y = 4;
+    door.add(place.sprite);
+    door.updateMatrixWorld(true);
+    place.withhold();
     const labels = new ViewLabels(manager, sessions as never, views as never);
     // As its owner does, every frame: for player one's camera, which is 300 m away.
     bubble.updateScreenSize(cameras[0]!);
     labels.resolve(1 / 60);
+    // Seen red with a place's name left to its owner: "expected 'unwanted' to be 'shown'".
+    expect(manager.verdictOf(place, 1), 'the building\'s name is up in the picture of the child at its door').toBe('shown');
+    expect(manager.verdictOf(place, 0), 'and not in player one\'s').toBe('unwanted');
     expect(manager.verdictOf(bubble, 0), 'not in player one\'s picture').toBe('unwanted');
     // Seen red with bubbles scaled from player one's camera as other labels are: "expected 'unwanted' to be 'shown'".
     expect(manager.verdictOf(bubble, 1), 'up in player two\'s').toBe('shown');

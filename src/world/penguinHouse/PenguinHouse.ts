@@ -119,6 +119,7 @@ export class PenguinHouse implements GameSystem, VisitorHost {
     anchorPlots.setPlaceholderVisible('penguinHouse', false);
     const { signTitle, accent } = ANCHORS_BY_ID.penguinHouse;
     this.nameLabel = new NameLabel({ id: 'penguin-house-name', item: PENGUIN_ENTRANCE_ZONE, kind: 'name' }, signTitle.replace('The ', ''), accent); // A plate is as wide as fifteen letters.
+    this.nameLabel.place = true;
     this.nameLabel.sprite.position.set(0, PENGUIN_TOP_Y + 0.8, PENGUIN_DOME_Z);
     this.parkRoot.name = 'the-penguin-house-name';
     this.parkRoot.add(this.nameLabel.sprite);

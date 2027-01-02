@@ -541,6 +541,7 @@ export class Library implements GameSystem, VisitorHost {
     // "The Library", over the middle of the entablature, just proud of it.
     const entablature = kitBounds(['shell-entablature']);
     this.nameLabel = new NameLabel({ id: 'library-name', item: ENTRANCE_ZONE, kind: 'name' }, ANCHORS_BY_ID.library.signTitle, ANCHORS_BY_ID.library.accent);
+    this.nameLabel.place = true;
     this.nameLabel.sprite.position.set(0, (entablature.minY + entablature.maxY) / 2, entablature.maxZ + 0.1);
     this.parkRoot.add(this.nameLabel.sprite);
   }
