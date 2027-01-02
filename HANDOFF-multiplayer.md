@@ -291,6 +291,20 @@ half when `viewOf` is wired (see `HANDOFF-mp-w1-pointers.md`).
   is open from the working branch to `main` so CI runs; it is NOT for
   merging until Jim says so. The consolidated "still player one's" list
   is in `HANDOFF-mp-s2-join.md`.
+- 2 Jan: the first `two-player-remainder` run was cut off by a usage limit
+  on the model. Only `mp/s3-pause` finished building (its review never
+  ran). The other five had pushed 4 to 9 commits each; their unsaved edits
+  were committed as "WIP: unfinished edits when the engineer was stopped
+  (not checked)" and pushed. Nothing was lost.
+- CI's first run on draft PR #1381 is mostly red: Checks (25 of 29
+  shards), Procgen invariants (both shards, in seconds), Start size,
+  Coplanar faces, Swept bus, Park 5 still accepted, and both reload
+  checks. Causes not yet established.
+- [ ] In flight: workflow `two-player-remainder-resume`: the five tracks
+  resumed from their branches (each merges the working branch first),
+  then reviewed by playing and fixed; `mp/s3-pause` reviewed and fixed;
+  and `mp/ci-green`, one engineer triaging the CI reds by cause.
+- (superseded) The line below was the run that was cut off.
 - [ ] In flight: workflow `two-player-remainder`, six tracks from the
   working branch, each reviewed by playing and fixed: `mp/s3-ferris`,
   `mp/s3-vehicles`, `mp/s3-tools`, `mp/s3-leftovers`, `mp/s3-pause`,
