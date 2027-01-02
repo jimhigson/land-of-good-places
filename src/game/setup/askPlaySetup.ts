@@ -1,8 +1,11 @@
 import { machineDevices } from '../../core/input/devices/machineDevices';
-import { DeviceScreen } from '../../ui/DeviceScreen';
 import { StartScreen } from '../../ui/StartScreen';
+import { chunkPart } from '../../world/lazyChunks';
 import { choosePlaySetup } from './chosenPlaySetup';
 import { ONE_PLAYER, type PlaySetup } from './playSetup';
+
+/** The screens only two players see (`twoScreens.ts`), fetched when "Two players" is pressed. */
+export const TWO_SCREENS = chunkPart<typeof import('./twoScreens')>('the screens for two players', 'src/game/setup/twoScreens.ts', () => import('./twoScreens'));
 
 /**
  * **One player or two, and who has what**: the two screens before "Who's
@@ -22,7 +25,15 @@ export function askPlaySetup(container: HTMLElement): Promise<PlaySetup> {
     const start = (): void => {
       new StartScreen(container, {
         onOne: () => done(ONE_PLAYER),
-        onTwo: () => new DeviceScreen(container, machineDevices, { onGo: done, onBack: start }),
+        onTwo: () =>
+          void TWO_SCREENS.load().then(
+            ({ DeviceScreen }) => new DeviceScreen(container, machineDevices, { onGo: done, onBack: start }),
+            // No connection on a first visit: back at the question, to press again.
+            (error: unknown) => {
+              console.error(`Land of Good Places: ${TWO_SCREENS.name} did not load`, error);
+              start();
+            },
+          ),
       });
     };
     start();

@@ -52,9 +52,8 @@ import { PlayerSessions } from './game/session/PlayerSessions';
 import { PointerViews } from './game/session/pointerViews';
 import { showRaces } from './game/session/raceScreens';
 import { RideScreens } from './game/session/RideScreens';
-import { controlsOptions, makeSecondPlayer, SECOND_SAVE_DELAY_MS, secondPlayerSave } from './game/session/secondPlayer';
+import { SECOND_SAVE_DELAY_MS, twoPlayersHere } from './game/session/twoPlayersPart';
 import { seatInPark, walksInPark } from './game/session/parkWalks';
-import { SessionActions } from './game/session/SessionActions';
 import { playerOne } from './state/profile';
 import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
@@ -126,12 +125,13 @@ import type { PerfProbe } from './core/perfProbe';
 import { perfRequested, perfTools } from './core/perfTools';
 import { RevealHold } from './core/viewWarmup';
 import { ParkRender } from './game/render/ParkRender';
-import { PlayerMenus } from './game/menus/PlayerMenus';
+import type { PlayerMenus } from './game/menus/PlayerMenus';
 import { realPause } from './game/menus/realPause';
 import { SELFIE } from './selfie/selfieChunk';
 import { GameViews, viewsAsked } from './game/views/GameViews';
-import { Together } from './game/views/Together';
-import { PlayerHalves, resolveLabels } from './game/hud/PlayerHalves';
+import type { Together } from './game/views/Together';
+import type { PlayerHalves } from './game/hud/PlayerHalves';
+import { resolveLabels } from './game/hud/viewLabels';
 import { newClickIntent, performClick, resolveClick, type ClickDeps } from './game/pointer/clickIntent';
 import { MouseCursor, playerBadge, setPointerBadge } from './game/pointer/cursors';
 import { HoverIntent } from './game/pointer/HoverIntent';
@@ -663,7 +663,8 @@ export class Game {
     // (`game/session/deviceSplit.ts`). The screens before the park and the
     // game read the one set of hardware (`machineDevices`).
     const devices = playersChosen(options.players);
-    this.input = new InputSystem({ devices: machineDevices, ...(devices ? controlsOptions(devices[0]!) : {}) });
+    const two = devices ? twoPlayersHere() : null;
+    this.input = new InputSystem({ devices: machineDevices, ...(two ? two.controlsOptions(devices![0]!) : {}) });
     this.sky = park.sky;
     this.world = park.world;
     Object.assign(park.controls, this.interiorControls());
@@ -1500,10 +1501,10 @@ export class Game {
     this.addSystem(this.rideScreens);
     // The mouse is always player one's: with two players its cursor says so.
     setPointerBadge(devices ? playerBadge(0) : null);
-    if (devices) {
+    if (devices && two) {
       // A second child on foot beside her, with her own half of the screen.
       const hers = secondProfile(__APP_VERSION__);
-      const second = makeSecondPlayer({
+      const second = two.makeSecondPlayer({
         first: session,
         devices: devices[1]!,
         physics: this.world.physics,
@@ -1515,12 +1516,11 @@ export class Game {
         // The character she chose on "Who's playing?", from her own slot (`game/setup/secondCharacter.ts`).
         ...(hers ? { profile: hers } : {}),
       });
-      if (hers) this.secondSave = secondPlayerSave(second, () => !this.miniGames.active && !this.wiping);
+      if (hers) this.secondSave = two.secondPlayerSave(second, () => !this.miniGames.active && !this.wiping);
       this.sessions.join(second, this.world);
       second.view = this.views.addPlayer(second.camera, () => this.sessions.pictureOf(1));
-      // Her place in the park's list, and what is hers to select and press (`SessionActions.ts`).
       const lens = (one: PlayerSession): PerspectiveCamera => (this.views.split ? (one.view?.camera ?? one.camera.camera) : this.view);
-      SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
+      two.SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
       walksInPark(second, this.world, () => this.currentZones());
     }
     this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice(), paused: () => gameStore.get().paused, goingIn: () => this.doorShot === 'in', setPaused: (paused) => paused !== gameStore.get().paused && realPause.toggle(0), controls: this.screenControls });
@@ -1551,9 +1551,9 @@ export class Game {
       tvFade: () => this.watchFade().variant(),
     };
     this.parkRender = new ParkRender(this.renderHost);
-    this.halves = this.sessions.shared ? new PlayerHalves(this, uiRoot) : null;
-    this.together = this.sessions.shared ? new Together(this.sessions, this.views, this.engine, uiRoot) : null;
-    this.menus = this.halves ? new PlayerMenus(this, { page: uiRoot, picture: (...how) => this.parkRender.picture(...how), hudOf: (i) => this.halves?.hudOf(i) ?? null }) : null;
+    this.halves = two ? new two.PlayerHalves(this, uiRoot) : null;
+    this.together = two ? new two.Together(this.sessions, this.views, this.engine, uiRoot) : null;
+    this.menus = two ? new two.PlayerMenus(this, { page: uiRoot, picture: (...how) => this.parkRender.picture(...how), hudOf: (i) => this.halves?.hudOf(i) ?? null }) : null;
 
     this.engine.onResize((width, height) => {
       // Her follow camera is fitted to her picture, which is the whole canvas unless it is shared.

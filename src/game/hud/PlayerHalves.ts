@@ -24,7 +24,6 @@ import { addViewScope } from '../views/viewScope';
 import { ownInsets, setOwnPart } from './ownPart';
 import { ViewLabels } from './viewLabels';
 
-export { resolveLabels } from './viewLabels';
 
 /** What of the game the halves are made from. `Game` is one. */
 export interface HalvesHost {

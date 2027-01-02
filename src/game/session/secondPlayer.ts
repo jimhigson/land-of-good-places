@@ -120,9 +120,6 @@ export function standBeside(first: PlayerSession, second: PlayerSession, park: S
   second.camera.snapToPlayer(second.player.position);
 }
 
-/** How far behind player one's autosave hers beats, so the two are never written in the same gap between frames (`SaveSystem.start`). */
-export const SECOND_SAVE_DELAY_MS = 2500;
-
 /**
  * **A second child's own autosave**: her store, her flags and where she is
  * standing, into her own slot and no other (`SaveSystem`, "One per child").

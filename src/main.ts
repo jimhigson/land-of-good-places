@@ -71,11 +71,11 @@ import {
   type SavedPlace,
 } from './state/save';
 import { parseClockFraction, parseDegrees, parseSpawnPoint, parseUnitFraction, parseVector3 } from './boot/linkNumbers';
-import { askPlaySetup } from './game/setup/askPlaySetup';
-import { chooseTwoCharacters } from './game/setup/chooseTwoCharacters';
+import { askPlaySetup, TWO_SCREENS } from './game/setup/askPlaySetup';
 import { forgetSecondCharacter, resumeSecondCharacter } from './game/setup/secondCharacter';
 import { forgetPlaySetup, resumePlaySetup } from './game/setup/chosenPlaySetup';
 import { playersChosen } from './game/session/deviceSplit';
+import { TWO_PLAYERS } from './game/session/twoPlayersPart';
 import { guestLook } from './game/session/guestLook';
 import { activeSlot, dropSlotIntent, leaveSlotIntent, reloadIntoSlot, setActiveSlot, takeSlotIntent, type SaveSlot, type SlotIntent } from './state/slots';
 import { PARK_RESTART, PARK_SEED_ASKED } from './world/parkManifest';
@@ -228,7 +228,7 @@ function boot(): void {
       // until both have chosen (`game/setup/chooseTwoCharacters.ts`).
       if (setup.players === 2) {
         const here = activeSlot();
-        chooseTwoCharacters({
+        TWO_SCREENS.loaded!.chooseTwoCharacters({
           container: uiRoot,
           setup,
           slots,
@@ -1114,16 +1114,16 @@ function startFresh(
  *
  * The module cache makes it idempotent, so calling it twice is free.
  */
-async function loadGame(): Promise<typeof import('./Game').Game> {
+async function loadGame(options: GameOptions): Promise<typeof import('./Game').Game> {
   // Rapier (`physics/rapier.ts`) is fetched alongside the game: the world's
   // solids are built in `new Game(...)`, so both must be in hand first. So is
-  // everything the park is built with (`startParts.ts`).
+  // everything the park is built with (`startParts.ts`), and what two players need if two play.
   const [module] = await Promise.all([
     import('./Game'),
     loadPerfTools(),
     loadPhysics(),
     loadFarShapes(),
-    ...START_PARTS.map((part) => part.load()),
+    ...[...START_PARTS, ...(playersChosen(options.players) ? [TWO_PLAYERS] : [])].map((part) => part.load()),
   ]);
   window.lgpAllHere?.();
   fetchTheRest();
@@ -1866,7 +1866,7 @@ function rideInThenPlay(
       uiRoot.style.visibility = 'hidden';
       // Already fetched and evaluated by the generation above, so this settles
       // on the next frame rather than going to the network.
-      void loadGame()
+      void loadGame(options)
         .then((module) => {
           GameClass = module;
           building = GameClass.parkInSlices(engine, options);
@@ -1997,7 +1997,7 @@ async function loadForPark(options: GameOptions): Promise<Awaited<ReturnType<typ
     ...[facePaintToCome(gameStore.get().player.facePaint)].filter((part) => part !== null),
   ]);
   const [GameClass] = await Promise.all([
-    loadGame(),
+    loadGame(options),
     ...[...preload].map((part) =>
       part.load().catch((error: unknown) => console.error(`Land of Good Places: ${part.name} failed to load`, error)),
     ),
