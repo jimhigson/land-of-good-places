@@ -45,6 +45,8 @@ export interface Graph {
   readonly alone: readonly Place[];
   /** The stretch over each bridge. */
   readonly bridges: readonly number[];
+  /** The platform across the rails from each, by place. */
+  readonly across: ReadonlyMap<number, number>;
   /** Where paving may end: a place, or the fountain's round. */
   readonly mayEnd: readonly boolean[];
 }
@@ -260,6 +262,7 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
     for (let j = P; j < N; j += 1) { const d = far(kept[i]!, kept[j]!); if (j === i || d >= CUT || d < 2 || (isRim[i] && isRim[j])) continue; const o = Math.round((Math.atan2(kept[j]![1] - kept[i]![1], kept[j]![0] - kept[i]![0]) * 4) / Math.PI) & 7; way.set(o, [...(way.get(o) ?? []), { j, d }]); }
     for (const list of way.values()) { const to = list.sort((u, v) => u.d - v.d).slice(0, 3).find(({ j }) => costing.grass(kept[i]!, kept[j]!)); if (to) cuts.add(`${Math.min(i, to.j)},${Math.max(i, to.j)}`); }
   }
+  for (const [i, j] of costing.platforms) always.push({ a: i, b: j, cost: far(kept[i]!, kept[j]!) });
   for (const k of cuts) { const [i, j] = k.split(',').map(Number) as [number, number]; always.push({ a: i, b: j, cost: far(kept[i]!, kept[j]!) * GRASS }); }
   const lawn = new Float64Array(P * N).fill(Infinity);
   for (let p = 0; p < P; p += 1) for (let i = 0; i < N; i += 1) { if (i === p) { lawn[p * N + i] = 0; continue; } const d = costing.toPlace(p, kept[i]!); if (i < P || d < OFF) lawn[p * N + i] = d * GRASS; }
@@ -279,7 +282,7 @@ export function candidates(costing: Costing, lines: readonly (readonly Spot[])[]
   });
   const mayEnd = kept.map((_, i) => i < P || isRim[i]!);
   for (const k of ringKnots) mayEnd[to.get(k)!] = true;
-  const laidOut = { journeys: Float64Array.from(costing.places.flatMap((p) => costing.places.map((q) => journeys(p, q)))), byFountain: kept.flatMap((p, k) => (meets(p, 1) ? [k] : [])), wantPaths: costing.places.flatMap((p, k) => (wantsPath(p) ? [k] : [])), bridges, mayEnd, spots: kept, places: P, a, b, long: Float64Array.from(edges, (e) => lengthOf(e.line)), lay: Float64Array.from(edges, (e) => paid(e.line)), lines: edges.map((e) => e.line), always, lawn, wedges };
+  const laidOut = { across: new Map(costing.platforms.flatMap(([i, j]) => [[i, j], [j, i]] as const)), journeys: Float64Array.from(costing.places.flatMap((p) => costing.places.map((q) => journeys(p, q)))), byFountain: kept.flatMap((p, k) => (meets(p, 1) ? [k] : [])), wantPaths: costing.places.flatMap((p, k) => (wantsPath(p) ? [k] : [])), bridges, mayEnd, spots: kept, places: P, a, b, long: Float64Array.from(edges, (e) => lengthOf(e.line)), lay: Float64Array.from(edges, (e) => paid(e.line)), lines: edges.map((e) => e.line), always, lawn, wedges };
   const lone = costing.places.filter((_, i) => at2[i]!.length === 0);
   const reach = new Set([0]);
   const inPlazaRing = new Map<number, number[]>();
@@ -482,16 +485,19 @@ export class Scorer {
     for (const k of this.graph.byFountain) { seen[k] = 1; todo[size] = k; size += 1; }
     while (size > 0) {
       const k = todo[(size -= 1)]!;
+      const over = this.graph.across.get(k);
+      if (over !== undefined && !seen[over]) { seen[over] = 1; todo[size] = over; size += 1; }
       for (let i = this.first[k]!; i < this.first[k + 1]!; i += 1) { const e = this.arcEdge[i]!; const m = this.arcTo[i]!; if (e >= 0 && this.paved[e] && !seen[m]) { seen[m] = 1; todo[size] = m; size += 1; } }
     }
-    for (const k of this.graph.wantPaths) if (!seen[k]) n += 1;
+    for (const k of this.graph.wantPaths) if (!seen[k] || (this.graph.across.has(k) && !this.joined(k, -1))) n += 1;
     for (const e of this.graph.bridges) n += this.paved[e] ? [this.graph.a[e]!, this.graph.b[e]!].filter((end) => !this.joined(end, e)).length : NO_BRIDGE;
     return n;
   }
+  /** Whether the paving at a bridge's end, or at a platform, leads anywhere. */
   private joined(end: number, bridge: number): boolean {
     const seen = new Set([end]);
     for (const k of seen) {
-      if (this.graph.mayEnd[k]) return true;
+      if (this.graph.mayEnd[k] && (k !== end || bridge >= 0)) return true;
       for (let i = this.first[k]!; i < this.first[k + 1]!; i += 1) { const e = this.arcEdge[i]!; if (e >= 0 && e !== bridge && this.paved[e]) seen.add(this.arcTo[i]!); }
     }
     return false;

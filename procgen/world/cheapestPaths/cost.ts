@@ -146,6 +146,12 @@ export class Costing {
   private roomy: Float32Array | null = null;
   readonly fixed: Knot[];
   readonly crossing = new Set<string>();
+  /**
+   * The two platforms of each station, across the rails from each other: always joined, as if by a path, and the only
+   * way over the rails but the bridges (Jim, 2 January 2027: *"consider the two platforms of a station to be joined by
+   * a path already"*).
+   */
+  readonly platforms: readonly (readonly [number, number])[];
   readonly ground: Ground;
   readonly places: readonly Place[];
   readonly costs: Costs;
@@ -160,6 +166,7 @@ export class Costing {
     this.ground = ground;
     this.hemmedIn = places.filter(({ x, z }) => ground.tight[ground.cellOf(x, z)]).map(({ x, z }): Spot => [x, z]);
     this.places = places;
+    this.platforms = places.flatMap(({ id }, i) => { const far = places.findIndex((q) => q.id === `${id}-far`); return far >= 0 ? [[i, far] as const] : []; });
     this.costs = costs;
     this.pathCost = costs.pathCost;
     this.diagonalCost = costs.diagonalCost;
@@ -328,8 +335,15 @@ export class Costing {
     const beside = net.knots.map(() => [] as number[]);
     for (const { a, b } of net.links) { beside[a]!.push(b); beside[b]!.push(a); }
     const joined = new Set(net.knots.flatMap(({ at }, k) => (beside[k]!.length > 0 && byFountain(at) ? [k] : [])));
-    for (const k of joined) for (const m of beside[k]!) joined.add(m);
-    return this.places.filter((place, k) => wantsPath(place) && !joined.has(k));
+    const across = new Map(this.platforms.flatMap(([i, j]) => [[i, j], [j, i]] as const));
+    for (const k of joined) { for (const m of beside[k]!) joined.add(m); if (across.has(k)) joined.add(across.get(k)!); }
+    // A platform has a path of its own to somewhere all the same.
+    const leads = (k: number): boolean => {
+      const seen = new Set([k]);
+      for (const m of seen) { if (m !== k && (m < this.mayEnd || onRing(net.knots[m]!.at))) return true; for (const n of beside[m]!) seen.add(n); }
+      return false;
+    };
+    return this.places.filter((place, k) => wantsPath(place) && (!joined.has(k) || (across.has(k) && !leads(k))));
   }
   /** Pairs of links that overlap or pass very close, at their widths, where they are not joined. */
   private touchingOf(net: Net, flow: readonly number[]): number {
@@ -390,6 +404,7 @@ export class Costing {
       }
       join(was, b, long / n);
     });
+    for (const [i, j] of this.platforms) join(i, j, far(points[i]!, points[j]!));
     const P = this.places.length;
     const round = net.knots.map((_, i) => i).filter((i) => i >= P && onRing(points[i]!)).sort((i, j) => Math.atan2(points[i]![1] - PLAZA.z, points[i]![0] - PLAZA.x) - Math.atan2(points[j]![1] - PLAZA.z, points[j]![0] - PLAZA.x));
     round.forEach((i, n) => { const j = round[(n + 1) % round.length]!; join(i, j, roundRing(points[i]!, points[j]!)); });
