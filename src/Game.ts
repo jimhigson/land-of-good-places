@@ -18,10 +18,7 @@ import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
 import {
-  CAMERA_DISTANCE,
-  CAMERA_PITCH_DEGREES,
   CAMERA_YAW_DEGREES,
-  CAMERA_ZOOM_MAX,
   CAMERA_ZOOM_STEP,
   IRIS_CLOSE_SECONDS,
   PLAYER_RADIUS,
@@ -48,6 +45,7 @@ import { holdForCloseups } from './game/session/closeups';
 import { EVERYTHING, playersChosen, type PlayerDevices } from './game/session/deviceSplit';
 import { secondProfile } from './game/setup/secondCharacter';
 import { alsoPlaying } from './entities/npc/namesPlaying';
+import { DOOR_CLOSE_DISTANCE, DOOR_CLOSE_PITCH_DEGREES, DOOR_IN_SECONDS, DOOR_OUT_SECONDS, DOOR_WALK_IN_FROM, doorCloseZoom, doorPose } from './game/session/doorShot';
 import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
 import { PlayerSessions } from './game/session/PlayerSessions';
 import { PointerViews } from './game/session/pointerViews';
@@ -240,26 +238,6 @@ const CRUISER_OUT_OF_HER_EYES_SECONDS = 1.2;
 const BALLOON_CLOSE_HALF_WIDTH = 3.6;
 const BALLOON_CLOSE_HALF_HEIGHT = 2.6;
 
-/**
- * **A door's close shot** ({@link Game.throughDoor}). Seconds from the door
- * taking her to the cut, as the camera comes in close and she walks on into
- * the doorway; the iris closes over the last `IRIS_CLOSE_SECONDS` of it.
- */
-const DOOR_IN_SECONDS = 0.7;
-/** Seconds the camera takes back out to her own framing the far side, from the iris starting to open. */
-const DOOR_OUT_SECONDS = 0.75;
-/** How far she walks in from a doorway the far side, metres — into the room, or out onto the path. */
-const DOOR_WALK_IN_FROM = 1.8;
-/** About this much of the world round her in the close shot, half-width and half-height, metres: her (`KID_HEIGHT` 2.12 m) and the doorway. */
-const DOOR_CLOSE_HALF_WIDTH = 3.4;
-const DOOR_CLOSE_HALF_HEIGHT = 2.5;
-/**
- * The close shot's tilt and stand-back: lower and nearer than the rig's 38°
- * and 90 m, so the camera comes down to her rather than only zooming — on the
- * rig's own bearing, so whatever a room cuts away for the rig stays cut away.
- */
-const DOOR_CLOSE_PITCH_DEGREES = 30;
-const DOOR_CLOSE_DISTANCE = 28;
 /** The cut moved her further than this, metres: the door took her through. Less, and it refused her. */
 const DOOR_WENT_THROUGH = 3;
 
@@ -4311,7 +4289,7 @@ export class Game {
    * every building's doors at once (`SpaceManager.throughDoor`).
    *
    * As she comes up to the doorway the park's camera comes down and in close
-   * on her ({@link DOOR_CLOSE_PITCH_DEGREES}, {@link DOOR_CLOSE_HALF_HEIGHT}). The
+   * on her ({@link DOOR_CLOSE_PITCH_DEGREES}). The
    * two sides of a door are different places hundreds of metres apart, so the
    * step between them is still the iris — but a late, short one, closing over
    * the close-up of her in the doorway rather than over the park, and opening
@@ -4399,10 +4377,7 @@ export class Game {
    */
   private closeInOnTheDoor(): void {
     if (this.doorShot === null) this.doorZoom = this.camera.targetZoom;
-    this.doorClose = Math.min(
-      CAMERA_ZOOM_MAX,
-      Math.max(this.doorZoom, this.camera.zoomToFit(DOOR_CLOSE_HALF_WIDTH, DOOR_CLOSE_HALF_HEIGHT, 0)),
-    );
+    this.doorClose = doorCloseZoom(this.camera, this.doorZoom);
     this.doorShot = 'in';
     this.doorShotFor = 0;
     this.doorFrom.copy(this.player.position);
@@ -4450,27 +4425,17 @@ export class Game {
     if (this.doorShot === null || this.doorShot === 'held') return;
     this.doorShotFor += dt;
     if (this.doorShot === 'in') {
-      this.doorPose(smoothstep(0, 1, this.doorShotFor / DOOR_IN_SECONDS));
+      doorPose(this.camera, this.doorZoom, this.doorClose, smoothstep(0, 1, this.doorShotFor / DOOR_IN_SECONDS));
       return;
     }
     const k = this.doorShotFor / DOOR_OUT_SECONDS;
     if (k < 1) {
-      this.doorPose(1 - smoothstep(0, 1, k));
+      doorPose(this.camera, this.doorZoom, this.doorClose, 1 - smoothstep(0, 1, k));
       return;
     }
     this.doorShot = null;
     this.camera.clearPoseOverride();
     this.camera.setZoomTarget(this.doorZoom);
-  }
-
-  /** The door's shot, `close` of the way from her own camera's pose and zoom to the close one. */
-  private doorPose(close: number): void {
-    this.camera.setShotOverride(
-      CAMERA_YAW_DEGREES,
-      lerp(CAMERA_PITCH_DEGREES, DOOR_CLOSE_PITCH_DEGREES, close),
-      CAMERA_DISTANCE * Math.pow(DOOR_CLOSE_DISTANCE / CAMERA_DISTANCE, close),
-    );
-    this.camera.setZoomTarget(this.doorZoom * Math.pow(this.doorClose / this.doorZoom, close));
   }
 
   /** The Skyride's camera move under way: `'in'`, her getting in; `'out'`, getting out ({@link advanceCruiserShot}). */

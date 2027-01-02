@@ -1,4 +1,6 @@
+import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { IsoCamera } from '../../src/core/IsoCamera';
 import type { BoothsHost } from '../../src/game/stalls/booths';
 import type { MiniGame, MiniGameContext } from '../../src/minigames/types';
 import type { CharacterStore } from '../../src/state/store';
@@ -107,8 +109,11 @@ function rig(players: 1 | 2) {
       hint: 'keyboard' as const,
       devices: { keyboard: index > 0, mouse: index === 0, gamepad: false as const },
       view: { rect: { x: index * 640, y: 0, width: 640, height: 720 } },
-      tapNavigator: { cancel: () => undefined },
+      tapNavigator: { cancel: () => undefined, walkFor: () => undefined },
+      camera: new IsoCamera(),
       player: {
+        position: new Vector3(),
+        facing: 0,
         away: false,
         setAway(away: boolean) {
           this.away = away;
@@ -155,9 +160,17 @@ describe('with two players, a curtain game for each', () => {
     let ones = 0;
     booths.enter('dodgems', actors[1], () => (ones += 1));
     expect(ones, 'not by player one\'s way in').toBe(0);
-    expect(booths.at(1)?.active).toBe(true);
+    expect(booths.at(1)?.active, 'her curtain is not closing yet').toBe(false);
     expect(first.active, 'player one\'s host is not started').toBe(false);
-    expect(stalls.playedBy?.('dodgems')).toBe(actors[1]);
+    expect(stalls.playedBy?.('dodgems'), 'but the booth is hers already').toBe(actors[1]);
+    // Her own camera comes in on her at the door first (`session/doorShot.ts`), and she does not walk meanwhile.
+    const own = all[1]!.camera.targetZoom;
+    booths.control(0.35);
+    expect(booths.at(1)?.active).toBe(false);
+    expect(all[1]!.camera.targetZoom, 'close on her').toBeGreaterThan(own);
+    expect(all[1]!.screen.controlsTaken).toBe(true);
+    booths.control(0.36);
+    expect(booths.at(1)?.active, 'and then her curtain').toBe(true);
 
     // The same booth is first come, first served; another is free.
     booths.enter('dodgems', undefined, () => (ones += 1));
@@ -185,6 +198,7 @@ describe('with two players, a curtain game for each', () => {
     all[1]!.input.pressed.clear();
     await frames(() => booths.control(1 / 30), 3);
     expect(booths.at(1)?.active).toBe(false);
+    expect(all[1]!.camera.targetZoom, 'her camera is where she had it').toBeCloseTo(own, 5);
     expect(played.disposed).toBe(1);
     expect(all[1]!.screen.controlsTaken).toBe(false);
     expect(all[1]!.screen.ownShot).toBe(false);
@@ -251,7 +265,7 @@ describe('the same booth, pressed by both close together', () => {
     booths.enter('waterFight', actors[1], () => (started += 1));
     expect(booths.at(1)?.active ?? false, 'the other child is not let in meanwhile').toBe(false);
     booths.enter('dodgems', actors[1], () => (started += 1));
-    expect(booths.at(1)?.playing, 'but into another').toBe('dodgems');
+    expect(booths.playedBy('dodgems'), 'but into another').toBe(actors[1]);
     expect(started).toBe(0);
 
     // She turned away at the door (something else had her first): the booth is free again.

@@ -3,6 +3,7 @@ import { screens } from '../../core/input/Screens';
 import { MiniGameHost, type HostPlace } from '../../minigames/MiniGameHost';
 import type { Actor } from '../../world/players';
 import type { World } from '../../world/World';
+import { BoothDoorShot } from '../session/doorShot';
 import type { PlayerSession } from '../session/PlayerSession';
 import type { PlayerSessions } from '../session/PlayerSessions';
 import type { GameViews } from '../views/GameViews';
@@ -46,6 +47,10 @@ export class Booths {
   private readonly host: BoothsHost;
   /** A second child's own host, by her session's number. Empty with one player. */
   private readonly others: (MiniGameHost | undefined)[] = [];
+  /** A second child's way in through a booth's door, seen close, by her session's number. */
+  private readonly doors: (BoothDoorShot | undefined)[] = [];
+  /** The booth a second child pressed and is being let into: hers from the press, as {@link firstGoing} is player one's. */
+  private readonly going: (string | null)[] = [];
   /** Gives each playing child's controls back to the park (`ActorScreen.takeControls`). */
   private readonly gives: ((() => void) | undefined)[] = [];
   /**
@@ -90,7 +95,7 @@ export class Booths {
   playedBy(stallId: string): Actor | null {
     const { sessions, world } = this.host;
     if (this.firstGoing === stallId && this.host.goingIn()) return world.players.at(0);
-    for (let i = 0; i < sessions.all.length; i += 1) if (this.at(i)?.playing === stallId) return world.players.at(i);
+    for (let i = 0; i < sessions.all.length; i += 1) if (this.at(i)?.playing === stallId || (this.going[i] ?? null) === stallId) return world.players.at(i);
     return null;
   }
 
@@ -123,7 +128,8 @@ export class Booths {
   /**
    * **A child goes into a booth**: its chip, or its door. Player one's way
    * in is the game's own (`first`: the door's close shot, then her host); a
-   * second child's curtain closes over her own half at once. Refused while
+   * second child's is the same shot in her own half
+   * ({@link BoothDoorShot}), and then her curtain. Refused while
    * the other child is in this one, while she is in one already, or while a
    * ride has her.
    */
@@ -138,9 +144,13 @@ export class Booths {
     const session = host.sessions.at(by.index);
     if (!session || by.player.riding) return;
     const hers = (this.others[by.index] ??= this.hostFor(session));
-    if (hers.active) return;
-    session.tapNavigator.cancel();
-    hers.open(stallId);
+    if (hers.active || this.doors[by.index]?.goingIn) return;
+    const door = (this.doors[by.index] ??= new BoothDoorShot(session));
+    this.going[by.index] = stallId;
+    door.start(() => {
+      this.going[by.index] = null;
+      hers.open(stallId);
+    });
   }
 
   /** A second child's own host, and what keeps her still while she is in a game. */
@@ -174,8 +184,12 @@ export class Booths {
     for (let i = 1; i < all.length; i += 1) {
       const hers = this.others[i];
       if (!hers) continue;
-      if (!this.host.paused()) hers.update(dt);
-      this.hold(all[i]!, hers);
+      const door = this.doors[i];
+      if (!this.host.paused()) {
+        door?.update(dt, hers.frozen);
+        hers.update(dt);
+      }
+      this.hold(all[i]!, hers, door?.goingIn);
     }
   }
 
@@ -192,9 +206,9 @@ export class Booths {
   }
 
   /** A child in a game: her controls are the game's, her picture is her own, and nothing in the park is hers to press. */
-  private hold(session: PlayerSession, hers: MiniGameHost): void {
+  private hold(session: PlayerSession, hers: MiniGameHost, goingIn = false): void {
     const { index, screen, player } = session;
-    const playing = hers.active;
+    const playing = hers.active || goingIn;
     // Behind the curtain she is in the booth, not standing at it: the other child neither sees her nor
     // walks into her. Her pets go in with her. (Player one's line is `Game`'s to show, and asks `away`.)
     if (player.away !== hers.inside) {
