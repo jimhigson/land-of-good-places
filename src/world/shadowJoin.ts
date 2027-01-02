@@ -153,6 +153,9 @@ export function drawsNothing(a: ArrayLike<number>, o: number): boolean {
   return a[o] === 0 && a[o + 1] === 0 && a[o + 2] === 0 && a[o + 4] === 0 && a[o + 5] === 0 && a[o + 6] === 0 && a[o + 8] === 0 && a[o + 9] === 0 && a[o + 10] === 0;
 }
 
+/** The joined meshes in a scene: what three must come to last, when it draws a map of some of that scene alone. */
+export const joinedIn = (scene: Object3D): Object3D[] => scene.children.filter((child) => child instanceof JoinedShadow);
+
 const placed = new Matrix4();
 const instance = new Matrix4();
 

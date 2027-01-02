@@ -29,6 +29,8 @@ export const FAST_GAUGE = 1.1;
 export const FAST_RAIL_RADIUS = 0.07;
 export const FAST_SPINE_DROP = 0.32;
 export const FAST_SPINE_RADIUS = 0.15;
+/** The names of all that the track is drawn as: what its trains' headlights throw the shadow of. */
+export const FAST_TRACK_PARTS = ['fastCoaster:rails', 'fastCoaster:spine', 'fastCoaster:ties', 'fastCoaster:supports'] as const;
 
 /** The platform she boards from: its top over the rails, its edges across, its half-length. */
 export const FAST_DECK_RISE = 0.24;
