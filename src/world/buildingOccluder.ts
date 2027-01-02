@@ -176,7 +176,7 @@ export function buildingOccluder(root: Object3D): SightlineOccluder | null {
     return answer;
   };
 
-  const glass = new GlassFade(root);
+  const glass = new GlassFade(root, { keepsOutline: true });
   return {
     x,
     z,
