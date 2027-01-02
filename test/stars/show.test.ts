@@ -83,7 +83,7 @@ describe("the planetarium's show", () => {
     for (const [id, whose] of Object.entries(WHOSE)) {
       const people = traditionAt(SKY_PLACES[id as SkyPlaceId])?.people ?? null;
       if (whose === null) expect(people, id).toBeNull();
-      else expect(people, id).toContain(whose);
+      else expect(people ?? 'nobody', id).toContain(whose);
     }
     expect(Object.keys(WHOSE).sort()).toEqual(Object.keys(SKY_PLACES).sort());
     for (let latitude = -90; latitude <= 90; latitude += 1)
