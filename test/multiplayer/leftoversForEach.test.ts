@@ -224,4 +224,39 @@ describe('each child\'s own save', () => {
     expect(flagsOf(mine).reptileBabiesFound.size, 'and none of the finds').toBe(0);
     world.releaseVisitor(two);
   });
+
+  it('the books she has read are grey in her own picture, and bright in player one\'s', async () => {
+    const layout = await import('../../src/world/library/layout');
+    const { markBookRead } = await import('../../src/world/library/readBooks');
+    const { BOOKS } = await import('../../src/world/library/books');
+    await world.library.furnish();
+    const { LIBRARY_ORIGIN_X, LIBRARY_ORIGIN_Z, LIBRARY_FLOOR_Y, LIBRARY_DESK_STAND } = layout;
+    putIn(two, LIBRARY_ORIGIN_X + LIBRARY_DESK_STAND.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + LIBRARY_DESK_STAND.z);
+    world.library.requestEnter();
+    for (let i = 0; i < 3; i += 1) world.library.update(context());
+    expect(world.library.isInside(two) && world.library.playerIsInside, 'control: both are in the library').toBe(true);
+    const room = (world.library as unknown as { room: { shelfBooks: { book: { id: string }; setRead(read: boolean): void }[] } }).room;
+    const placed = room.shelfBooks[0]!;
+    const book = BOOKS.find((each) => each.id === placed.book.id)!;
+    markBookRead(book, hers);
+    // Seen red filing it in `gameStore`: "expected false to be true".
+    expect(hers.get().collection[`book.${book.id}`]?.discovered === true, 'filed in her save').toBe(true);
+    expect(Object.keys(mine.get().collection).some((id) => id.includes(book.id)), 'not in player one\'s').toBe(false);
+    let shown: boolean | null = null;
+    const own = placed.setRead;
+    placed.setRead = (read) => {
+      shown = read;
+      own(read);
+    };
+    world.library.update(context());
+    expect(shown, 'the frame\'s shelves are player one\'s: bright').toBe(false);
+    world.library.booksInPicture(0);
+    expect(shown, 'her picture: bright').toBe(false);
+    world.library.booksInPicture(1);
+    // Seen red without `booksInPicture`: "expected false to be true".
+    expect(shown, 'the other child\'s picture: grey').toBe(true);
+    world.library.booksInPicture(null);
+    expect(shown, 'and put back after the last picture').toBe(false);
+    world.releaseVisitor(two);
+  });
 });

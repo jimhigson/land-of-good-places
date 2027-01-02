@@ -75,6 +75,8 @@ export function worldScope(host: WorldScopeHost): ViewScope {
       snowOnTopsInPicture(room);
       // The planetarium's lights are down only for a child who is watching its show.
       world.planetarium.lightsInPicture(index);
+      // The library's books are grey where the child whose picture it is has read them.
+      world.library.booksInPicture(index);
     },
     leave(): void {
       world.drawnSpaces.drawOnly(null);
@@ -82,6 +84,7 @@ export function worldScope(host: WorldScopeHost): ViewScope {
       world.bulbLight.useRig(false);
       snowOnTopsInPicture(false);
       world.planetarium.lightsInPicture(null);
+      world.library.booksInPicture(null);
     },
   };
 }

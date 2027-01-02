@@ -1375,10 +1375,45 @@ export class Library implements GameSystem, VisitorHost {
     if (context.input.justPressed('jump')) this.standUp();
   }
 
-  /** Every book she has read to its end stands grey with its ribbon, from the frame its bookmark is filed. */
-  private dressBooks(room: FurnishedRoom): void {
-    const state = gameStore.get();
+  /**
+   * Every book she has read to its end stands grey with its ribbon, from the frame its bookmark is filed.
+   * `reader`: whose save is asked. The frame's is player one's while she is in the room, else the first child who is.
+   */
+  private dressBooks(room: FurnishedRoom, reader: Pick<typeof gameStore, 'get'> = this.frameReader()): void {
+    const state = reader.get();
     for (const placed of room.shelfBooks) placed.setRead(isBookRead(state, placed.book.id));
+  }
+
+  /** Whose read books the shelves show between pictures: player one's while she is in, else the first child's who is. */
+  private frameReader(): Pick<typeof gameStore, 'get'> {
+    const all = this.players?.all;
+    if (!all || this.playerIsInside) return gameStore;
+    for (let i = 1; i < all.length; i += 1) if (this.isInside(all[i]!.player)) return all[i]!.store;
+    return gameStore;
+  }
+
+  /** The shelves were dressed for one picture's child ({@link booksInPicture}), and not yet put back. */
+  private dressedForPicture = false;
+
+  /**
+   * **The books each child has read are grey in her own picture** (two
+   * players, each with her own save): before picture `index` is drawn the
+   * shelves are dressed from its child's save, if she is in the room, and
+   * `null`, after the last, puts them back as the frame left them. A book
+   * both have read, or neither, is not touched (`setRead` keeps what it
+   * shows). In one shared picture the frame's reader stands ({@link frameReader}).
+   */
+  booksInPicture(index: number | null): void {
+    const { room } = this;
+    if (!room) return;
+    const actor = index === null ? null : (this.players?.at(index) ?? null);
+    if (actor && this.isInside(actor.player)) {
+      this.dressedForPicture = true;
+      this.dressBooks(room, actor.store);
+    } else if (this.dressedForPicture && index === null) {
+      this.dressedForPicture = false;
+      this.dressBooks(room);
+    }
   }
 
   /**

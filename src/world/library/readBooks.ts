@@ -39,15 +39,17 @@ export const BIG_READER_SECRET_ID = 'secret.bigReader';
  * `BOOKS` holds under its id (a check's fixture, opened straight into the
  * reader) is ignored, so it can never leave a bookmark for a book that is not
  * on a shelf. The dragon's long book is filed too, and has no part in Big reader.
+ *
+ * `store`: whose save it is filed in, with two players: the child who read it. Player one's where none is given.
  */
-export function markBookRead(book: LibraryBook): void {
+export function markBookRead(book: LibraryBook, store: Pick<typeof gameStore, 'get' | 'collect' | 'quietly'> = gameStore): void {
   if (bookById(book.id) !== book) return;
   const id = bookCollectionId(book.id);
-  if (gameStore.get().collection[id]?.discovered !== true) gameStore.collect(id, book.title, 'book', 'shelf');
+  if (store.get().collection[id]?.discovered !== true) store.collect(id, book.title, 'book', 'shelf');
   // Asked on every chapter book's finish, a re-read included, rather than only
   // on a first one: a card that was ever missed is handed over the next time
   // she finishes one, and `discoverSecret` is idempotent.
-  if (book.kind === 'chapter' && !book.long && bigReaderEarned(gameStore.get())) discoverSecret(BIG_READER_SECRET_ID);
+  if (book.kind === 'chapter' && !book.long && bigReaderEarned(store.get())) discoverSecret(BIG_READER_SECRET_ID, store);
 }
 
 /** True once `bookId` has been read to the end on this save. */
