@@ -134,7 +134,8 @@ export class PlayerMenus {
     // Whose book is open, over her own half: they are not one picture then either, so nobody is under it.
     let reading = cuteODex.isOpen;
     for (const child of this.children) reading ||= child.dex.isOpen;
-    views.panelOpen = reading;
+    // The same for a face paint picker, either child's, at the park's stall or the Penguin House's.
+    views.panelOpen = reading || this.host.world.facePaintStall.pickerOpen;
     // Each map names its own child's buttons (the F or X on its list), or none for a mouse: it is not in her pane.
     parkMap.hintsFor(sessions.first.hint);
   }
@@ -261,7 +262,9 @@ export class ChildMenus {
         if (input.justPressed('menu') || input.justPressed('cancel') || input.justPressed('jump')) whatsNew.close();
       }
       // Her pause button carries on from a pause a pause button made; a park something else stopped (player one's book) is not hers to start.
-      else if (input.justPressed('menu') && realPause.holder >= 0) realPause.toggle(this.session.index);
+      // That press was the pause button's and nothing else's: the same Escape is her way off a ride and out of a
+      // game, which are asked later this frame of a park that is no longer stopped (`RideScreens.showOther`).
+      else realPause.carryOn(this.session.index, input);
       this.shareUse();
       return;
     }

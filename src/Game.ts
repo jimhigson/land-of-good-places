@@ -2731,6 +2731,9 @@ export class Game {
       this.world.hotel.stopWatchingTv();
       return;
     }
+    // Two children, and the park was stopped by a pause button: her own carries on (the card says so), and that
+    // press does not end her ride as well. With one player the button is as it was.
+    if (this.sessions.all.length > 1 && realPause.carryOn(0, input)) return;
     const ride = leave ? this.endableRide() : null;
     if (ride) {
       // "Let me off", as the ✕ on the screen says too. Jim, 17

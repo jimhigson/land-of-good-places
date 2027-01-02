@@ -64,6 +64,42 @@ describe('the real pause', () => {
     expect(realPause.holder).toBe(-1);
     gameStore.setPaused(false);
   });
+
+  /**
+   * Played, 2 Jan 2027: player one paused the park while player two was on
+   * the Rail Race; player two's one Escape carried on, as the card told her
+   * to, and the same Escape threw her off the ride (it is her way off one,
+   * asked later in the frame, by when the park was running again).
+   *
+   * **Seen red** without the swallow in `carryOn`: "her press is for nothing
+   * else this frame: expected true to be false".
+   */
+  it("a child's press that carries on is for nothing else: it does not end her ride as well", () => {
+    /** Her controls for one frame, with `menu` and `cancel` both just down: Escape. */
+    const controls = () => {
+      let down = true;
+      return { justPressed: (action: string) => down && (action === 'menu' || action === 'cancel'), swallow: () => void (down = false) };
+    };
+    // Running: her press is not a carrying on, and is left for whoever it is for (her ride, her own pause).
+    const walking = controls();
+    expect(realPause.carryOn(1, walking)).toBe(false);
+    expect(walking.justPressed('menu')).toBe(true);
+    expect(gameStore.get().paused).toBe(false);
+    // Player one stops the park; player two carries on.
+    realPause.toggle(0);
+    const riding = controls();
+    expect(realPause.carryOn(1, riding)).toBe(true);
+    expect(gameStore.get().paused).toBe(false);
+    expect(riding.justPressed('menu'), 'her press is for nothing else this frame').toBe(false);
+    expect(riding.justPressed('cancel')).toBe(false);
+    // A park something else stopped is not hers to start, and her press is left alone.
+    gameStore.setPaused(true);
+    const other = controls();
+    expect(realPause.carryOn(1, other)).toBe(false);
+    expect(gameStore.get().paused).toBe(true);
+    expect(other.justPressed('menu')).toBe(true);
+    gameStore.setPaused(false);
+  });
 });
 
 describe("a child's map divides her own half again", () => {

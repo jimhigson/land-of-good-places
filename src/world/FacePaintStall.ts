@@ -298,7 +298,16 @@ export class FacePaintStall implements GameSystem {
 
   /** Somebody is at the stall: any child's picker is up, or the painter is painting. */
   private get inUse(): boolean {
-    if (this.paintingStartedAt !== null || this.firstPanel()?.isOpen) return true;
+    return this.paintingStartedAt !== null || this.pickerOpen;
+  }
+
+  /**
+   * Some child's picker is up. With two players it is over her own half of
+   * the screen, so the two are not one picture meanwhile (`PlayerMenus.control`):
+   * the other child would be standing under it.
+   */
+  get pickerOpen(): boolean {
+    if (this.firstPanel()?.isOpen) return true;
     for (const hers of this.others.values()) if (hers.panel?.isOpen) return true;
     return false;
   }

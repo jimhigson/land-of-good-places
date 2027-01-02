@@ -115,7 +115,7 @@ export class GameViews {
 
   /**
    * **A child has something of her own open over her own half** (her
-   * Cute-o-dex, its prize): the two are not one picture while she has, or it
+   * Cute-o-dex, its prize, her face paint picker): the two are not one picture while she has, or it
    * would lie over half of a picture both are in, and the other child could
    * be standing under it. Said every frame by whoever owns those
    * (`game/menus/PlayerMenus.ts`).

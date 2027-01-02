@@ -1,3 +1,4 @@
+import type { ControlGate, PlayerControls } from '../../core/input/PlayerControls';
 import { gameStore } from '../../state';
 
 /**
@@ -17,6 +18,21 @@ export const realPause = {
     const stops = !gameStore.get().paused;
     gameStore.setPaused(stops);
     this.by = stops ? index : -1;
+  },
+
+  /**
+   * **Player `index`'s pause press, in a park a pause button stopped**: it
+   * carries on, as the card over it says, and that press is for nothing
+   * else. The same button is her way off a ride and out of a game, which are
+   * asked later in the frame of a park that is by then running again: her
+   * one Escape carried on *and* threw her off the Rail Race. True if it did.
+   * A park something else stopped (player one's book) is not hers to start.
+   */
+  carryOn(index: number, input: Pick<PlayerControls, 'justPressed'> & Pick<ControlGate, 'swallow'>): boolean {
+    if (!gameStore.get().paused || this.holder < 0 || !input.justPressed('menu')) return false;
+    this.toggle(index);
+    input.swallow();
+    return true;
   },
 
   /** Who the stopped park was stopped by, or -1: not stopped, or stopped by something that is not a pause button. */
