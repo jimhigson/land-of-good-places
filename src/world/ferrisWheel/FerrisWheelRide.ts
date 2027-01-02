@@ -274,7 +274,7 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
   private litUp = 0;
   private skyLight: HemisphereLight | null = null;
   /** What each rider's screen is told of it (`rides/aboard.ts`). */
-  private readonly seats: { readonly of: Actor; readonly note: Boarding; readonly give: (() => void) | null }[] = [];
+  private readonly seats: { readonly rider: Actor; readonly note: Boarding; readonly give: (() => void) | null }[] = [];
   /** What each picture has of the park and its sky. Made when a second child is in the park. */
   private share: WheelShare | null = null;
   /** A second car in the air at once, for a child after the first who chose another kind. Made when first wanted. */
@@ -617,12 +617,12 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
   private tellScreens(): void {
     if (!this.share) return;
     const camera = this.rideView?.camera ?? null;
-    for (const of of [this.by, this.mate]) {
-      if (!of) continue;
+    for (const rider of [this.by, this.mate]) {
+      if (!rider) continue;
       const note: Boarding = { camera, vehicle: this, showsHer: false, end: () => this.leave(), fit: (shape) => this.fitTo(shape), ...(this.mate && camera ? { outside: camera } : {}) };
       // A child after the first has no router for her use button: for as long as she rides it is a wave, and "yes, take me back" at the end.
-      const give = of.index > 0 ? (of.screen?.takeControls({ press: () => (this.cardDismissable ? this.dismissCard() : this.cardTime < 0 && this.waveAhead()) }) ?? null) : null;
-      this.seats.push({ of, note: aboard.board(of, note), give });
+      const give = rider.index > 0 ? (rider.screen?.takeControls({ press: () => (this.cardDismissable ? this.dismissCard() : this.cardTime < 0 && this.waveAhead()) }) ?? null) : null;
+      this.seats.push({ rider, note: aboard.board(rider, note), give });
     }
   }
 
@@ -1190,8 +1190,8 @@ export class FerrisWheelRide implements GameSystem, SharedFlight {
       }
       this.mate.player.endRide({ x: mx, y: terrainHeight(mx, mz), z: mz, facing });
     }
-    for (const { of, note, give } of this.seats) {
-      aboard.leave(of, note);
+    for (const { rider, note, give } of this.seats) {
+      aboard.leave(rider, note);
       give?.();
     }
     this.seats.length = 0;
