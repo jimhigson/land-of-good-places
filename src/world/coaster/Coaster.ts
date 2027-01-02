@@ -51,6 +51,7 @@ import { stationRoute, stationWorld } from './stationWorld';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
 import { PerPlayer, type Actor, type ParkPlayers } from '../players';
 import { aboard, lookWith, Riders, type Boarding } from '../rides/aboard';
+import { Passenger } from '../rides/passenger';
 import { movesUp } from '../moveUp';
 import { pressAction, type InteractZone } from '../interact';
 import type { ModelThing } from '../../ui/thingIcon';
@@ -309,6 +310,8 @@ const LAND_IN_FROM_THE_EDGE = 0.85;
 
 /** With her head turned this far by herself, radians, she is looking at something else, and is left to. */
 const HER_OWN_LOOK = [0.12, 0.35] as const;
+/** How long her train waits in the station for the other child, stood on the entry platform, to get in behind her, seconds. */
+const FRIEND_WAIT = 12;
 /** How near the car a tap must land to pick it, metres — about its length. */
 const OFFER_PICK_RADIUS = 2.4;
 /**
@@ -468,7 +471,7 @@ export class Coaster implements GameSystem {
    * gives way to the chip.
    */
   private readonly platformRide: PlatformWaitRide = {
-    onPlatform: (player) => this.herOnPlatform('entry', player) && !this.offeredCar(player),
+    onPlatform: (player) => this.herOnPlatform('entry', player) && !this.offeredCar(player) && !this.mayJoin(player),
     tryBoard: () => false,
   };
   /**
@@ -544,6 +547,15 @@ export class Coaster implements GameSystem {
   private boarding: Boarding | null = null;
   /** A child after the first's own view from the seat, made the first time she rides. */
   private readonly otherViews = new PerPlayer(() => this.makeView());
+
+  /**
+   * **The other child, in the seat behind her** (two playing): both in one
+   * train is one picture of both from outside. With two playing that seat is
+   * always the other child's, and each one's pets ride in her backpack.
+   */
+  private friend: Passenger | null = null;
+  /** The train {@link friend} is in: hers still if the first child gets off and she rides on. */
+  private friendsCar: Car | null = null;
 
   /** The child it has, or the one asking, or else player one. */
   private get player(): Player | null {
@@ -832,7 +844,14 @@ export class Coaster implements GameSystem {
   }
 
   /** Whoever rides the coaster is held by this — and let go by arriving back now. */
-  private readonly holder: RideHolder = {
+  private get holder(): RideHolder {
+    return this.who.shared ? this.withFriend : this.withPet;
+  }
+
+  /** With two playing the seat behind her is the other child's: her pets ride in her backpack. */
+  private readonly withFriend: RideHolder = { holding: 'the coaster', letGo: () => this.letHerOff(), companion: 'in her backpack' };
+
+  private readonly withPet: RideHolder = {
     holding: 'the coaster',
     letGo: () => this.letHerOff(),
     // Her companion rides on the back seat behind her
@@ -1174,9 +1193,12 @@ export class Coaster implements GameSystem {
    * the car herself ({@link interactZones}).
    */
   requestBoard(by?: Actor): boolean {
-    // First come, first served: it has one child at a time.
+    // The other child is in a train still standing in the station: into the seat behind her.
+    const beside = this.who.or(by);
+    if (beside && this.roomBeside(beside, false)) return this.sitBeside(beside);
+    // Else first come, first served.
     if (this.riding || this.move || this.rider) return false;
-    this.asking = this.who.or(by);
+    this.asking = beside;
     if (!this.player) return false;
     if (this.stationPose && !this.herOnPlatform('entry')) {
       const spot = this.entrySpot(this.doorAt);
@@ -1239,7 +1261,8 @@ export class Coaster implements GameSystem {
    * says she is waiting for one.
    */
   interactZones(by?: Actor): InteractZone[] {
-    const car = this.offeredCar(this.who.or(by)?.player ?? null);
+    const asks = this.who.or(by);
+    const car = this.offeredCar(asks?.player ?? null) ?? (asks && this.roomBeside(asks, true) ? this.herCar : null);
     const pose = this.stationPose;
     const frame = this.stationFrame;
     if (!car || !pose || !frame) return [];
@@ -1292,6 +1315,61 @@ export class Coaster implements GameSystem {
     const her = this.who.or(by);
     const car = this.offeredCar(her?.player ?? null);
     if (car && her) this.seatHer(car, her);
+    else if (her && this.roomBeside(her, true)) this.sitBeside(her);
+  }
+
+  /**
+   * May `her` sit behind the child riding? Two playing, the seat free, their
+   * train still standing in the station, and (`onDeck`) her on the entry
+   * platform beside it.
+   */
+  private roomBeside(her: Actor, onDeck: boolean): boolean {
+    const car = this.herCar;
+    if (!this.who.shared || !this.riding || !car || car.phase !== 'station' || this.friend || her === this.rider || her.player.riding) return false;
+    return !onDeck || this.herOnPlatform('entry', her.player);
+  }
+
+  /** Is the seat behind the child riding there for `player` to take? Then she is not waiting for a car. */
+  private mayJoin(player: Player): boolean {
+    const her = this.who.shared ? (this.who.players?.of(player) ?? null) : null;
+    return her !== null && this.roomBeside(her, true);
+  }
+
+  /** Into the seat behind the child riding: carried with her train, and put down by the cars' door as she is. */
+  private sitBeside(her: Actor): boolean {
+    const car = this.herCar;
+    if (!car) return false;
+    car.seats[1] = 'companion';
+    this.friendsCar = car;
+    this.friend = new Passenger(her, {
+      holding: 'the Skyride, behind the other child',
+      vehicle: car,
+      seat: (at, turn) => {
+        this.seatAt(car, 1, at);
+        return this.seatTurn(car, 1, turn);
+      },
+      exit: () => {
+        const door = this.door(this.doorAt);
+        if (door) return { x: door.at.x, y: door.at.y, z: door.at.z, facing: door.facing };
+        const { exitX: x, exitZ: z } = this.options.plan;
+        return { x, y: terrainHeight(x, z), z, facing: 0 };
+      },
+      left: () => {
+        // Her seat is the crowd's again, unless the first child is still in the train (then it is kept for nobody).
+        if (car !== this.herCar && car.seats[1] === 'companion') car.seats[1] = 'empty';
+        this.friend = null;
+        this.friendsCar = null;
+      },
+    });
+    return true;
+  }
+
+  /** Is the other child on the entry platform, with the seat behind the one riding still free? Her train waits a little for her. */
+  private friendComing(car: Car): boolean {
+    if (!this.who.shared || this.friend || car !== this.herCar || car.dwell > FRIEND_WAIT) return false;
+    const all = this.who.all;
+    for (let i = 0; i < all.length; i += 1) if (all[i] !== this.rider && this.herOnPlatform('entry', all[i]!.player)) return true;
+    return false;
   }
 
   /**
@@ -1398,7 +1476,8 @@ export class Coaster implements GameSystem {
     this.asking = null;
     if (!this.player) return;
     car.seats[0] = 'her';
-    if (car.seats[1] === 'empty' && this.petRides()) car.seats[1] = 'companion';
+    // With two playing the seat behind her is kept for the other child.
+    if (car.seats[1] === 'empty' && (this.who.shared || this.petRides())) car.seats[1] = 'companion';
     // Beside her first, then each car's front row behind, then their back rows.
     const order: number[] = [1];
     for (let row = 0; row < SEAT_Z.length; row += 1) {
@@ -1446,7 +1525,8 @@ export class Coaster implements GameSystem {
     if (car) {
       for (let i = 0; i < car.seats.length; i += 1) {
         const seat = car.seats[i];
-        if (seat === 'her' || seat === 'companion') car.seats[i] = 'empty';
+        // The other child rides on in the seat behind: it stays hers.
+        if (seat === 'her' || (seat === 'companion' && car !== this.friendsCar)) car.seats[i] = 'empty';
       }
     }
     if (!this.riding || !this.player) return;
@@ -1657,6 +1737,7 @@ export class Coaster implements GameSystem {
       seat.addScaledVector(down, -CART_RIDER_DROP);
       if (!this.stepIn(dt, seat, car)) this.player.setRideFrame(seat, car.body.quaternion, car.yaw);
     }
+    this.friend?.carry();
     this.stepOut(dt);
   }
 
@@ -1777,7 +1858,7 @@ export class Coaster implements GameSystem {
     if (car !== this.herCar && movesUp({ behind, waited, boarding, offered: this.offeredFor })) return gap >= MOVE_UP_GAP;
     if (this.offeredFor !== null || gap < DISPATCH_GAP) return false;
     if (car.seats.includes('off') || car.seats.includes('claimed')) return false;
-    if (car === this.herCar) return !(this.riders?.fillPending ?? false);
+    if (car === this.herCar) return !(this.riders?.fillPending ?? false) && !this.friendComing(car);
     return car.dwell >= STATION_DWELL && this.sinceDispatch >= this.headway;
   }
 
@@ -1825,6 +1906,11 @@ export class Coaster implements GameSystem {
     car.dwell = 0;
     car.held = 0;
     for (let i = 0; i < car.seats.length; i += 1) if (car.seats[i] === 'aboard') car.seats[i] = 'off';
+    // Home: the child in the seat behind is out by the door, whether or not the first is still aboard.
+    if (car === this.friendsCar) {
+      this.placeCar(car);
+      this.friend?.off();
+    }
     if (car === this.herCar) {
       this.placeCar(car);
       this.homeHer(car);
@@ -2116,6 +2202,7 @@ export class Coaster implements GameSystem {
   }
 
   dispose(): void {
+    this.friend?.off();
     this.rideView?.dispose();
     this.platformWait?.dispose();
     if (this.riders) {

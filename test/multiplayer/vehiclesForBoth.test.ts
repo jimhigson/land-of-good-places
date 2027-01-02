@@ -148,3 +148,54 @@ describe('a big ride (the rollercoaster, the log flume), both children in one tr
     expect(one.riding).toBe(false);
   });
 });
+
+describe('the Skyride, both children in one train', () => {
+  const run = (until: () => boolean, seconds: number): boolean => {
+    for (let t = 0; t < seconds; t += DT) {
+      if (until()) return true;
+      world.rideLifts.update(DT);
+      world.coaster.update(frame());
+    }
+    return until();
+  };
+
+  it('the second to ask sits behind the first in the same train; she gets off and the first rides on', () => {
+    // Seen red with `Coaster.requestBoard` refusing while it has a child (no `roomBeside`):
+    // "she sits behind her: expected false to be true".
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    expect(world.coaster.requestBoard(first)).toBe(true);
+    expect(run(() => one.riding, 300), 'player one is in').toBe(true);
+    expect(world.coaster.requestBoard(second), 'she sits behind her').toBe(true);
+    expect(two.riding).toBe(true);
+    expect(aboard.of(second)!.vehicle, 'the same vehicle: one picture').toBe(aboard.of(first)!.vehicle);
+    run(() => false, 20);
+    expect(one.riding && two.riding, 'both still aboard, going round').toBe(true);
+    const apart = one.position.distanceTo(two.position);
+    expect(apart, 'a seat each').toBeGreaterThan(0.4);
+    expect(apart, 'in the same car').toBeLessThan(2.5);
+    aboard.of(second)!.end();
+    expect(two.riding, 'she is off').toBe(false);
+    expect(one.riding, 'player one rides on').toBe(true);
+    world.coaster.endRide();
+    expect(one.riding).toBe(false);
+  });
+
+  it('the first gets off and the second rides on home, and is put down by the door', () => {
+    // Seen red with nothing putting her down as her train comes home (no `friend.off()` in `arrive`):
+    // "put down when her train is home: expected true to be false".
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    expect(run(() => world.coaster.requestBoard(second), 300)).toBe(true);
+    expect(run(() => two.riding, 300)).toBe(true);
+    expect(world.coaster.requestBoard(first), 'player one sits behind her').toBe(true);
+    run(() => false, 20);
+    aboard.of(second)!.end();
+    expect(two.riding).toBe(false);
+    expect(one.riding, 'she rides on').toBe(true);
+    expect(run(() => !one.riding, 600), 'put down when her train is home').toBe(true);
+    expect(aboard.of(first)).toBeNull();
+    const door = world.coaster.doorSpot();
+    if (door) expect(Math.hypot(one.position.x - door.x, one.position.z - door.z), 'by the door').toBeLessThan(3);
+  });
+});

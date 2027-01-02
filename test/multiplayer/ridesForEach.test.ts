@@ -211,7 +211,7 @@ describe('the Skyride, for either child', () => {
     expect(one.riding).toBe(false);
     expect(world.coaster.isRiding, 'it is not player one who rides').toBe(false);
     expect(aboard.of(second), 'her screen is told').not.toBeNull();
-    expect(world.coaster.requestBoard(first), 'one child at a time').toBe(false);
+    // Player one, away from the platform, is not offered it. (Behind her in the same train: `vehiclesForBoth.test.ts`, branch mp/s3-vehicles.)
     expect(world.coaster.interactZones(first)).toEqual([]);
     run(() => false, 5);
     aboard.of(second)!.end();
