@@ -10,7 +10,7 @@ import {
 import type { TrainRoute } from './route';
 import { TRACK_CLEARANCE } from './route';
 import type { Bridge } from './bridges';
-import { BETWEEN_PLATFORMS, FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
+import { BETWEEN_PLATFORMS, CAP_OPEN, FENCE_HALF_THICKNESS, FENCE_OFFSET, FENCE_SEAM_MARGIN, STATION_GAP } from './clearance';
 import { COPLANAR_SEAM_BAND, PLAYER_RADIUS } from '../../core/constants';
 import type { Physics } from '../../physics/Physics';
 import { PALETTE } from '../../core/palette';
@@ -511,14 +511,14 @@ export function buildRailFence(
   /**
    * A box end cap crosses the track, and the train drives through it four
    * times a lap — so the *visible* rail is two short stubs flanking the rails
-   * with the middle left open, and each stub is solid as it is drawn. The
-   * middle is open to her, as it looks (and so is a way off the line, along
-   * the track to the platform): only the router's closure spans it.
+   * with the middle left open, and each stub is solid as it is drawn. A
+   * barrier shuts the middle while no train is near (`barrier.ts`), which she
+   * hops like the fence; the router's closure spans it always.
    */
   const cap = (a: Post, b: Post) => {
     linkClosure(a, b, FENCE_HALF_THICKNESS);
     const span = Math.hypot(b.x - a.x, b.z - a.z);
-    const stub = Math.max(0, span / 2 - 1.1) / span; // fraction of the way in
+    const stub = Math.max(0, span / 2 - CAP_OPEN) / span; // fraction of the way in
     for (const [from, to] of [
       [a, groundAt(a.x + (b.x - a.x) * stub, a.z + (b.z - a.z) * stub)],
       [b, groundAt(b.x + (a.x - b.x) * stub, b.z + (a.z - b.z) * stub)],
