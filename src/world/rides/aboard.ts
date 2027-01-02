@@ -34,6 +34,14 @@ export interface Boarding {
    * rig stands. Without it the camera's aspect alone is set.
    */
   fit?(shape: number): void;
+  /**
+   * The ride's own view of **everybody aboard {@link vehicle}, from outside**,
+   * for the one picture two children in it share. Without one, player one's
+   * follow camera is that picture.
+   */
+  outside?: PerspectiveCamera;
+  /** She is in a seat of a vehicle another child's ride is running (`passenger.ts`): the game is not showing her this ride itself. */
+  passenger?: true;
 }
 
 /**

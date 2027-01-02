@@ -54,6 +54,8 @@ export class RideShots {
   private readonly shots: readonly RideShot[];
   /** Only her own eyes: a selfie is being taken through them. */
   eyesOnly = false;
+  /** Never her own eyes: two children are in the train, and the one picture of both is from outside. The eyes' shots look back at the two of them. */
+  outsideOnly = false;
   private readonly subject: ShotSubject;
   private now: RideShot;
   private width = 1;
@@ -73,7 +75,7 @@ export class RideShots {
   }
 
   get view(): ShotView {
-    return this.now.view;
+    return this.outsideOnly && this.now.view === 'eyes' ? 'her' : this.now.view;
   }
 
   resize(width: number, height: number): void {
@@ -86,6 +88,7 @@ export class RideShots {
   /** She has just sat down: from the first shot, looking ahead. */
   begin(): void {
     this.eyesOnly = false;
+    this.outsideOnly = false;
     this.now = this.shots[0]!;
     this.eyes.board();
     this.eyes.point(0, -0.05);
@@ -108,12 +111,13 @@ export class RideShots {
     // Her eyes follow her thumb in every view, so the way she was looking is kept across a cut.
     this.eyes.update(dt, elapsed);
     let fov: number;
-    if (now.view === 'eyes') {
+    const { view } = this;
+    if (view === 'eyes') {
       const eyes = this.eyes.camera;
       eyes.getWorldPosition(camera.position);
       eyes.getWorldQuaternion(camera.quaternion);
       fov = EYES_FOV + SPEED_FOV * Math.min(1, Math.max(0, speed - 5) / (FULL_SPEED - 5));
-    } else if (now.view === 'her') {
+    } else if (view === 'her') {
       car.updateWorldMatrix(true, false);
       car.localToWorld(camera.position.fromArray(subject.herEye));
       car.localToWorld(this.aim.fromArray(subject.herAim));
@@ -134,7 +138,7 @@ export class RideShots {
       fov = Math.min(OUTSIDE_FOV_MAX, Math.max(OUTSIDE_FOV_MIN, held));
     }
     // Within a shot the first person lens eases; the others' own reckoning is already smooth.
-    this.fov = now.view === 'eyes' && dt > 0 ? damp(this.fov < EYES_FOV ? EYES_FOV : this.fov, fov, 0.2, dt) : fov;
+    this.fov = view === 'eyes' && dt > 0 ? damp(this.fov < EYES_FOV ? EYES_FOV : this.fov, fov, 0.2, dt) : fov;
     fitCameraToViewport(camera, this.fov, this.width, this.height);
     camera.updateMatrixWorld();
   }

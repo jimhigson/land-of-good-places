@@ -1,0 +1,150 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FrameContext } from '../../src/core/types';
+import type { Player } from '../../src/entities/Player';
+import type { Actor, ActorParts } from '../../src/world/players';
+import type { SpaceTransitionControls } from '../../src/world/SpaceManager';
+import type { World } from '../../src/world/World';
+
+/**
+ * **Both children in one vehicle** (branch `mp/s3-vehicles`; Jim, 1 Jan 2027:
+ * *"Both in the same vehicle: full screen, outside view of both"*, and no
+ * release until *"both players [can] do everything in their split"*).
+ *
+ * The real park, headless, with two real `Player`s, as
+ * `ridesForEach.test.ts` builds it. Nobody may be left stuck: every case
+ * ends with both children on their feet.
+ *
+ * **Seen red** (2 Jan 2027, park 5), each by breaking its clause; the
+ * messages are beside each test.
+ */
+
+let world: World;
+let one: Player;
+let two: Player;
+let first: Actor;
+let second: Actor;
+let aboard: typeof import('../../src/world/rides/aboard').aboard;
+let terrainHeight: (x: number, z: number) => number;
+
+const DT = 1 / 30;
+let elapsed = 0;
+/** What her own controls say this frame: set by a test, read by the ride. */
+const pressed = new Set<string>();
+const idle = { setMouseCaptureActive: () => {}, isDown: () => false, anyPress: false, pointerPress: null, justPressed: () => false, moveX: 0, moveY: 0, peekX: 0, peekY: 0 };
+const hers = { justPressed: (action: string) => pressed.has(action), isDown: () => false, anyPress: false, pointerPress: null, moveX: 0, moveY: 0, peekX: 0, peekY: 0 };
+
+function frame(): FrameContext {
+  elapsed += DT;
+  return { dt: DT, elapsed, frame: 0, playerPosition: one.position, cameraForward: { x: 0, y: 0, z: -1 }, input: idle } as unknown as FrameContext;
+}
+
+/** Stands `player` at (x, y, z) on foot, as a put-down does. */
+function stand(player: Player, x: number, z: number, y = terrainHeight(x, z)): void {
+  if (player.riding) player.endRide({ x, y, z });
+  player.teleportTo(x, y, z, 0);
+}
+
+beforeAll(async () => {
+  const BUILT_PARKS = '../../scripts/lib/builtParks.mts';
+  const { builtParkFileOf } = (await import(/* @vite-ignore */ BUILT_PARKS)) as {
+    builtParkFileOf: (root: string, seed: number, env: Readonly<Record<string, string | undefined>>) => unknown;
+  };
+  (globalThis as { __LGP_RESOLVE_PARK_FILE__?: (seed: number) => unknown }).__LGP_RESOLVE_PARK_FILE__ = (asked) =>
+    builtParkFileOf(new URL('../..', import.meta.url).pathname.replace(/\/$/, ''), asked, process.env);
+  const HEADLESS_CANVAS = '../../scripts/headless-canvas.mjs';
+  await import(/* @vite-ignore */ HEADLESS_CANVAS);
+  await import('../../procgen/install.ts');
+  const HARNESS = '../../scripts/park-harness.mts';
+  const { buildHeadlessPark } = (await import(/* @vite-ignore */ HARNESS)) as { buildHeadlessPark: () => { world: World } };
+  const { Vector3 } = await import('three');
+  const { IsoCamera } = await import('../../src/core/IsoCamera');
+  const { Player: PlayerClass } = await import('../../src/entities/Player');
+  const { guestProfile } = await import('../../src/state/profile');
+  aboard = (await import('../../src/world/rides/aboard')).aboard;
+  terrainHeight = (await import('../../src/world/terrain')).terrainHeight;
+
+  world = buildHeadlessPark().world;
+  one = new PlayerClass(world.physics, new IsoCamera(), new Vector3(0, 0, 0));
+  two = new PlayerClass(world.physics, new IsoCamera(), new Vector3(30, 0, 30), guestProfile(2).store);
+  world.attachPlayer(one);
+  const doors: SpaceTransitionControls = { cancelWalk: () => {}, snapCamera: () => {}, iris: (midpoint) => midpoint() };
+  world.attachVisitor(two, doors);
+  first = world.players.first;
+  second = world.players.of(two)!;
+  world.players.seat(second, { store: guestProfile(2).store, controls: hers, walkTo: () => false } as unknown as ActorParts);
+  stand(one, 3, 4);
+  stand(two, 30, 30);
+}, 120_000);
+
+
+describe('a big ride (the rollercoaster, the log flume), both children in one train', () => {
+  it('the second to ask sits beside the first in the same train, and each gets off for herself', () => {
+    // Seen red with `ThrillRide.board` refusing a second child ("if (this.riding) return false"):
+    // "she sits beside her: expected false to be true".
+    expect(world.thrillRides.length).toBeGreaterThan(0);
+    for (const ride of world.thrillRides) {
+      stand(one, 3, 4);
+      stand(two, 30, 30);
+      expect(ride.requestBoard(first), `${ride.name} takes player one`).toBe(true);
+      expect(ride.requestBoard(second), 'she sits beside her').toBe(true);
+      expect(one.riding && two.riding).toBe(true);
+      expect(aboard.of(second)!.vehicle, 'the same vehicle: one picture').toBe(aboard.of(first)!.vehicle);
+      expect(aboard.of(first)!.outside, "the one picture is the ride's own view from outside").toBe(ride.camera);
+      expect(ride.showsHer, 'never through one child\'s eyes while both are aboard').toBe(true);
+      for (let i = 0; i < 90; i += 1) ride.update(frame());
+      expect(one.position.distanceTo(two.position), 'a seat each').toBeGreaterThan(0.3);
+      expect(one.position.distanceTo(two.position), 'in the same car').toBeLessThan(3);
+      expect(ride.showsHer).toBe(true);
+      // Her pets ride in her backpack: the seat beside the first child is the other child's.
+      expect(one.rideHolder!.companion).toBe('in her backpack');
+      // A third press does nothing: it has two seats for children.
+      expect(ride.interactZones(second)).toEqual([]);
+
+      // The second gets off by her own button mid-ride; the first rides on.
+      aboard.of(second)!.end();
+      expect(two.riding, 'she is off').toBe(false);
+      expect(one.riding, 'player one rides on').toBe(true);
+      expect(aboard.of(second)).toBeNull();
+      expect(aboard.of(first)).not.toBeNull();
+      ride.endRide();
+      expect(one.riding).toBe(false);
+    }
+  });
+
+  it('the first gets off and the second rides on to the end, and is put down at the way out', () => {
+    // Seen red with the second seat let go only when the first child's ride ends
+    // (no `home` in `update`): "she is put down when her train is home: expected true to be false".
+    const ride = world.thrillRides[0]!;
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    expect(ride.requestBoard(second)).toBe(true);
+    expect(ride.requestBoard(first), 'player one sits beside her').toBe(true);
+    expect(aboard.of(first)!.passenger, 'player one is the one in the second seat').toBe(true);
+    for (let i = 0; i < 300; i += 1) ride.update(frame());
+    // The child whose ride it is gets off: the other stays in her seat, on a moving train.
+    aboard.of(second)!.end();
+    expect(two.riding).toBe(false);
+    expect(one.riding, 'she rides on').toBe(true);
+    const before = one.position.clone();
+    for (let i = 0; i < 60; i += 1) ride.update(frame());
+    expect(one.position.distanceTo(before), 'her train still carries her').toBeGreaterThan(0.5);
+    for (let t = 0; t < 400 && one.riding; t += DT) ride.update(frame());
+    expect(one.riding, 'she is put down when her train is home').toBe(false);
+    expect(aboard.of(first)).toBeNull();
+  });
+
+  it('a child who leaves the game on a ride is taken off it', () => {
+    // Seen red without `letGo` in `World.releaseVisitor`: "off her ride: expected true to be false".
+    const ride = world.thrillRides[0]!;
+    stand(one, 3, 4);
+    stand(two, 30, 30);
+    expect(ride.requestBoard(first)).toBe(true);
+    expect(ride.requestBoard(second)).toBe(true);
+    world.releaseVisitor(two);
+    expect(two.riding, 'off her ride').toBe(false);
+    expect(aboard.of(second)).toBeNull();
+    expect(one.riding, 'player one rides on').toBe(true);
+    ride.endRide();
+    expect(one.riding).toBe(false);
+  });
+});

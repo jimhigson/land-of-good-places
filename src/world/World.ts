@@ -1744,9 +1744,9 @@ export class World implements GameSystem {
 
   /** A child who is not player one has been taken somewhere by something that is not a door: no building has her inside. */
   releaseVisitor(player: Player): void {
+    if (player.riding) player.letGo(); // off whatever ride or seat has her, by its own way off: nothing is left running for a child who has gone
     for (const host of this.visitorHosts()) host.releaseVisitor?.(player);
-    // And whatever she was using is free for the other child (`players/Busy.ts`).
-    const actor = this.players.of(player);
+    const actor = this.players.of(player); // and whatever she was using is free for the other child (`players/Busy.ts`)
     if (actor) this.busy.freeAll(actor);
   }
 

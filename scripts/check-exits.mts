@@ -3030,6 +3030,10 @@ if (inPart('ends')) {
  * elsewhere in the file leaves them standing; a changed line must be named again.
  */
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
+  'src/world/rides/passenger.ts: by.player.beginRide(this.holder);':
+    "a second child sat in a vehicle the first child's ride is running (Passenger): this check stands one child in the park — driven with two by test/multiplayer/vehiclesForBoth.test.ts",
+  'src/world/rides/passenger.ts: if (player.rideHolder === this.holder) player.endRide(this.place.exit());':
+    "the second child's way off (Passenger.off): put down at the ride's own way out, the spot the first child's driven exit uses — driven with two by test/multiplayer/vehiclesForBoth.test.ts",
   'src/ui/DressUpScene.ts: player.endRide({ ...spot.out, y: spot.y, facing: spot.facing });':
     "her wardrobe shut without her walk out of it (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down, onto the same spot, that ends the walk out (StepOut), driven by her wardrobe's \"All done!\" case",
   'src/ui/DressUpScene.ts: player.beginRide(this.holder);':

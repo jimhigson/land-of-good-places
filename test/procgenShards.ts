@@ -91,6 +91,9 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s2-rides: its new test files go under this line, and nowhere else in this list.
     // The headless park again.
     'test/multiplayer/ridesForEach.test.ts',
+    // mp/s3-vehicles: its new test files go under this line, and nowhere else in this list.
+    // The headless park again.
+    'test/multiplayer/vehiclesForBoth.test.ts',
     // mp/s2-stalls: its new test files go under this line, and nowhere else in this list.
     // The headless park again, about ten seconds.
     // No park: milliseconds.

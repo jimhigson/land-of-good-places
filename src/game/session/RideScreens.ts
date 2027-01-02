@@ -14,6 +14,7 @@ type ActorAt = (index: number) => Actor | null;
 interface RideClaim {
   camera: PerspectiveCamera;
   vehicle: object;
+  /** The one picture of everybody aboard the same vehicle: the ride's own outside view, or player one's follow camera. */
   outside: PerspectiveCamera;
 }
 
@@ -91,6 +92,20 @@ export class RideScreens implements GameSystem {
     return this.together;
   }
 
+  /**
+   * **Player one, sat in a vehicle the other child's ride is running**: what
+   * her leave button ends (`Game.endableRide`), or null. The rides `Game`
+   * shows her itself it asks by name.
+   */
+  get guest(): { endRide(): void } | null {
+    const actor = this.actorAt(0);
+    const now = actor ? aboard.of(actor) : null;
+    if (!now?.passenger) return null;
+    this.leaving.endRide = now.end;
+    return this.leaving;
+  }
+  private readonly leaving: { endRide(): void } = { endRide: () => {} };
+
   /** Whether `session`'s child is on a ride, as far as her screen knows. */
   riding(index: number): boolean {
     return (this.seats[index]?.shown ?? null) !== null;
@@ -102,6 +117,8 @@ export class RideScreens implements GameSystem {
     const follow = all[0]!.camera.camera;
     let vehicle: object | null = null;
     let same = true;
+    // The ride's own outside view of everybody aboard, where it has one; else player one's follow camera.
+    let outside = follow;
     for (let i = 0; i < all.length; i += 1) {
       const session = all[i]!;
       const actor = this.actorAt(i);
@@ -113,16 +130,20 @@ export class RideScreens implements GameSystem {
       if (!shown) same = false;
       else if (vehicle === null) vehicle = shown.vehicle;
       else if (vehicle !== shown.vehicle) same = false;
+      if (shown?.outside && outside === follow) outside = shown.outside;
     }
-    this.together = same ? follow : null;
+    if (!same) outside = follow;
+    this.together = same ? outside : null;
     for (let i = 0; i < all.length; i += 1) {
       const seat = this.seats[i]!;
+      seat.claim.outside = outside;
       if (!seat.shown || !seat.letGo) continue;
       const session = all[i]!;
       // In the one picture from outside everybody aboard is drawn; through her own eyes she is not.
       if (same) session.player.group.visible = true;
       else if (i > 0 || seat.claim.camera === seat.shown.camera) session.player.group.visible = seat.shown.showsHer;
       if (seat.claim.camera !== session.camera.camera) fit(seat.claim.camera, same ? this.wholeShape() : this.shapeOf(i), follow, seat.shown);
+      else if (same && outside !== follow) fit(outside, this.wholeShape(), follow, seat.shown);
     }
   }
 

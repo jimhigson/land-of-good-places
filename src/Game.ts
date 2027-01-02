@@ -2775,7 +2775,7 @@ export class Game {
     if (thrill) return thrill;
     if (this.world.train.isRiding) return this.world.train;
     if (this.world.ferrisWheel.isRiding) return this.world.ferrisWheel;
-    return null;
+    return this.rideScreens.guest;
   }
 
   /**

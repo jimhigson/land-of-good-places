@@ -174,9 +174,8 @@ describe('the big rides (the rollercoaster, the log flume), for either child', (
       expect(one.riding).toBe(false);
       expect(ride.isRiding, 'it is not player one who rides').toBe(false);
       expect(aboard.of(second)?.camera, 'her screen has the ride\'s camera').toBe(ride.camera);
-      // First come, first served: player one is not offered it, and cannot take it.
+      // Player one, away from the platform, is not offered it. (Beside her in the same train: `vehiclesForBoth.test.ts`, branch mp/s3-vehicles.)
       expect(ride.interactZones(first)).toEqual([]);
-      expect(ride.requestBoard(first)).toBe(false);
       for (let i = 0; i < 30; i += 1) ride.update(frame());
       expect(two.riding).toBe(true);
       aboard.of(second)!.end();
