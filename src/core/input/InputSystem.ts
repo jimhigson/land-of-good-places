@@ -102,15 +102,15 @@ export class InputSystem implements PlayerControls, ControlGate, NavigationAssis
   readonly devices: InputDevices;
 
   // Her sources, and the frame each writes ---------------------------------
-  private readonly keys: KeyboardSource | null;
+  private keys: KeyboardSource | null;
   private readonly pad: GamepadSource | null;
   /** The mouse, if it is hers: its buttons are a source, and its press is asked of it directly. */
   private readonly pointer: MouseButtons | null;
   private readonly screen = new ScreenSource();
   /** In the order they are joined: a later one pushing as hard takes the walking from an earlier. */
-  private readonly sources: readonly ControlSource[];
-  private readonly frames: readonly ControlFrame[];
-  private readonly keysFrame: ControlFrame | null;
+  private sources: readonly ControlSource[];
+  private frames: readonly ControlFrame[];
+  private keysFrame: ControlFrame | null;
   private readonly padFrame: ControlFrame | null;
 
   // The walk the game is making for her -------------------------------------
@@ -191,6 +191,40 @@ export class InputSystem implements PlayerControls, ControlGate, NavigationAssis
     this.pointer?.watch(this.use);
     target.addEventListener('blur', this.onBlur);
     this.devices.attach(target);
+  }
+
+  /**
+   * **The whole keyboard is hers from now on, or no longer.** Two players
+   * only: a child whose controller has gone for good is given the keyboard
+   * from the pause card, and the child who had it beside a mouse or a
+   * controller of her own gives it up (`game/session/otherDevice.ts`).
+   * Nothing, where it already is as asked.
+   */
+  setKeyboard(hers: boolean): void {
+    if (hers === (this.keys !== null)) return;
+    if (this.keys) {
+      if (this.attached) {
+        this.keys.device.unbind(this.keys.layout);
+        this.keys.device.unwatch(this.use);
+      }
+      const at = this.sources.indexOf(this.keys);
+      this.sources = this.sources.filter((_, i) => i !== at);
+      this.frames = this.frames.filter((_, i) => i !== at);
+      this.keys = this.keysFrame = null;
+      this.keyboardInUseValue = false;
+      if (this.pad) this.lastDeviceUsed = 'gamepad';
+      return;
+    }
+    this.keys = new KeyboardSource(this.devices.keyboard, WHOLE_KEYBOARD);
+    this.keysFrame = blankFrame();
+    this.sources = [this.keys, ...this.sources];
+    this.frames = [this.keysFrame, ...this.frames];
+    if (this.attached) {
+      this.keys.device.bind(this.keys.layout);
+      this.keys.device.watch(this.use);
+    }
+    this.keyboardInUseValue = true;
+    this.lastDeviceUsed = 'keyboard';
   }
 
   /** Stops listening, on the window {@link attach} was given. */

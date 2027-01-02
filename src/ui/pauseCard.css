@@ -110,3 +110,39 @@
 .pause-card__go:active {
   transform: translateY(0.1875rem);
 }
+
+/* A child whose controller has gone: what she can be given instead. */
+.pause-card__way {
+  flex-wrap: wrap;
+}
+
+.pause-card__give {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 3rem;
+  padding: 0.25rem 1rem;
+  cursor: var(--cursor-press, pointer);
+  font-family: inherit;
+  font-size: var(--lgp-text-lg);
+  font-weight: 800;
+  color: var(--lgp-ink);
+  background: var(--lgp-mint);
+  border: 0.25rem solid var(--way-colour, #fff);
+  border-radius: 999px;
+  box-shadow: 0 0.3125rem 0 rgba(74, 58, 82, 0.22);
+}
+
+.pause-card__give[hidden] {
+  display: none;
+}
+
+.pause-card__give .emoji {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+.pause-card__give:active {
+  transform: translateY(0.1875rem);
+}

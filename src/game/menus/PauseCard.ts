@@ -3,6 +3,7 @@ import { iconSvg } from '../../core/icons';
 import { isTouchDevice } from '../../core/device';
 import type { HintDevice } from '../../ui/useKey';
 import { fingersAreHers, type PlayerDevices } from '../session/deviceSplit';
+import { OFFER_KEYBOARD, OFFER_TOUCH } from '../session/otherDevice';
 import { playerColourCss } from '../session/playerColours';
 import { PAUSE_PAD_LABEL } from './pausePresses';
 
@@ -38,6 +39,9 @@ interface Row {
   readonly name: HTMLElement;
   readonly how: HTMLElement;
   readonly go: HTMLButtonElement;
+  /** What a child whose controller has gone can play with instead: each a button. */
+  readonly keyboard: HTMLButtonElement;
+  readonly glass: HTMLButtonElement;
   shows: string;
 }
 
@@ -48,6 +52,11 @@ interface Row {
  * who paused"*; 2 Jan: *"how each child carries on, in her own device's
  * words"*). A line for each child, in her colour: "press Esc", "press RB", or
  * a button of her own on the card to click or tap.
+ *
+ * **A child whose controller is all she has, and it has gone**, is told so on
+ * her line, with a button for each thing she can be given instead (the
+ * keyboard, her half of the glass: `session/otherDevice.ts`). Any child may
+ * press them for her.
  *
  * It lies over the whole page while it is up: nothing under it can be
  * pressed, so a panel one child has open stays exactly as it was.
@@ -61,12 +70,14 @@ export class PauseCard {
   private readonly rows: Row[] = [];
   private readonly list = document.createElement('div');
   private readonly press: (index: number) => void;
+  private readonly give: (index: number, offer: number) => void;
   private readonly touch = isTouchDevice();
   private shownBy = -1;
 
-  /** `press`: player `index`'s button on the card was pressed (`realPause.press`). */
-  constructor(container: HTMLElement, press: (index: number) => void = () => {}) {
+  /** `press`: player `index`'s button on the card was pressed (`realPause.press`). `give`: she is to have what that button offers. */
+  constructor(container: HTMLElement, press: (index: number) => void = () => {}, give: (index: number, offer: number) => void = () => {}) {
     this.press = press;
+    this.give = give;
     this.root.className = 'pause-layer';
     this.root.hidden = true;
     this.card.className = 'pause-card';
@@ -89,8 +100,11 @@ export class PauseCard {
     return !this.root.hidden && target instanceof Node && this.root.contains(target);
   }
 
-  /** Each frame: player `by` (0 is player one) stopped the park, -1 for nobody; `children` are all who are playing. */
-  show(by: number, children: readonly PausedChild[]): void {
+  /**
+   * Each frame: player `by` (0 is player one) stopped the park, -1 for nobody; `children` are all who are playing.
+   * `offers`: what player `index` could be given in place of a controller that has gone, as bits, 0 for nothing.
+   */
+  show(by: number, children: readonly PausedChild[], offers: (index: number) => number = () => 0): void {
     if (by < 0) {
       if (this.shownBy < 0) return;
       this.shownBy = -1;
@@ -109,11 +123,20 @@ export class PauseCard {
       const row = this.rows[i] ?? this.addRow(child.index);
       const way = carryOnBy(child, this.touch);
       const name = nameOf(child, child.index);
-      const shows = `${name}|${way}`;
+      const offer = offers(child.index);
+      const shows = `${name}|${way}|${offer}`;
       if (shows === row.shows) continue;
       row.shows = shows;
       row.name.textContent = name;
       row.root.dataset.way = way;
+      row.keyboard.hidden = (offer & OFFER_KEYBOARD) === 0;
+      row.glass.hidden = (offer & OFFER_TOUCH) === 0;
+      if (offer !== 0) {
+        // Her controller is all she has and it has gone: what she can play with instead.
+        row.how.textContent = 'your controller is asleep. Wake it up, or play with:';
+        row.go.hidden = true;
+        continue;
+      }
       // The keycap shows its keyboard or its pad face by the row's own device (`style.css`, "The use-it keycap").
       row.root.dataset.input = way === 'gamepad' ? 'gamepad' : 'keyboard';
       const keyed = way === 'keyboard' || way === 'gamepad';
@@ -147,9 +170,24 @@ export class PauseCard {
       event.stopPropagation();
       this.press(index);
     });
-    root.append(name, how, go);
+    const offer = (words: string, icon: 'keyboard' | 'hand', what: number): HTMLButtonElement => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'pause-card__give';
+      button.hidden = true;
+      button.innerHTML = `<span class="emoji" aria-hidden="true">${iconSvg(icon)}</span><span>${words}</span>`;
+      button.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.give(index, what);
+      });
+      return button;
+    };
+    const keyboard = offer('the keyboard', 'keyboard', OFFER_KEYBOARD);
+    const glass = offer('the screen', 'hand', OFFER_TOUCH);
+    root.append(name, how, keyboard, glass, go);
     this.list.append(root);
-    const row: Row = { root, name, how, go, shows: '' };
+    const row: Row = { root, name, how, go, keyboard, glass, shows: '' };
     this.rows.push(row);
     return row;
   }

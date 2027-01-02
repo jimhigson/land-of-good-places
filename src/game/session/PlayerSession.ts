@@ -97,7 +97,8 @@ export interface SessionFrame extends FrameContext {
 export class PlayerSession implements FramePlayer, ActorParts {
   readonly index: number;
   readonly profile: PlayerProfile;
-  readonly devices: PlayerDevices;
+  /** What she plays with. The same object until she is given something else (`otherDevice.ts`): ask it afresh, never keep it. */
+  devices: PlayerDevices;
   /** Her controls. */
   readonly input: InputSystem;
   /** The same, under the name the frame's list of players gives it. */

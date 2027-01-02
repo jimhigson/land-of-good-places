@@ -331,6 +331,7 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     // mp/s3-pause: each child's own pause, the controllers and the screens before the park. Milliseconds each.
     'test/multiplayer/pausePresses.test.ts',
     'test/input/every-pad.test.ts',
+    'test/multiplayer/otherDevice.test.ts',
   ],
 ];
 

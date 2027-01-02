@@ -67,8 +67,8 @@ export class PausePresses {
       const pad = input.gamepadFrame?.held.has('menu') === true;
       const padPressed = pad && !this.padWas[i] && !this.padIsAGames(i);
       this.padWas[i] = pad;
-      // RB is a pause and nothing else: what it used to leave is left by B.
-      if (padPressed) input.takePress('menu');
+      // RB is a pause and nothing else: what it used to leave is left by B. (Over a park something else holds, it is that thing's to hear.)
+      if (padPressed && (held || !paused)) input.takePress('menu');
       const own = padPressed || input.keyJustPressed(PAUSE_KEY);
       if (by < 0 && (own || (held && input.justPressed('menu')))) by = i;
     }

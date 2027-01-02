@@ -207,6 +207,8 @@ export class PlayerHalves {
       const { session, hud, controls } = half;
       if (hud) hud.setGamepadConnected(session.input.gamepadConnected);
       if (controls) {
+        // Asked each frame: she may be given her half of the glass later, from the pause card (`session/otherDevice.ts`).
+        controls.fingers = fingersAreHers(session.devices);
         // Nothing to hop while something has her, while the park stands still, behind her own shut iris or under a panel that has her buttons.
         controls.setVisible(!paused && !session.player.riding && !session.wiping && !session.screen.controlsTaken && this.panes.shown(i));
         controls.setJetpackAvailable(session.player.canFlyHere);

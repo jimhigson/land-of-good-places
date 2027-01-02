@@ -22,6 +22,8 @@ import { PauseCard } from './PauseCard';
 import { PausePresses } from './pausePresses';
 import { realPause } from './realPause';
 import { mayPause } from '../session/pauseForAll';
+import { giveDevice, keyboardIsNobodys, OFFER_KEYBOARD, offersFor } from '../session/otherDevice';
+import { isTouchDevice } from '../../core/device';
 
 /** What of the game the children's own menus are made in. `Game` is one. */
 export interface MenusHost {
@@ -83,7 +85,7 @@ export class PlayerMenus {
   constructor(host: MenusHost, parts: MenusParts) {
     this.host = host;
     // On the page itself, not in the game's own layer: a child's map is beside that, and the card is over both.
-    this.pauseCard = new PauseCard(document.body, (index) => realPause.press(index));
+    this.pauseCard = new PauseCard(document.body, (index) => realPause.press(index), (index, offer) => this.give(index, offer));
     const { all } = host.sessions;
     for (let i = 1; i < all.length; i += 1) this.children.push(new ChildMenus(all[i]!, host, parts, () => this.mapPane(i)));
     this.presses = new PausePresses(all.map((session) => session.input), (index) => index === 0 && host.miniGames.ownsPadStartAndBack);
@@ -155,7 +157,29 @@ export class PlayerMenus {
   /** Once a frame, after everything in the park has moved and before it is drawn. */
   update(dt: number): void {
     for (const child of this.children) child.update(dt);
-    this.pauseCard.show(realPause.holder, this.host.sessions.all);
+    const { all } = this.host.sessions;
+    this.pauseCard.show(realPause.holder, all, this.offers);
+    // A keyboard that is nobody's, offered to a child whose controller has gone: a key pressed on it is the asking.
+    if (realPause.holder >= 0 && keyboardIsNobodys(all) && all[0]!.input.devices.keyboard.wentDown.size > 0) {
+      for (let i = 0; i < all.length; i += 1) {
+        if ((this.offers(i) & OFFER_KEYBOARD) === 0) continue;
+        this.give(i, OFFER_KEYBOARD);
+        break;
+      }
+    }
+  }
+
+  /** What player `index` could be given in place of a controller that is all she has and has gone (`session/otherDevice.ts`). Made once. */
+  private readonly offers = (index: number): number => offersFor(index, this.host.sessions.all, this.touchScreen);
+  private readonly touchScreen = isTouchDevice();
+
+  /** Player `index` is given the keyboard or her half of the glass, from the pause card; whoever had the keyboard beside something else gives it up. */
+  private give(index: number, offer: number): void {
+    const { all, first } = this.host.sessions;
+    giveDevice(index, offer, all);
+    // Each book's own keys are its child's only while the keyboard is.
+    this.host.cuteODex.inHalf(null, first.devices.keyboard);
+    for (const child of this.children) child.keysAreHers();
   }
 
   /** How much of picture `index` its child's own selfie has, between the black bands; null for all of it. */
@@ -257,6 +281,11 @@ export class ChildMenus {
     hud?.mountSelfiePill(() => this.takeSelfie());
     // Last in her row, as in player one's: it comes and goes, and must move nothing.
     hud?.mountPetMenu(this.pets.root);
+  }
+
+  /** The keyboard has changed hands (`session/otherDevice.ts`): her book's own keys are hers only while it is hers. */
+  keysAreHers(): void {
+    this.dex.inHalf(null, this.session.devices.keyboard);
   }
 
   control(dt: number): void {
