@@ -55,7 +55,8 @@ State: `[ ]` not started, `[x]` works for both (how it was seen is said),
    (`parkClicks.ts` asks each of the child whose press it is). Test.
 9. [x] **Two watching the telly together**: side by side on the sofa, one
    picture of it, the remote either's, each up by herself
-   (`hotel/tv/SuiteTv.ts`, `TvInPane.ts`). Test: `bothInTheHotel`.
+   (`hotel/tv/SuiteTv.ts`, `TvInPane.ts`); the remote's red button gets up
+   whoever pressed it, and the other watches on. Test: `bothInTheHotel`.
 10. [x] **The feast**: all three dishes for a second child, and her hop
     button gets her up, named on the chip (`ZoneAction.hop`; "Leave
     breakfast" in the hotel the same). While both eat, each child's pets have
@@ -75,6 +76,21 @@ State: `[ ]` not started, `[x]` works for both (how it was seen is said),
 - The second telly watcher's pets stay in her line, not in the row in front.
 - Player one's close shot walking through a building's door
   (`throughDoor`) has no twin for a second child: she goes in by her iris.
+
+## Watched, 2 Jan 2027 (headless, seed 5, player two on the keyboard)
+
+No page errors in any. Player two alone, player one with two playing, and
+both at once: the planetarium, feeding time, the telly, the feast. Player two:
+the dodgems' door and out again, a tree up and down, her map. Saves made in
+the hotel, the library and the castle, gone back to through "Who's playing?"
+by two: both side by side in the room. `/statue` and `/hotel`: both placed.
+One player: the telly, the planetarium, the dodgems. Not watched, only
+tested: the fireworks with both children's pets, two children with several
+pets each at the pets' table.
+
+`tsc`, `typecheck:test`, the six test folders (111 files, 1082 tests),
+`check:cycle-tdz`, `check:hot-path-churn`, `check:fireworks` and
+`check:penguin-house` pass.
 
 ## Notes for whoever takes over
 
