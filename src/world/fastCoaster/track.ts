@@ -30,6 +30,7 @@ import {
   FAST_RAIL_RADIUS,
   FAST_SPINE_DROP,
   FAST_SPINE_RADIUS,
+  FAST_TRACK_PARTS,
 } from './dimensions';
 
 /** Metres of track between the rings its tubes are drawn from, and between its ties. */
@@ -258,11 +259,8 @@ export function buildTrack(physics: Physics, place: RidePlace): { readonly suppo
     return parts;
   });
   const legs = new Mesh(merged(posts.flat()), toonMaterial(PALETTE.stonePinkLight));
-  rails.name = 'fastCoaster:rails';
-  spine.name = 'fastCoaster:spine';
-  bars.name = 'fastCoaster:ties';
-  legs.name = 'fastCoaster:supports';
-  for (const mesh of [rails, spine, bars, legs]) {
+  for (const [i, mesh] of [rails, spine, bars, legs].entries()) {
+    mesh.name = FAST_TRACK_PARTS[i]!;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     place.flat.add(mesh);

@@ -561,7 +561,7 @@ export class World implements GameSystem {
     // The flume's logs are solid of their own.
     this.fastCars = this.physics.ownedBy('fastCoaster', () => new SolidCars(this.physics, this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.cars : [])), { ...FAST_ENVELOPE, length: FAST_CAR_LENGTH }, 'rollercoaster car', (car) => nearHerUpThere(car, CAR_REACH), herUpThere));
     yield;
-    this.headlights = new Headlights(this.thrillRides.flatMap((ride) => (ride.name === 'fastCoaster' ? ride.frontCars : [])));
+    this.headlights = new Headlights(this.thrillRides.filter((ride) => ride.name === 'fastCoaster'));
     yield;
     own.coaster = new Coaster(this.physics, this.train, {
       plan: COASTER_PLANS.cruiser,
@@ -1429,11 +1429,12 @@ export class World implements GameSystem {
       for (const ride of this.thrillRides) ride.update(context);
       this.fastCars.update(context.dt);
       this.water.update(context.dt, context.elapsed);
-      this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
+      this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight);
     } else if (!parkDrawn) {
       this.balloon?.passUnseen();
       this.bulbLight.flame = 0;
       this.bulbLight.beams.fill(0);
+      this.bulbLight.beamShadow = null;
     }
     if (crowdLive) this.train.carryPassengers(this.npcs.riders);
     // The Sky Cruiser's riders likewise, after its cars have moved and she has had first go at one.

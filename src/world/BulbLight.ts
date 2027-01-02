@@ -1,9 +1,10 @@
-import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
+import { Color, DataUtils, Frustum, Group, HalfFloatType, Matrix4, RGFormat, Sphere, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Object3D, type Scene, type WebGLRenderer } from 'three';
 import { BEAMS, BULB_REACH, bulbFalloff, bulbLight, SPOT_COLOUR } from '../core/bulbLightShader';
 import { CASTS_CLOSE } from '../core/detail';
 import { clamp01 } from '../core/mathUtils';
 import { LAMP_POOL, streetLamps } from '../core/oneLight';
 import type { FairyBulbs } from './FairyBulbs';
+import { joinedIn } from './shadowJoin';
 
 /**
  * **The fairy lights light what is near them, each in its own colour.**
@@ -58,6 +59,16 @@ const SPILL_GRAIN = 4;
 /** Has no shadow map yet: three has to make it before anything is drawn with it. */
 const unmapped = (light: Light): boolean => (light as DirectionalLight).shadow?.map === null;
 
+/** The shadow in a beam of light of a few things alone, whoever else stands in it. */
+export interface BeamShadow {
+  readonly light: SpotLight;
+  readonly casters: readonly Object3D[];
+  /** All that the beam lights: out of the picture, its map is not drawn. */
+  readonly lit: Sphere;
+  /** How much of the shadow shows, 0 to 1. */
+  strength: number;
+}
+
 /** A light that is in no scene: three is only asked to draw its shadow map. */
 export function shadowOnly(name: string, map: WebGLRenderTarget, size: number, reach: number, angle: number): SpotLight {
   const light = new SpotLight(0xffffff, 1, reach, angle);
@@ -100,6 +111,14 @@ export class BulbLight {
   lamps = 0;
   /** How strong each headlight beam is now (`fastCoaster/headlights.ts`). */
   readonly beams = new Float32Array(BEAMS);
+
+  /** The shadow in the first of them this frame, if it has one. */
+  beamShadow: BeamShadow | null = null;
+  private readonly beamLights: SpotLight[] = [];
+  /** What is drawn into the beam's map. Never in the scene: its children are another's. */
+  private readonly beamCasters = new Group();
+  private readonly seen = new Frustum();
+  private readonly seenMatrix = new Matrix4();
 
   /** `lanterns`: the middle of every street lamp's housing. `spots`: the statue's. */
   constructor({ bulbs, runs }: FairyBulbs, lanterns: readonly Vector3[], windows: readonly Glow[] = [], spots: readonly Spill[] = []) {
@@ -229,7 +248,7 @@ export class BulbLight {
     const shadows = renderer.shadowMap;
     const own = shadows.render.bind(shadows) as (lights: Light[], scene: Scene, camera: Camera) => void;
     shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
-      if (scene !== park || lights === this.casting) {
+      if (scene !== park || lights === this.casting || lights === this.beamLights) {
         own(lights, scene, camera);
         return;
       }
@@ -239,6 +258,7 @@ export class BulbLight {
       streetLamps.now.x = this.lamps;
       bulbLight.flame.w = this.flame;
       for (let i = 0; i < BEAMS; i += 1) bulbLight.beam[i]!.w = this.beams[i]!;
+      this.castBeam(shadows, park, camera);
       if (!casting || !(this.myTurn || this.changed)) return;
       // Asked of the renderer, not of three itself: whoever leaves out what a pass cannot see (`ItemCull`) hears whose pass it is.
       shadows.render(this.casting, scene, camera);
@@ -253,6 +273,20 @@ export class BulbLight {
       bulbLight.flame.w = 0;
       for (const beam of bulbLight.beam) beam.w = 0;
     };
+  }
+
+  /** Draws the map of {@link beamShadow}, if any of what its beam lights is in the picture: a few things only, so every frame. */
+  private castBeam(shadows: WebGLRenderer['shadowMap'], park: Scene, camera: Camera): void {
+    const shadow = this.beamShadow;
+    bulbLight.beamShade.x = 0;
+    if (!shadow || !(shadow.strength > 0) || !(this.beams[0]! > 0) || (camera.layers.mask & 1) === 0) return;
+    this.seen.setFromProjectionMatrix(this.seenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
+    if (!this.seen.intersectsSphere(shadow.lit)) return;
+    this.beamLights[0] = shadow.light;
+    this.beamCasters.children = [...shadow.casters, ...joinedIn(park)];
+    shadows.render(this.beamLights, this.beamCasters as Object3D as Scene, camera);
+    bulbLight.beamMatrix.copy(shadow.light.shadow.matrix);
+    bulbLight.beamShade.x = shadow.strength;
   }
 
   update(night: number, elapsed: number): void {

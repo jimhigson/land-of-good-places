@@ -2182,11 +2182,14 @@ async function finishLaunch(
           if (car === null && see === null) game.world.ferrisWheel.requestWalkUp();
           else game.world.ferrisWheel.requestStand();
         }
+        // Any ride, `?timeOfDay=21:30`: the hour she gets on at. The clock goes on from there.
+        const hour = parseClockFraction(new URLSearchParams(location.search).get('timeOfDay'));
+        if (hour !== undefined) game.world.dayNight.setTimeOfDay(hour);
         // `/fireworks` and `/picnic` are at ten at night unless `?timeOfDay=14:00` says otherwise: by day
         // she is told to come back. `?show=keeb` (or `ripika`, `train`): from just before that picture.
         if (deepLink.stallId === 'fireworks' || deepLink.stallId === 'fireworksPicnic') {
           const params = new URLSearchParams(location.search);
-          game.world.dayNight.setTimeOfDay(parseClockFraction(params.get('timeOfDay')) ?? NIGHT_LINK);
+          game.world.dayNight.setTimeOfDay(hour ?? NIGHT_LINK);
           const show = params.get('show');
           if (deepLink.stallId === 'fireworks' && show !== null) game.world.fireworks?.startAtPicture(show);
         }
