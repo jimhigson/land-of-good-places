@@ -84,6 +84,8 @@ export interface SiteAsk {
   readonly claims: GroundClaims | null;
   /** What is drawn, and how tall (`obstacles.ts`). */
   readonly drawn: ObstacleTops;
+  /** Of that, only what can hang over ground no one else may stand on: garlands and rails. Asked on the ground kept for it. */
+  readonly overhead?: ObstacleTops;
   /** Every other tap target in the park, to keep off. */
   readonly targets: readonly { readonly x: number; readonly z: number; readonly pickRadius: number }[];
   /** Where its lawn was chosen, before the paths. */
@@ -273,9 +275,13 @@ function refusalAt(ask: SiteAsk, x: number, z: number): string | null {
     const a = (k / 8) * Math.PI * 2;
     if (Math.abs(groundRadiusAt(x + Math.sin(a) * DECK_RADIUS, z + Math.cos(a) * DECK_RADIUS) - middle) > MOST_UNEVEN) return 'not level';
   }
-  // Nothing drawn over the deck taller than a tuft, nor anything in the envelope's way.
-  if (ask.drawn.topNear(x, z, DECK_RADIUS + 0.5) > middle + 1) return 'something drawn on it';
-  if (ask.drawn.topNear(x, z, ENVELOPE_ROOM) > middle + 2.5) return 'something drawn over it';
+  // Nothing drawn over the deck taller than a tuft, nor anything in the envelope's way. The reading is by 2 m cells, and
+  // takes in what stands up to 3 m outside the round asked about: where the ground was kept for it before anything was
+  // planted, the claims have kept it clear to the centimetre, so only what hangs over it is left to ask.
+  const kept = middleOf(ask.claims?.claimsOf(BALLOON_FEATURE)[0]);
+  const drawn = ask.overhead && kept?.x === x && kept.z === z ? ask.overhead : ask.drawn;
+  if (drawn.topNear(x, z, DECK_RADIUS + 0.5) > middle + 1) return 'something drawn on it';
+  if (drawn.topNear(x, z, ENVELOPE_ROOM) > middle + 2.5) return 'something drawn over it';
   if (!ask.physics.groundClear(x, z, DECK_RADIUS + ROOM_ROUND_IT, COLUMN)) return 'something solid round it';
   return null;
 }
