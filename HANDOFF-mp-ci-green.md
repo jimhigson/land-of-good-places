@@ -16,7 +16,7 @@ against the PR's runs 53276335461 (before any fix) and 53288595686 (after the fi
 | The grown-up on the roof garden read as a roof | check:solids | c4b040dc8, bb86a1350 | CI |
 | Probe 35 handed the wardrobe's doors one child, they now ask for a list | check:hotel | 11df7b3e3 | CI |
 | A press is read once (`game/pointer/clickIntent.ts`) and no longer ends in `handleTap`, which two checks listened to | check:camera-framing (she climbed a tree: "six Escapes"), check:tap-open-ground | f44cd9c53 and "The tap check hears a press on a door as the walk it is" | both local: framing desktop and iPhone exit 0; 1141 of 1141 taps walk her, as on main |
-| The script named `InputSystem-` does not exist in the build | A reload gets the new build, both engines (main stops before this step, at a list it downloads twice) | `firstGameFile()` asks the build | see below |
+| The script named `InputSystem-` does not exist in the build | A reload gets the new build, both engines (main stops before this step, at a list it downloads twice) | `firstGameFile()` asks the build | all eight phases, both engines, exit 0 here (Chromium on the graphics card: on this Mac's processor one opening runs past the check's four minutes) |
 | The size of the start | Start size (+74 KB; main is itself 306 KB over its limit) | next section | measured |
 
 `check:update-adoption` also took "more than 200 files" as proof that the worker's list had been read. It now names
