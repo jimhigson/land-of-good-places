@@ -348,7 +348,7 @@ export class ChildMenus {
       this.petsGive = null;
     }
     const { focused } = this.map;
-    if (focused && !this.mapGive) this.mapGive = this.session.screen.takeControls({ press: () => this.map.pickPointed(), second: () => this.map.turnOver() });
+    if (focused && !this.mapGive) this.mapGive = this.session.screen.takeControls({ press: () => this.map.pickPointed(), second: () => this.map.turnOver(), beside: true });
     else if (!focused && this.mapGive) {
       this.mapGive();
       this.mapGive = null;

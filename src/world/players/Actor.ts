@@ -107,4 +107,10 @@ export interface ScreenPanel {
   press?(): void;
   /** Her second-action button (F, pad X). */
   second?(): void;
+  /**
+   * It lies **beside** her picture, not over it (her map): she is still seen
+   * walking, so a thing she was sent to is used when she gets there, as
+   * player one's is under her map.
+   */
+  readonly beside?: true;
 }

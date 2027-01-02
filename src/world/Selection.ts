@@ -652,6 +652,17 @@ export class Selection implements GameSystem {
     this.setPointerCursor(this.hovered !== null || this.deps.pointsAtOther?.() === true);
   }
 
+  /**
+   * **A thing she was sent to is used on arrival** on a frame {@link update}
+   * was blocked by a panel that lies beside her picture (her map,
+   * `ScreenPanel.beside`): player one's map is no block at all, so hers is
+   * used under it; a second child's has her buttons, and without this she
+   * stood at the stall until she shut it.
+   */
+  arrive(dt: number): void {
+    this.advancePending(dt);
+  }
+
   dispose(): void {
     this.setPointerCursor(false);
     this.pickBoxes.clear();

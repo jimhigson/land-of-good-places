@@ -170,6 +170,9 @@ export class SessionActions {
   /** Once a frame, on her own frame: what she has selected, her buttons, her chips, her outline. */
   update(frame: FrameContext): void {
     this.selection.update(frame);
+    // Only her map has her buttons, and it lies beside her picture: what it sent her to is used when she gets there.
+    const { session } = this;
+    if (session.screen.panel?.beside && !this.host.paused() && !session.wiping && !session.unseen) this.selection.arrive(frame.dt);
     this.router.update(frame);
     this.chips.update(frame);
     this.highlights.update(frame);
