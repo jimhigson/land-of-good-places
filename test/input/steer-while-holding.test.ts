@@ -4,7 +4,8 @@ import { PointerControls } from '../../src/core/input/PointerControls';
 /**
  * By touch alone she holds the fly button with one finger and steers with the
  * other (Jim plays on his phone). A finger on that button is no part of a
- * pinch; two on the park still are, and so is one on any other button (#282).
+ * pinch; two on the park that both move still are, and so is one on any other
+ * button (#282).
  */
 
 const page = new EventTarget();
@@ -66,13 +67,31 @@ describe('a finger on the park while another holds the fly button', () => {
     const { canvas, hop, chip, said, send, done } = rig();
     send('pointerdown', hop, 1, 350, 750);
     send('pointerdown', canvas, 2, 200, 400);
+    // A second finger on the park is a pinch once both of them move, and not
+    // before (1 Jan 2027): this one moving alone changes nothing.
     send('pointerdown', canvas, 3, 200, 300);
     send('pointermove', canvas, 3, 200, 100);
-    for (const id of [1, 2, 3]) send('pointerup', canvas, id, 200, 100);
+    send('pointermove', canvas, 2, 200, 600);
+    send('pointermove', canvas, 3, 200, 50);
+    for (const id of [1, 2, 3]) send('pointerup', canvas, id, 200, 50);
     send('pointerdown', chip, 4, 200, 400);
     send('pointerdown', canvas, 5, 200, 300);
+    send('pointermove', chip, 4, 200, 430);
     send('pointermove', canvas, 5, 200, 100);
-    expect(said).toEqual(['steer 0.0,0.0', 'steer ends', 'zoom in', 'zoom in']);
+    send('pointermove', canvas, 5, 200, 50);
+    expect(said).toEqual(['steer 0.0,0.0', 'steer 0.0,-0.5', 'steer ends', 'zoom in', 'zoom in', 'zoom in', 'zoom in']);
+    done();
+  });
+
+  it('keeps the steering when a second finger only rests on the park, and that finger is no tap', () => {
+    const { canvas, hop, said, send, done } = rig();
+    send('pointerdown', hop, 1, 350, 750);
+    send('pointerdown', canvas, 2, 200, 400);
+    send('pointerdown', canvas, 3, 40, 760);
+    send('pointermove', canvas, 2, 300, 200);
+    send('pointerup', canvas, 3, 40, 760);
+    send('pointerup', canvas, 2, 300, 200);
+    expect(said).toEqual(['steer 0.0,0.0', 'steer 0.5,0.5', 'steer ends']);
     done();
   });
 });

@@ -152,3 +152,14 @@ describe('the menu of pets in her backpack', () => {
     expect(menu.isOpen).toBe(false);
   });
 });
+
+describe('the menu of a child with no pointer of her own', () => {
+  it('has nothing over the page to catch a press: the other child\'s click is her own', () => {
+    // Seen red with the catcher always there: "expected [ 'petmenu-elsewhere', …(2) ] to deeply equal [ 'pill pill--icon pill--pets', 'petmenu-list' ]".
+    const names = (of: PetMenu): string[] => (of.root as unknown as { children: { className: string }[] }).children.map((part) => part.className);
+    expect(names(menu)).toEqual(['petmenu-elsewhere', 'pill pill--icon pill--pets', 'petmenu-list']);
+    const hers = new PetMenu({ bringOut: () => undefined, mayOpen: () => true, shutByPressElsewhere: false });
+    expect(names(hers)).toEqual(['pill pill--icon pill--pets', 'petmenu-list']);
+    hers.dispose();
+  });
+});

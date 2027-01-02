@@ -30,7 +30,7 @@ describe('the weather', () => {
   });
 
   // Every minute of a year of days, as played and with the clock jumping about.
-  it.each([['as the clock runs', 1 / 180, 1], ['with "Next day" pressed', 1.3, 8]] as const)('never rains and snows at once, and is eased, %s', (_, step, frames) => {
+  it.each([['as the clock runs', 1 / 180, 1], ['with the clock jumped more than a day at a time', 1.3, 8]] as const)('never rains and snows at once, and is eased, %s', (_, step, frames) => {
     const weather = new Weather();
     (weather as unknown as { held: null }).held = null;
     let [snowed, rained, lay, last] = [0, 0, 0, 0];

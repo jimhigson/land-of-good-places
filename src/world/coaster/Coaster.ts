@@ -49,6 +49,8 @@ import { setCruiserService } from './cruiserService';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import { stationRoute, stationWorld } from './stationWorld';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
+import { PerPlayer, type Actor, type ParkPlayers } from '../players';
+import { aboard, lookWith, Riders, type Boarding } from '../rides/aboard';
 import { movesUp } from '../moveUp';
 import { pressAction, type InteractZone } from '../interact';
 import type { ModelThing } from '../../ui/thingIcon';
@@ -466,7 +468,7 @@ export class Coaster implements GameSystem {
    * gives way to the chip.
    */
   private readonly platformRide: PlatformWaitRide = {
-    onPlatform: () => this.herOnPlatform('entry') && !this.offeredCar(),
+    onPlatform: (player) => this.herOnPlatform('entry', player) && !this.offeredCar(player),
     tryBoard: () => false,
   };
   /**
@@ -475,6 +477,8 @@ export class Coaster implements GameSystem {
    * next car in is hers, for as long as she stays on the entry platform.
    */
   private boardWhenIn = false;
+  /** Who asked, for {@link boardWhenIn} and while {@link requestBoard} stands her on the platform. */
+  private asking: Actor | null = null;
   /** `/skyride-castle`, `/skyride-queue`: where her car is put once it leaves the station. A developer's links only. */
   private putNext: 'castle' | 'queue' | null = null;
   /** Scratch for {@link interactZones}. */
@@ -494,7 +498,6 @@ export class Coaster implements GameSystem {
   /** Kept so `buildTrack`'s pylon search can ask each real, already-built
    * bridge's own footprint — see that method's own note. */
   private readonly train: ParkTrain;
-  private player: Player | null = null;
   private riding = false;
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
@@ -531,6 +534,27 @@ export class Coaster implements GameSystem {
    * should have a one-way gate that only opens when leaving the ride"*).
    */
   private herLeaving = false;
+  /** The same for a child after the first: each is let out by the gate for herself. */
+  private readonly othersLeaving = new PerPlayer(() => ({ leaving: false }));
+  /** Who is playing: either child may ride, one at a time (first come, first served: a train has one seat for a child). */
+  private readonly who = new Riders();
+  /** The child it has: riding, or getting out. Null while it is free. */
+  private rider: Actor | null = null;
+  /** What her screen is told while she rides (`rides/aboard.ts`). */
+  private boarding: Boarding | null = null;
+  /** A child after the first's own view from the seat, made the first time she rides. */
+  private readonly otherViews = new PerPlayer(() => this.makeView());
+
+  /** The child it has, or the one asking, or else player one. */
+  private get player(): Player | null {
+    return (this.rider ?? this.asking ?? this.who.first)?.player ?? null;
+  }
+
+  /** The view from the seat of the child it has. */
+  private get viewNow(): RideCamera | null {
+    const { rider } = this;
+    return !rider || rider.index === 0 ? this.rideView : this.otherViews.of(rider);
+  }
   /** Scratch for her own flat-frame point, and for the deck's drawn spots. */
   private readonly flatAt = new Vector3();
   private readonly doorAt = new Vector3();
@@ -746,16 +770,26 @@ export class Coaster implements GameSystem {
 
   /** Lazily, as the train does: the headless park has no player and no DOM. */
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.who.attachFirst(player);
+    this.rideView = this.makeView();
+  }
+
+  /** The park's list of players, once: whoever asks is the one who rides. */
+  attachPlayers(players: ParkPlayers): void {
+    this.who.attach(players);
+  }
+
+  /** A child's view from the seat, mounted in the first train until she boards one. */
+  private makeView(): RideCamera {
+    let view: RideCamera;
     if (this.options.camera === 'firstPerson') {
       // **First person, so the view is unbounded and the phone can drive it.**
       // Jim's rule, 3 August 2026: tilt-to-look belongs to first-person rides
       // and to nothing else, and a first-person ride does not fence off part of
       // its own sky. It used to stop at ±2.1 rad, which is most of the way
       // round and therefore reads as a fault rather than as a limit.
-      this.rideView = new RideCamera({ startPitch: -0.06 });
+      view = new RideCamera({ startPitch: -0.06 });
       this.eyeOffset = EYE;
-      this.rideView.mountOn(this.cars[0]!.eye, this.eyeOffset);
     } else {
       // The chase view: the same shared camera, mounted behind and above the
       // seat, looking along the track with only a little look-around — the
@@ -768,15 +802,16 @@ export class Coaster implements GameSystem {
       // eyes, so turning the phone should move nothing — a third-person view
       // that swings with the handset is a camera that has come loose. Its yaw
       // stays clamped for the same reason: the ride is ahead of you.
-      this.rideView = new RideCamera({
+      view = new RideCamera({
         yawLimit: 0.55,
         startPitch: -0.14,
         fov: 60,
         sensorLook: false,
       });
       this.eyeOffset = { x: 0, y: 2.1, z: 3.4 };
-      this.rideView.mountOn(this.cars[0]!.eye, this.eyeOffset);
     }
+    view.mountOn(this.cars[0]!.eye, this.eyeOffset);
+    return view;
   }
 
   /**
@@ -790,7 +825,10 @@ export class Coaster implements GameSystem {
 
   /** Will a pet of hers ride in the seat behind her — is anyone at the front of her line? */
   private petRides(): boolean {
-    return (this.parade?.frontOfLine() ?? null) !== null;
+    const { rider } = this;
+    // Player one's line is the one `attachParade` gave; another child's is her own.
+    const parade = !rider || rider.index === 0 ? this.parade : rider.parade;
+    return (parade?.frontOfLine() ?? null) !== null;
   }
 
   /** Whoever rides the coaster is held by this — and let go by arriving back now. */
@@ -1008,20 +1046,28 @@ export class Coaster implements GameSystem {
    * at its platforms' height, not on the ground under them nor on the stairs
    * below. Null while she rides, or with no station.
    */
-  private herInTheStation(): { readonly x: number; readonly z: number; readonly up: boolean } | null {
+  private herInTheStation(player: Player | null = this.player): { readonly x: number; readonly z: number; readonly up: boolean } | null {
     const pose = this.stationPose;
     const frame = this.stationFrame;
-    const player = this.player;
-    if (!pose || !frame || !player || this.riding) return null;
+    // The child it has, while she rides; another child, while she is on any ride.
+    if (!pose || !frame || !player || (player === this.player ? this.riding : player.riding)) return null;
     const flat = frame.flat(player.position, this.flatAt);
     const local = stationFromWorld(pose, flat.x, flat.z, { x: 0, z: 0 });
     return { x: local.x, z: local.z, up: flat.y >= this.stationBase() + STATION_HEIGHT - ON_THE_DECK_BELOW };
   }
 
   /** **Is she standing on a platform** — the entry, where she waits and boards, or the exit? */
-  private herOnPlatform(side: StationSide): boolean {
-    const her = this.herInTheStation();
+  private herOnPlatform(side: StationSide, player: Player | null = this.player): boolean {
+    const her = this.herInTheStation(player);
     return her !== null && her.up && overThePlatform(side, her.x, her.z);
+  }
+
+  /** Is any child standing on the entry platform? One turn with one player. */
+  private anyOnEntry(): boolean {
+    const all = this.who.all;
+    if (all.length < 2) return this.herOnPlatform('entry');
+    for (let i = 0; i < all.length; i += 1) if (this.herOnPlatform('entry', all[i]!.player)) return true;
+    return false;
   }
 
   /**
@@ -1048,6 +1094,19 @@ export class Coaster implements GameSystem {
       const near = nearTheGate(her.x, her.z, PLAYER_RADIUS);
       if (!near && !overThePlatform('exit', her.x, her.z)) this.herLeaving = false;
       herAtIt = this.herLeaving && near;
+    }
+    // Every other child the same, for herself: nobody is caged on the exit platform.
+    const all = this.who.all;
+    for (let i = 0; i < all.length; i += 1) {
+      const other = all[i]!.player;
+      if (other === this.player) continue;
+      const at = this.herInTheStation(other);
+      if (!at) continue;
+      const state = this.othersLeaving.of(all[i]!);
+      if (at.up && overThePlatform('exit', at.x, at.z)) state.leaving = true;
+      const near = nearTheGate(at.x, at.z, PLAYER_RADIUS);
+      if (!near && !overThePlatform('exit', at.x, at.z)) state.leaving = false;
+      herAtIt ||= state.leaving && near;
     }
     gate.swing(herAtIt || (this.riders?.leavingAtTheGate() ?? false), dt);
   }
@@ -1114,8 +1173,11 @@ export class Coaster implements GameSystem {
    * up onto the platform asks nothing (Jim, 18 Dec 2026): there she chooses
    * the car herself ({@link interactZones}).
    */
-  requestBoard(): boolean {
-    if (this.riding || this.move || !this.player) return false;
+  requestBoard(by?: Actor): boolean {
+    // First come, first served: it has one child at a time.
+    if (this.riding || this.move || this.rider) return false;
+    this.asking = this.who.or(by);
+    if (!this.player) return false;
     if (this.stationPose && !this.herOnPlatform('entry')) {
       const spot = this.entrySpot(this.doorAt);
       if (spot) this.player.teleportTo(spot.at.x, spot.at.y, spot.at.z, spot.facing);
@@ -1176,8 +1238,8 @@ export class Coaster implements GameSystem {
    * Nothing while no car is there for her: then the platform wait's bubble
    * says she is waiting for one.
    */
-  interactZones(): InteractZone[] {
-    const car = this.offeredCar();
+  interactZones(by?: Actor): InteractZone[] {
+    const car = this.offeredCar(this.who.or(by)?.player ?? null);
     const pose = this.stationPose;
     const frame = this.stationFrame;
     if (!car || !pose || !frame) return [];
@@ -1203,7 +1265,9 @@ export class Coaster implements GameSystem {
         selectRank: 1,
         verb: 'Ride',
         highlight: highlightObject(car.train),
-        actions: () => pressAction('Ride Skyride', () => this.boardOffered(), 'lift', SKYRIDE_CAR_THING),
+        actions: () => pressAction('Ride Skyride', (who) => this.boardOffered(who), 'lift', SKYRIDE_CAR_THING),
+        // Whoever presses is the one who rides: nothing under it is player one's alone.
+        everyone: true,
       },
     ];
   }
@@ -1216,16 +1280,18 @@ export class Coaster implements GameSystem {
    * children sat waiting behind it, for long enough to choose it
    * (`moveUp.ts`): then it goes, and the next one is hers to choose.
    */
-  private offeredCar(): Car | null {
-    if (!this.herOnPlatform('entry')) return null;
+  private offeredCar(player?: Player | null): Car | null {
+    // To one child by name, and to none while it has another; or, with none named, to any child there.
+    if (player !== undefined ? this.rider !== null || !this.herOnPlatform('entry', player) : !this.anyOnEntry()) return null;
     const car = this.stationCar();
     return car && car.seats.every((seat) => seat === 'empty') ? car : null;
   }
 
   /** "Ride Skyride", pressed: into the car offered to her, if it still is. */
-  private boardOffered(): void {
-    const car = this.offeredCar();
-    if (car) this.seatHer(car);
+  private boardOffered(by?: Actor): void {
+    const her = this.who.or(by);
+    const car = this.offeredCar(her?.player ?? null);
+    if (car && her) this.seatHer(car, her);
   }
 
   /**
@@ -1237,12 +1303,12 @@ export class Coaster implements GameSystem {
    */
   tryBoard(): boolean {
     if (this.riding) return true;
-    if (!this.player || this.move) return false;
+    if (!this.player || this.move || this.rider) return false;
     const car = this.stationCar();
     if (!car) return false;
     // Every seat empty: not one still being climbed out of, nor promised to a child of the crowd.
     if (!car.seats.every((seat) => seat === 'empty')) return false;
-    this.seatHer(car);
+    this.seatHer(car, this.asking ?? this.who.first);
     return true;
   }
 
@@ -1272,7 +1338,7 @@ export class Coaster implements GameSystem {
    */
   private mayClaim(car: Car, seat: number): boolean {
     if (car.phase !== 'station' || car === this.herCar || car.seats[seat] !== 'empty') return false;
-    return !this.herOnPlatform('entry') && !this.waitingBehind().behind;
+    return !this.anyOnEntry() && !this.waitingBehind().behind;
   }
 
   /** Where a rider's feet go in a seat of a car: down into it along the car's own up, as hers do. */
@@ -1326,7 +1392,10 @@ export class Coaster implements GameSystem {
    * the seat beside her first, then the cars behind (`CruiserRiders.fillTrain`).
    * It goes as soon as they are in and the block ahead is clear.
    */
-  private seatHer(car: Car): void {
+  private seatHer(car: Car, by: Actor | null): void {
+    if (!by) return;
+    this.rider = by;
+    this.asking = null;
     if (!this.player) return;
     car.seats[0] = 'her';
     if (car.seats[1] === 'empty' && this.petRides()) car.seats[1] = 'companion';
@@ -1338,15 +1407,26 @@ export class Coaster implements GameSystem {
     this.riders?.fillTrain(car, order);
     this.herCar = car;
     this.riding = true;
-    this.rideView?.mountOn(car.eye, this.eyeOffset);
+    const view = this.viewNow;
+    view?.mountOn(car.eye, this.eyeOffset);
+    lookWith(view, by, this.who.shared);
     this.player.beginRide(this.holder);
     this.startGettingIn(car);
-    this.onRideChange?.(true, false);
+    // Her train is the vehicle.
+    this.boarding = aboard.board(by, { camera: view?.camera ?? null, vehicle: car, showsHer: this.playerStaysVisible, end: () => this.endRide() });
+    if (by.index === 0) this.onRideChange?.(true, false);
     // Arms the phone-tilt look, which takes "forward" from here. iOS grants
     // the sensors only from a gesture: "Ride Skyride" pressed is one; the next
     // car taking her after a deep link is not, and there it may be refused —
     // harmless, and the drag-look still works.
-    this.rideView?.board();
+    view?.board();
+  }
+
+  /** The child it had is off, or out of her seat: her screen is told, and it is free for the next. */
+  private freeOf(by: Actor | null, free: boolean): void {
+    if (by && this.boarding) aboard.leave(by, this.boarding);
+    this.boarding = null;
+    if (free) this.rider = null;
   }
 
   /**
@@ -1380,7 +1460,10 @@ export class Coaster implements GameSystem {
       const { exitX: x, exitZ: z } = this.options.plan;
       this.player.endRide({ x, y: terrainHeight(x, z), z, facing: 0 });
     }
-    this.onRideChange?.(false, false);
+    const her = this.rider;
+    if (her && her.index !== 0) this.othersLeaving.of(her).leaving = true;
+    this.freeOf(her, true);
+    if (!her || her.index === 0) this.onRideChange?.(false, false);
   }
 
   /**
@@ -1462,7 +1545,10 @@ export class Coaster implements GameSystem {
     const from = this.moveFrom.copy(player.position);
     const to = this.stationFloor(-(BOARD_X + LAND_IN_FROM_THE_EDGE), this.toStation(from).z, this.moveTo);
     this.move = { kind: 'out', car, t: 0, walk: 0, from, edge: this.moveEdge.copy(from), to };
-    this.onRideChange?.(false, true);
+    // Out of her seat and seen getting out: it is still hers until she lands.
+    const her = this.rider;
+    this.freeOf(her, false);
+    if (!her || her.index === 0) this.onRideChange?.(false, true);
   }
 
   /** A frame of her getting out: sat on for {@link SIT_ON_SECONDS}, then the hop over the rail, and down ({@link landHer}). */
@@ -1492,7 +1578,11 @@ export class Coaster implements GameSystem {
     if (!move) return;
     if (move.car.seats[0] === 'off') move.car.seats[0] = 'empty';
     this.offOnTheDeck(move.to);
-    this.onOut?.(walk ? this.wayDown() : null);
+    const her = this.rider;
+    if (her && her.index !== 0) this.othersLeaving.of(her).leaving = true;
+    this.freeOf(her, true);
+    // Player one is walked down the stairs by the game; another child walks down herself.
+    if (!her || her.index === 0) this.onOut?.(walk ? this.wayDown() : null);
   }
 
   /**
@@ -1515,7 +1605,7 @@ export class Coaster implements GameSystem {
 
   /** True while she is in a car. */
   get isRiding(): boolean {
-    return this.riding;
+    return this.riding && (this.rider?.index ?? 0) === 0;
   }
 
   /**
@@ -1543,13 +1633,16 @@ export class Coaster implements GameSystem {
     this.lookAtKnights(dt);
     for (const car of this.cars) this.placeCar(car);
     // An ask from off the deck takes the next car in, while she stays for it.
-    if (this.boardWhenIn && (this.riding || !this.herOnPlatform('entry') || this.tryBoard())) this.boardWhenIn = false;
+    if (this.boardWhenIn && (this.riding || !this.herOnPlatform('entry') || this.tryBoard())) {
+      this.boardWhenIn = false;
+      this.asking = null;
+    }
     this.platformWait?.update(this.platformRide);
     this.swingGate(dt);
 
     const car = this.herCar;
     if (this.riding && this.player && car) {
-      this.rideView?.update(dt, context.elapsed);
+      this.viewNow?.update(dt, context.elapsed);
       const seat = car.mount.getWorldPosition(this.point);
       // Down **into the seat**, along the car's own up rather than along world
       // `+Y`: the car leans with the track (see `placeCar`), so a bare
@@ -1569,7 +1662,7 @@ export class Coaster implements GameSystem {
 
   /** Turns her seat's view to the knight she stands at, as far as her picture needs; not while she looks about by herself. */
   private lookAtKnights(dt: number): void {
-    const view = this.riding ? this.rideView : null;
+    const view = this.riding ? this.viewNow : null;
     let want = 0;
     if (view && this.herCar && this.hall) {
       const { fov, aspect } = view.camera;

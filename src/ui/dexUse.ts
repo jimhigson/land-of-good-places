@@ -1,4 +1,4 @@
-import { gameStore, wearableSlot, type GameState, type InventoryItem } from '../state';
+import { gameStore, wearableSlot, type CharacterStore, type GameState, type InventoryItem } from '../state';
 
 /**
  * **What she can do with a thing from her Cute-o-dex** — the one owner of it.
@@ -21,8 +21,11 @@ export interface DexUse {
   readonly run: () => void;
 }
 
-/** Every use there is for the thing filed under catalogue id `id`, the likeliest first — `E` presses that one. */
-export function dexUses(id: string, state: GameState): DexUse[] {
+/**
+ * Every use there is for the thing filed under catalogue id `id`, the likeliest first — `E` presses that one.
+ * `store`: whose thing it is, and so whose store each use is done through; player one's without it.
+ */
+export function dexUses(id: string, state: GameState, store: CharacterStore = gameStore): DexUse[] {
   const copies = state.inventory.filter((item) => item.id === id);
   const newest = copies[copies.length - 1];
   if (!newest) return [];
@@ -38,8 +41,8 @@ export function dexUses(id: string, state: GameState): DexUse[] {
     const worn = copies.find((item) => isWorn(item, state));
     uses.push(
       worn
-        ? { label: 'Take it off', run: () => wear(slot, null) }
-        : { label: 'Wear it!', run: () => wear(slot, newest.uid) },
+        ? { label: 'Take it off', run: () => wear(store, slot, null) }
+        : { label: 'Wear it!', run: () => wear(store, slot, newest.uid) },
     );
   }
 
@@ -53,11 +56,11 @@ export function dexUses(id: string, state: GameState): DexUse[] {
         ? {
             label: 'Put it away',
             run: () => {
-              if (held) gameStore.setCarried(null);
-              gameStore.setFollowingById(id, false);
+              if (held) store.setCarried(null);
+              store.setFollowingById(id, false);
             },
           }
-        : { label: 'Hold it', run: () => gameStore.setFollowingById(id, true) },
+        : { label: 'Hold it', run: () => store.setFollowingById(id, true) },
     );
     return uses;
   }
@@ -66,14 +69,14 @@ export function dexUses(id: string, state: GameState): DexUse[] {
   if (newest.paradeable) {
     uses.push(
       isOut(id, state)
-        ? { label: 'Put it away', run: () => gameStore.setFollowingById(id, false) }
-        : { label: 'Come along!', run: () => gameStore.setFollowingById(id, true) },
+        ? { label: 'Put it away', run: () => store.setFollowingById(id, false) }
+        : { label: 'Come along!', run: () => store.setFollowingById(id, true) },
     );
   }
 
-  if (held) uses.push({ label: 'Put on shelf', run: () => gameStore.setCarried(null) });
+  if (held) uses.push({ label: 'Put on shelf', run: () => store.setCarried(null) });
   else if (newest.carryable && slot === null) {
-    uses.push({ label: 'Hold it', run: () => gameStore.setCarried(newest.uid) });
+    uses.push({ label: 'Hold it', run: () => store.setCarried(newest.uid) });
   }
 
   return uses;
@@ -121,9 +124,9 @@ function isWorn(item: InventoryItem, state: GameState): boolean {
   );
 }
 
-function wear(slot: NonNullable<ReturnType<typeof wearableSlot>>, uid: string | null): void {
-  if (slot === 'hat') gameStore.setWornHat(uid);
-  else if (slot === 'flower') gameStore.setWornFlower(uid);
-  else if (slot === 'jetpack') gameStore.setWornJetpack(uid);
-  else gameStore.setWornKeychain(uid);
+function wear(store: CharacterStore, slot: NonNullable<ReturnType<typeof wearableSlot>>, uid: string | null): void {
+  if (slot === 'hat') store.setWornHat(uid);
+  else if (slot === 'flower') store.setWornFlower(uid);
+  else if (slot === 'jetpack') store.setWornJetpack(uid);
+  else store.setWornKeychain(uid);
 }

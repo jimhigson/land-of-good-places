@@ -1,3 +1,4 @@
+import type { Actor } from '../../players/Actor';
 import type { AssetHandle } from '../../../art/style/asset';
 import { Group, Matrix4, Mesh, Vector3, type Box3, type Object3D } from 'three';
 import type { Turn } from '../../KeeperFaces';
@@ -136,10 +137,11 @@ export interface Greeter {
 
 /** What a stall asks before it says anything about a good. */
 export interface StallServer {
-  /** What pressing it does, or nothing. */
-  actions(stall: MallStall, item: ShopItem): readonly ZoneAction[];
+  /** What pressing it does for `by`, the child at the counter (player one where none is named), or nothing. */
+  actions(stall: MallStall, item: ShopItem, by?: Actor): readonly ZoneAction[];
   onSale(item: ShopItem): boolean;
-  owns(item: ShopItem): boolean;
+  /** Whether that child has one already. */
+  owns(item: ShopItem, by?: Actor): boolean;
 }
 
 /** Where each kind of thing goes when it is hers. The rest go into her hand. */
@@ -258,13 +260,13 @@ export class MallStall {
       ...(this.goods.some(({ item }) => item.id === RAINBOW) && { news: this.rainbowNews() }),
       looks: {
         yawDegrees: unit.yaw / DEG,
-        key: (look) => (look === 'hello' ? '' : `${look === 'given' ? this.giving : ''} ${herSize(this.player)}`),
+        key: (look) => (look === 'hello' ? '' : `${look === 'given' ? this.giving : ''} ${herSize(this.her)}`),
         parts: (look) => this.parts(look),
         // The whole floor: the stall's own roof and posts, and its neighbours'.
         scenery: () => detail.parent!.parent!.parent!,
         notScenery: holds ? [this.root, keeper.root, holds.group] : [this.root, keeper.root],
       },
-      actions: (good) => this.server()?.actions(this, good.item) ?? [],
+      actions: (good, by) => this.server()?.actions(this, good.item, by) ?? [],
       onOpen: () => this.compose(),
       onClose: () => this.finish(),
     });
@@ -282,6 +284,11 @@ export class MallStall {
   attachPlayer(player: Player): void {
     this.player = player;
     this.view.attachPlayer(player);
+  }
+
+  /** The child at the counter, or player one while nobody is. */
+  private get her(): Player | null {
+    return this.view.occupant?.player ?? this.player;
   }
 
   /** Something is on its way to her, or hatching. */
@@ -363,7 +370,7 @@ export class MallStall {
     const server = this.server();
     for (const good of this.goods) {
       good.root.visible = server?.onSale(good.item) ?? !good.item.rare;
-      good.tick.visible = this.view.isOpen && (server?.owns(good.item) ?? false);
+      good.tick.visible = this.view.isOpen && (server?.owns(good.item, this.view.occupant ?? undefined) ?? false);
     }
   }
 
@@ -436,7 +443,7 @@ export class MallStall {
   private parts(look: StallLook): ShotPart[] {
     // What they hold is to be seen as well, from the welcome on.
     const seller = this.holds ? [this.keeperPart(), this.holds.part()] : [this.keeperPart()];
-    const player = this.player;
+    const player = this.her;
     const past = player ? pastHer(player, this.stand) : [];
     if (look === 'hello') return [...seller, ...past];
     if (look === 'given' && this.giving !== 'egg') return player ? herParts(player, this.stand, this.giving) : [];
@@ -546,7 +553,7 @@ export class MallStall {
 
   /** Her hand, or `high` over her feet, in the stall's frame. */
   private herHand(high: number | null): Vector3 {
-    const player = this.player;
+    const player = this.her;
     if (!player) return this.scratch.set(STAND.x, 1, STAND.z);
     if (high !== null) this.scratch.copy(player.position).setY(player.position.y + high);
     else player.model.holdAnchor.getWorldPosition(this.scratch);

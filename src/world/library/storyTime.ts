@@ -107,6 +107,8 @@ export class StoryTime {
   private readonly owl: LibraryOwl;
   private readonly children: () => readonly StoryChild[];
   private readonly listener: () => StoryListenerView;
+  /** The end of a story player one listened through: what any other child sitting there is given. `Library` says. */
+  others: (() => void) | null = null;
   private phaseValue: StoryPhase = 'idle';
   private clock = STORY_FIRST_AFTER;
   private gatherFor = 0;
@@ -293,6 +295,8 @@ export class StoryTime {
     const listener = this.listener();
     if (this.listenedThrough && listener.seated) {
       discoverSecret(STORY_LISTENER_SECRET_ID);
+      // Another child who sat through it with her has the card too, in her own things.
+      this.others?.();
       this.awarded = true;
       this.owl.sparkleOver(listener.feet.x, listener.feet.y + SPARKLES_OVER, listener.feet.z, LISTENER_SPARKLES);
     }

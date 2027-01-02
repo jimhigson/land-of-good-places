@@ -172,6 +172,9 @@ export function secretProgressLabel(id: string): string | null {
   return found > 0 ? `${Math.min(found, HIDDEN_BABY_COUNT)}/${HIDDEN_BABY_COUNT}` : null;
 }
 
+/** The store of the child who did the thing: hers is where the secret goes (`Actor.store`). Player one's where none is named. */
+type SecretKeeper = Pick<typeof gameStore, 'get' | 'collect' | 'quietly'>;
+
 /**
  * Records a thing-to-do as done, the first time it happens.
  *
@@ -180,16 +183,18 @@ export function secretProgressLabel(id: string): string | null {
  * out of step with the book. After the first time this is one map lookup and
  * one property read, and it allocates nothing.
  *
+ * `store`: whose book it goes in, with two players: the child who did it. Player one's where none is given.
+ *
  * `placement` has to be one of the `CUTE_PLACEMENTS`, none of which really
  * describes a deed; `backpack` is the inert one — only `parade` has any effect
  * on the world, and nothing walks behind you because you won a race.
  */
-export function discoverSecret(id: string): void {
-  if (gameStore.get().collection[id]?.discovered === true) return;
+export function discoverSecret(id: string, store: SecretKeeper = gameStore): void {
+  if (store.get().collection[id]?.discovered === true) return;
   const secret = BY_ID.get(id);
   if (!secret) return;
-  const keep = (): void => gameStore.collect(secret.id, secret.name, 'secret', 'shelf');
+  const keep = (): void => store.collect(secret.id, secret.name, 'secret', 'shelf');
   // Not on the page yet: hers all the same, and nothing is said of it.
   if (SECRETS.includes(secret)) keep();
-  else gameStore.quietly(keep);
+  else store.quietly(keep);
 }

@@ -1,5 +1,5 @@
 import whatsnewData from '../../whatsnew.json';
-import { gameStore } from '../state';
+import { OverlayPause } from '../core/overlayPause';
 import { saveFlags } from '../state/flags';
 import { iconNameOr, iconSvg } from '../core/icons';
 
@@ -19,7 +19,7 @@ import { iconNameOr, iconSvg } from '../core/icons';
  *   which is why the check has to be free — see {@link maybeShow}.
  *
  * Built exactly like `CuteODex`: a self-mounting overlay that pauses the game
- * itself (guarded by `pausedByUs`, never stealing a pause a grown-up already
+ * itself (through `OverlayPause`, never stealing a pause a grown-up already
  * asked for) and is closed from `Game.tick()`'s existing `menu`/`cancel`/
  * `interact` actions, the same way `CuteODex.isOpen` already works — no new
  * key-handling plumbing needed. The OK button and a tap on the dimmed
@@ -51,8 +51,8 @@ export class WhatsNew {
   private readonly okButton: HTMLButtonElement;
 
   private open = false;
-  /** True when we are the reason the park is paused — see `CuteODex`. */
-  private pausedByUs = false;
+  /** The park stands still while this is up, and whether that pause is ours (`core/overlayPause.ts`). */
+  private readonly pause = new OverlayPause();
 
   constructor(container: HTMLElement) {
     this.root = document.createElement('div');
@@ -120,10 +120,7 @@ export class WhatsNew {
     if (!this.open) return;
     this.open = false;
     this.root.dataset.open = 'false';
-    if (this.pausedByUs) {
-      this.pausedByUs = false;
-      gameStore.setPaused(false);
-    }
+    this.pause.sync(false);
     // Every close path — OK button, backdrop tap, Esc/E/Enter from Game.tick()
     // — ends up here, so the newest id is always the one that gets remembered.
     writeLastSeenId(NEWEST_ID);
@@ -176,10 +173,7 @@ export class WhatsNew {
 
     // Never steal a pause a grown-up already asked for — only ever restore one
     // we ourselves put in place, exactly like the Cute-o-dex and the shops.
-    if (!gameStore.get().paused) {
-      this.pausedByUs = true;
-      gameStore.setPaused(true);
-    }
+    this.pause.sync(true);
   }
 
   private buildRow(entry: WhatsNewEntry): HTMLElement {

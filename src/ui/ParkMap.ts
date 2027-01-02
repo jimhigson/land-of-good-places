@@ -13,7 +13,7 @@ import { STALLS } from '../minigames';
 import { ENTRANCE_GATE_HALF_WIDTH } from '../world/entrance/layout';
 import { CAT_BUS_LENGTH, CAT_BUS_ROUTE_NUMBER } from '../world/entrance/catBus';
 import type { ControlOwner } from '../core/input/Controls';
-import type { InputSystem } from '../core/input/InputSystem';
+import type { PlayerControls } from '../core/input/PlayerControls';
 import { capture, wheelNotches } from '../core/input/PointerControls';
 import { completesTap, tapCandidate, tapDriftedTooFar, type TapCandidate } from '../core/input/tapGesture';
 import { MAP_PALETTE, drawGroundShadow, drawIcon, drawPicture, drawShadowUnder, mapIconLinePx, mapLabelFont, paintMapName } from './parkMapArt';
@@ -44,6 +44,7 @@ import type { Player } from '../entities/Player';
 import type { LeavableBuilding, WayOut } from '../world/wayOut';
 import { iconEl, iconSvg } from '../core/icons';
 import type { MapMarker, MapTab, ParkMapList } from './ParkMapList';
+import type { HintDevice } from './useKey';
 
 /**
  * The park map — GAME_DESIGN.md #24, and the tap-to-travel half of it, #30d.
@@ -326,6 +327,14 @@ export interface ParkMapDeps {
  */
 export interface ParkStand extends WayOut {
   readonly inside: LeavableBuilding | null;
+}
+
+/** A part of the page, CSS pixels from its top-left corner: where one child's map goes with two players ({@link ParkMap.inPane}). */
+export interface MapPane {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 /** Where a place name ended up on the canvas, so the next one can avoid it. */
@@ -629,6 +638,52 @@ export class ParkMap implements ControlOwner {
     return this.open;
   }
 
+  /** With two players: where on the page this child's map goes ({@link inPane}). */
+  private paneWhere: (() => MapPane | null) | null = null;
+  private paneAt = '';
+
+  /**
+   * **With two players, her map is in her own half** (Jim, 1 Jan 2027: *"If
+   * either player opens the map in split screen, it should split on the
+   * other axis too"*): not half the window beside the game, but the part of
+   * the page `where` gives, asked as the map opens and every frame it is
+   * open (`game/views/ViewLayout.ts` divides her half again). `#app` keeps
+   * the whole window (`style.css`, `[data-pane]`).
+   */
+  inPane(where: () => MapPane | null): void {
+    this.paneWhere = where;
+    this.root.dataset.pane = 'true';
+  }
+
+  private hints: HintDevice | null = null;
+
+  /**
+   * **Whose buttons its hints name**, with two players: the map is beside
+   * the game and not inside her pane, so the nearest thing above it that
+   * says which device (`ui/useKey.ts`) would be the page, which is player
+   * one's. Asked every frame; written only on a change. Never called with
+   * one player, whose map reads the page.
+   */
+  hintsFor(device: HintDevice): void {
+    if (device === this.hints) return;
+    this.hints = device;
+    this.root.dataset.input = device;
+  }
+
+  /** Puts it where its pane is now. Written only when that changes. */
+  private layPane(): void {
+    const rect = this.paneWhere?.();
+    if (!rect) return;
+    const now = `${rect.x},${rect.y},${rect.width},${rect.height}`;
+    if (now === this.paneAt) return;
+    this.paneAt = now;
+    const { style } = this.root;
+    style.left = `${rect.x}px`;
+    style.top = `${rect.y}px`;
+    style.width = `${rect.width}px`;
+    style.height = `${rect.height}px`;
+  }
+
   /** The map has the controls: the stick, the zoom and the buttons are its, not the game's. */
   get focused(): boolean {
     return this.open && this.mapHasControls;
@@ -667,7 +722,7 @@ export class ParkMap implements ControlOwner {
    * `InteractRouter`'s claim, to {@link pickPointed}), and Escape or B shuts
    * the map. She stands still.
    */
-  control(input: InputSystem, dt: number): boolean {
+  control(input: PlayerControls, dt: number): boolean {
     if (!this.focused) return false;
     if (input.justPressed('menu') || input.justPressed('cancel')) {
       this.close();
@@ -760,6 +815,7 @@ export class ParkMap implements ControlOwner {
     this.root.dataset.open = 'true';
     this.focus(true);
     this.button.dataset.active = 'true';
+    this.layPane();
     // Opened inside a building, it stays open there — see `update`.
     this.lastInside = this.deps.whereInPark()?.inside ?? null;
     this.children.reset();
@@ -836,6 +892,7 @@ export class ParkMap implements ControlOwner {
       this.close();
       return;
     }
+    this.layPane();
     const at = this.deps.whereInPark();
     if (at) {
       const wentIn = at.inside !== null && at.inside !== this.lastInside;

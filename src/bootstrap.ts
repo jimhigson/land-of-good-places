@@ -4,6 +4,7 @@ import './core/installDeterministicMath';
 // park-unavailable card are shown by this module when main never loads.
 import './style.css';
 import { startScreenLoop } from './core/input/screenLoop';
+import { installCursors } from './game/pointer/cursors';
 import { setupUpdateGate } from './updateGateSetup';
 import { pathThisBuildAnswers } from './deepLinkPaths';
 import { loadFarShapes } from './boot/farShapesFile';
@@ -40,6 +41,8 @@ import { parkSeedAsked } from './world/parkSeedPool';
  *    `ParkUnavailable` card is shown instead, before the character creator or
  *    anything else she could put work into.
  */
+// The page's mouse cursors, drawn: before anything is on it to point at (`game/pointer/cursors.ts`).
+installCursors();
 void loadingStep('page');
 startScreenLoop();
 // A link this build does not answer is a newer build's: wait longer for it.

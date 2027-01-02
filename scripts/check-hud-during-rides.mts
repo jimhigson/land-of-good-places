@@ -48,8 +48,9 @@
  * ## Proved red
  *
  * `Hud.setMenuAvailable`'s body replaced with `return;` (the shape of "a ride
- * forgot to hide it"): the Next day button and the stand-in map button both
- * report visible mid-ride. Transcript on the PR that removed the ☰ button.
+ * forgot to hide it"): the top row and the stand-in map button both report
+ * visible mid-ride, and the two selfie clauses fail with them — 4 assertions,
+ * exit 1 (run again on 1 Jan 2027, with no "Next day" pill left in the row).
  */
 import { installHeadlessDom, overlayElement } from './headless-dom.mjs';
 import { attractionOwnsTheScreen } from '../src/core/attraction.ts';
@@ -126,9 +127,8 @@ const mapPill = document.createElement('button') as any;
 mapPill.className = 'pill pill--icon pill--map';
 row.append(mapPill);
 
-// The row itself is what the HUD hides. Its own "Next day" pill used to stand
-// in for it, and that pill is gone (Jim, 21 Dec 2026); the purse hides itself
-// while it is empty, so it cannot.
+// The row itself is what the HUD hides, so the row is what is asked: the purse
+// hides itself while it is empty, so it cannot stand in for it.
 const purse = row;
 
 console.log('\nwalking about the park (nothing has her):');

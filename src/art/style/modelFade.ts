@@ -34,7 +34,7 @@ const drawsWithMaterial = (object: Object3D): object is Drawn => (object as Part
  * programs released with them — while she was hidden. So the clones are kept
  * for as long as this fade is ({@link dispose}), and {@link during} lets the
  * cover's warm-up link them behind the iris into the room
- * (`Game.warmPasses`), before the first fade needs them. A link is not the
+ * (`game/render/warmPasses.ts`), before the first fade needs them. A link is not the
  * whole of a first draw, though: three looks each material's program up again
  * and lists its uniforms the first time it draws with it, compiled or not —
  * for her clones and her pets', 1.9 ms on the M4 Pro and 7–9 ms under the 4x

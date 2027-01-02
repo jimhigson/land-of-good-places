@@ -1,4 +1,5 @@
 export {
+  CharacterStore,
   gameStore,
   FLOWER_COLOURS,
   FLOWER_HEX,
@@ -12,8 +13,10 @@ export {
   type Acquisition,
   type CharacterCreationChoice,
   type ClothesChoice,
+  type ParkRole,
   type PurchaseSpec,
 } from './store';
+export { ParkSession, parkSession } from './parkSession';
 export { shopWords, type ShopWords } from './wording';
 export {
   GLASSES_DEFAULT_COLOURS,
@@ -28,6 +31,7 @@ export { SELFIES, SIGHTS, grantSelfie, selfiesToLookFor, selfieTaken, type Selfi
 export type {
   BackpackKind,
   CharacterKind,
+  CharacterState,
   CuteCategory,
   CutePlacement,
   CuteThing,
@@ -49,5 +53,6 @@ export type {
   FootballKit,
   ShirtKind,
   BottomKind,
+  SessionState,
   WorldState,
 } from './types';

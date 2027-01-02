@@ -24,6 +24,7 @@ import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL } from '../ui/useKey';
 import type { SpeechBubble } from '../ui/SpeechBubble';
 import { highlightObject, type HighlightTarget } from './highlight';
 import type { InteractZone, ZoneAction } from './interact';
+import type { Actor } from './players/Actor';
 import { NewsBubble } from './NewsBubble';
 import { StallCamera, type StallLooks } from './StallCamera';
 import { TAP_FINGER_PIXELS } from './tapSpacing';
@@ -142,7 +143,8 @@ export interface StallViewSpec<Thing extends StallThing> {
   readonly news?: StallNews;
   /** Only there while the view is open: a screen behind the stall. */
   readonly backdrop?: Group;
-  readonly actions: (thing: Thing) => readonly ZoneAction[];
+  /** What pressing `thing` does **for `by`**, the child looking in (player one where none is given). */
+  readonly actions: (thing: Thing, by?: Actor) => readonly ZoneAction[];
   readonly keys?: StallKeys;
   /** A tap on a thing does what its chip says, with no second press; and they stand in one row. */
   readonly atOnce?: true;
@@ -190,7 +192,7 @@ export interface StallNews {
 }
 
 /** What the camera and the controls ask of whichever stall is open. */
-export type OpenStallView = Pick<StallView, 'close' | 'viewZoom' | 'viewFocus' | 'looks' | 'drive' | 'hurry' | 'claimedKeys' | 'zoneOfKey' | 'zoneOfPadX'>;
+export type OpenStallView = Pick<StallView, 'close' | 'viewZoom' | 'viewFocus' | 'looks' | 'drive' | 'hurry' | 'claimedKeys' | 'zoneOfKey' | 'zoneOfPadX' | 'isOpen'>;
 
 export class StallView<Thing extends StallThing = StallThing> {
   private readonly spec: StallViewSpec<Thing>;
@@ -205,10 +207,14 @@ export class StallView<Thing extends StallThing = StallThing> {
   private onHer = false;
   private readonly stand = new Vector3();
 
+  /** Player one, who looks in where nobody else is named ({@link open}). */
   private player: Player | null = null;
+  /** The child looking in: whoever opened it. One at a time, first come, first served. */
+  private actor: Actor | null = null;
   private readonly holder: RideHolder;
   private opened = false;
-  private uiRoot: HTMLElement | null = null;
+  /** The page's root: where its ✕ and words go unless the child looking in has a part of the screen of her own. */
+  private page: HTMLElement | null = null;
   /** Built the first time it is wanted. */
   private closeButton: HTMLElement | null = null;
 
@@ -314,9 +320,43 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.player = player;
   }
 
+  /** The child looking in, or who would be were it opened with nobody named: player one. */
+  get her(): Player | null {
+    return this.actor?.player ?? this.player;
+  }
+
+  /** Who is looking in, if the park has told it who plays (`null` for player one alone, and while shut). */
+  get occupant(): Actor | null {
+    return this.actor;
+  }
+
+  /** Whether `by` (player one where none is given) is the child looking in. */
+  serves(by?: Actor | null): boolean {
+    return this.opened && (by?.index ?? 0) === (this.actor?.index ?? 0);
+  }
+
+  /** Somebody else is looking in: it is not `by`'s to open. */
+  takenByOther(by?: Actor | null): boolean {
+    return this.opened && !this.serves(by);
+  }
+
+  /** Her part of the screen: her half with two players, the page with one. */
+  private get uiRoot(): HTMLElement | null {
+    return this.actor?.screen?.overlay() ?? this.page;
+  }
+
+  /** What was made for whoever looked in last is moved to where this child's things go. */
+  private bringUi(): void {
+    const root = this.uiRoot;
+    if (!root) return;
+    for (const made of [this.closeButton, this.words, ...(this.keycaps ?? [])]) if (made && made.parentElement !== root) root.append(made);
+    this.cornerAt = -1;
+    this.capsAt = '';
+  }
+
   /** The ✕, one of the two ways out (Esc and the pad's B are the other). */
   mountUi(uiRoot: HTMLElement): void {
-    this.uiRoot = uiRoot;
+    this.page = uiRoot;
   }
 
   get isOpen(): boolean {
@@ -392,7 +432,7 @@ export class StallView<Thing extends StallThing = StallThing> {
 
   private zoneOfCap(is: (cap: StallKey) => boolean): InteractZone | null {
     const cap = this.claimedKeys && this.spec.keys?.caps.find(is);
-    return (cap && this.zones().find(({ id }) => id === cap.zoneId)) || null;
+    return (cap && this.zones(this.actor ?? undefined).find(({ id }) => id === cap.zoneId)) || null;
   }
 
   /** Under each thing that has a key, once the picture is still. */
@@ -408,7 +448,7 @@ export class StallView<Thing extends StallThing = StallThing> {
         return cap;
       });
     }
-    const still = hints !== null && this.eye?.arrived === true && this.claimedKeys !== null && this.zones().length > 0;
+    const still = hints !== null && this.eye?.arrived === true && this.claimedKeys !== null && this.zones(this.actor ?? undefined).length > 0;
     const offered = (id: string): boolean => this.things.some(({ zoneId }) => zoneId === id);
     keys.caps.forEach(({ padX, zoneId }, i) => setDataFlag(this.keycaps![i]!, 'show', still && offered(zoneId) && (hints === 'keys' || padX) ? 'true' : 'false'));
     const { width, height } = camera.viewport;
@@ -496,19 +536,27 @@ export class StallView<Thing extends StallThing = StallThing> {
     return this.onHer ? camera.zoomToFit(this.herContent.halfWidth, this.herContent.halfHeight, margin) : zoom;
   }
 
-  /** The things' zones while it is open: none while it is not, nor while the picture is of the shopkeeper or of her. */
-  zones(): InteractZone[] {
-    return this.opened && !this.greeting && !this.showing && this.elapsed >= this.hurriedAt + PRESS_SECONDS ? this.things.map((thing) => this.zone(thing)) : [];
+  /**
+   * The things' zones while it is open: none while it is not, nor while the
+   * picture is of the shopkeeper or of her. **For the child looking in only**:
+   * another child is offered none of them.
+   */
+  zones(by?: Actor): InteractZone[] {
+    return this.serves(by) && !this.greeting && !this.showing && this.elapsed >= this.hurriedAt + PRESS_SECONDS ? this.things.map((thing) => this.zone(thing)) : [];
   }
 
   /**
    * Opens it: she is held at the shot's own spot. Safe with no player attached,
-   * as the checks open it to read {@link zones} back.
+   * as the checks open it to read {@link zones} back. **For `by`** (player one
+   * where none is given): her body is held, her part of the screen has its ✕
+   * and words, and only she is offered its things until it is closed.
    */
-  open(): void {
+  open(by?: Actor): void {
     if (this.opened) return;
     this.endRest();
     this.opened = true;
+    this.actor = by ?? null;
+    this.bringUi();
     // Attached, not shown: a screen metres tall left in the scene is a real
     // mesh to a flight-clearance sweep, `visible` or not.
     if (this.spec.backdrop) this.spec.group.add(this.spec.backdrop);
@@ -516,7 +564,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.sayHello();
     this.listen();
 
-    const player = this.player;
+    const player = this.her;
     if (!player || player.riding) return;
     // Held as a ride holds her, at rest on her feet or in her chair.
     player.beginRide(this.holder);
@@ -532,7 +580,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     if (!this.opened) return;
     this.opened = this.onHer = false;
     this.spec.backdrop?.removeFromParent();
-    const player = this.player;
+    const player = this.her;
     if (player && player.rideHolder === this.holder) {
       player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: this.facing });
     }
@@ -545,6 +593,7 @@ export class StallView<Thing extends StallThing = StallThing> {
     this.spec.onClose?.();
     for (const cap of this.keycaps ?? []) setDataFlag(cap, 'show', 'false');
     this.say(null);
+    this.actor = null;
   }
 
   /** The camera goes to what she is being given: `spec.looks` says what that is. */
@@ -595,7 +644,7 @@ export class StallView<Thing extends StallThing = StallThing> {
       }
     }
     if (this.opened) this.newsBubble?.update(context.dt, this.uiRoot, !this.greeting && this.eye?.look === 'choose', this.showing);
-    const player = this.player;
+    const player = this.her;
     if (!this.opened || !player || player.rideHolder !== this.holder) return;
     if (this.turnedAt !== null) {
       // To the camera, wherever that has gone to stand.
@@ -713,7 +762,9 @@ export class StallView<Thing extends StallThing = StallThing> {
       highlight: highlightObject(thing.root),
       ...(this.spec.atOnce ? { atOnce: true, inRow: true } : {}),
       ...(thing.pickAt ? { pickParts: [thing.pickAt] } : {}),
-      actions: () => this.spec.actions(thing),
+      // Whoever is looking in: nobody else is handed this zone (`zones`).
+      everyone: true,
+      actions: (by) => this.spec.actions(thing, by),
     };
   }
 

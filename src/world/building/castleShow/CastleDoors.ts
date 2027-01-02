@@ -256,13 +256,19 @@ export class CastleDoors {
     }
   }
 
-  /** Once a frame, after the trains have moved. `her`: her feet. */
-  update(dt: number, her: Vector3, pack: Flier | null): void {
+  /**
+   * Once a frame, after the trains have moved. `her`: her feet. `others`:
+   * every other child on foot in the park, each of whom they open for as
+   * they do for her, so nobody is shut in the hall because the doors were
+   * only watching somebody else.
+   */
+  update(dt: number, her: Vector3, pack: Flier | null, others: readonly Readonly<Vector3>[] = NOBODY): void {
     const cars = this.cars();
     let moved = false;
     for (const doorway of this.doorways) {
       const before = doorway.open;
-      const forHer = this.forHer(doorway, her, pack);
+      let forHer = this.forHer(doorway, her, pack);
+      for (let i = 0; i < others.length && !forHer; i += 1) forHer = this.forHer(doorway, others[i]!, null);
       const swung = forHer ? before + dt / OPENS_IN : before - dt / SHUTS_IN;
       doorway.open = Math.min(1, Math.max(0, swung, this.forTrains(doorway, cars)));
       doorway.hers = doorway.open > 0 && (forHer || doorway.hers);
@@ -285,7 +291,7 @@ export class CastleDoors {
   }
 
   /** Whether they should open, or stay open, for her. */
-  private forHer({ opening, sweep }: Doorway, her: Vector3, pack: Flier | null): boolean {
+  private forHer({ opening, sweep }: Doorway, her: Readonly<Vector3>, pack: Flier | null): boolean {
     if (pack?.riding) return false;
     worldToCastle(her, _her);
     const out = (opening.wall === 'east' ? 1 : -1) * _her.x;
@@ -439,6 +445,8 @@ export function inHall(feet: Vector3): boolean {
 const HALL_FROM_Y = WINDOW_SILL_Y - 1.2;
 
 const _her = new Vector3();
+/** No other child: one player. */
+const NOBODY: readonly Readonly<Vector3>[] = [];
 const _p = new Vector3();
 const _turn = new Quaternion();
 const _matrix = new Matrix4();

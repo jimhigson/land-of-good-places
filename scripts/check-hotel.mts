@@ -6101,7 +6101,7 @@ const peopleAway = (() => {
  * PR #721, 17 October 2026: hopping from the room landed her behind the café's
  * tables, walking off a table's north end dropped her there too, and once in,
  * walking eight ways never got her out — and on a phone, where the hop button
- * has no direction, Next day was the only way out. Jim, the day it was filed:
+ * has no direction, nothing she could do there did. Jim, the day it was filed:
  * *"We need it to not do this in specifics, but also in general."*
  *
  * So, in every hotel room: every **pocket** — floor a body stands on that she
@@ -6873,7 +6873,7 @@ const peopleAway = (() => {
           const input = { moveX: dx * trapCamera.right.x + dz * trapCamera.right.z, moveY: dx * trapCamera.forward.x + dz * trapCamera.forward.z, isDown: (key: string) => sprint && key === 'sprint', justPressed: () => false };
           trapClock += 1 / 60;
           trapBody.update({ dt: 1 / 60, elapsed: trapClock, input } as never);
-          if (!dead) doors.update(1 / 60, trapBody.position);
+          if (!dead) doors.update(1 / 60, [trapBody.position]);
           physics.step(1 / 60);
           // As the game does (`Game.openWardrobe`): walked in, she is stood where she is dressed.
           if (walkedIntoWardrobe(trapBody)) {

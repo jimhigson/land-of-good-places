@@ -72,6 +72,8 @@ export class NameLabel implements ManagedLabel {
   private wanted = false;
   /** The manager's verdict for this frame. */
   private granted = false;
+  /** Its owner has said "not this frame" ({@link withhold}) since it was last sized. */
+  private withheld = false;
 
   private texture: CanvasTexture;
   private readonly material: SpriteMaterial;
@@ -126,7 +128,23 @@ export class NameLabel implements ManagedLabel {
   /** Not this frame — the owner's own reason (a cap, a ride). Undone by the next {@link updateScreenSize}. */
   withhold(): void {
     this.wanted = false;
+    this.withheld = true;
     this.sprite.visible = false;
+  }
+
+  /**
+   * **The same pill for another picture of the park** (`game/hud/viewLabels.ts`):
+   * sized for that picture's camera, and wanted in it where that camera is
+   * looking near enough, whatever the camera its owner sized it for is doing.
+   * With two players each half has its own camera, and a name sized for one
+   * swelled and shrank in the other as that child zoomed (Jim, 1 Jan 2027).
+   *
+   * What the owner held back stays held back: a ride that puts her name away
+   * has put it away in every picture.
+   */
+  fitView(worldUnitsPerPixel: number, distanceToCamera: number): void {
+    if (this.withheld) return;
+    this.size(worldUnitsPerPixel, distanceToCamera);
   }
 
   /** Where the pill is painted on the canvas — read by `check:labels`. */
@@ -146,6 +164,11 @@ export class NameLabel implements ManagedLabel {
    * "hide if very far away" check, not for any size falloff.
    */
   updateScreenSize(worldUnitsPerPixel: number, distanceToCamera: number): void {
+    this.withheld = false;
+    this.size(worldUnitsPerPixel, distanceToCamera);
+  }
+
+  private size(worldUnitsPerPixel: number, distanceToCamera: number): void {
     this.wanted = distanceToCamera <= LABEL_MAX_DISTANCE;
     this.sprite.visible = this.wanted && this.granted;
     if (!this.wanted) return;

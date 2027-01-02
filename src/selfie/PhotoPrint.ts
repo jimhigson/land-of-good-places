@@ -1,5 +1,5 @@
 import { iconSvg } from '../core/icons';
-import { screens } from '../core/input/Screens';
+import { screens, type Screens } from '../core/input/Screens';
 import { PHOTO_ASPECT } from './photoShape';
 import { savePhoto } from './savePhoto';
 
@@ -17,7 +17,8 @@ export class PhotoPrint {
   private readonly leaveScreens: () => void;
   private over = false;
 
-  constructor(container: HTMLElement, file: File, done: () => void) {
+  /** `worked`: the screens its two buttons are worked by. The game's own unless it is a second child's photo, in her half, worked by her own controls. */
+  constructor(container: HTMLElement, file: File, done: () => void, worked: Screens = screens) {
     this.file = file;
     this.done = done;
     this.url = URL.createObjectURL(file);
@@ -50,9 +51,11 @@ export class PhotoPrint {
     button('none', 'Skip', () => this.close());
     this.root.append(print, row);
     container.append(this.root);
-    this.leaveScreens = screens.add({ name: 'selfie', root: this.root, isOpen: () => !this.over, back: () => this.close(), start: () => save });
-    // One press keeps it, on a keyboard as on a pad.
-    save.focus({ preventScroll: true });
+    // One press keeps it, on a keyboard as on a pad. The page has one focus, and it is the game's own screens':
+    // a second child's Save is lit by her own screens instead, the moment they come to it (`InputScreen.lit`).
+    const own = worked === screens;
+    this.leaveScreens = worked.add({ name: 'selfie', root: this.root, isOpen: () => !this.over, back: () => this.close(), start: () => save, ...(own ? {} : { lit: true as const }) });
+    if (own) save.focus({ preventScroll: true });
   }
 
   dispose(): void {

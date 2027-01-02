@@ -118,6 +118,7 @@ export class IceSlide implements SlideWater {
   private readonly onSplash: (x: number, z: number) => void;
   private body: SlideBody | null = null;
   private player: Player | null = null;
+  private store: Parameters<typeof discoverSecret>[1] | undefined;
   private since = 0;
   private slow = 0;
   private wet = false;
@@ -159,9 +160,11 @@ export class IceSlide implements SlideWater {
     return this.body?.sliding && !this.wet ? { along: this.body.t * this.way.length, speed: this.body.speed } : null;
   }
 
-  update(dt: number, player: Player): void {
+  /** `store`: her own, where the secret of the top goes; player one's where none is given. */
+  update(dt: number, player: Player, store?: Parameters<typeof discoverSecret>[1]): void {
     if (dt <= 0) return;
     this.player = player;
+    this.store = store;
     if (!this.body?.sliding) {
       if (!player.onOwnFeet) return;
       const s = this.way.along(player.position, OVER);
@@ -208,7 +211,7 @@ export class IceSlide implements SlideWater {
       this.wet = true;
       player.rideFace = 'happy';
       this.onSplash(at.x, at.z);
-      if (this.fromTop) discoverSecret(PENGUIN_SLIDE_SECRET);
+      if (this.fromTop) discoverSecret(PENGUIN_SLIDE_SECRET, this.store);
     }
     this.slow = body.speed < STOPPING ? this.slow + dt : 0;
     if (this.slow > (this.wet ? STOPPED_FOR : HELD_FOR) || body.out || body.offLine > OFF_IT) {

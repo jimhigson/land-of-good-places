@@ -176,7 +176,7 @@ export class BabyCloseup {
     this.priming = true;
   }
 
-  /** Her dissolve, for `Game.warmPasses` (the claw machine's `herFadeVariant`, under this hall's lights). */
+  /** Her dissolve, for `game/render/warmPasses.ts` (the claw machine's `herFadeVariant`, under this hall's lights). */
   herFadeVariant(): WarmVariant | null {
     const fades = this.herFades();
     if (fades.length === 0) return null;

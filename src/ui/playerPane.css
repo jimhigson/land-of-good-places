@@ -1,0 +1,186 @@
+/* A pane over each player's own half of the screen (`game/views/PlayerPanes.ts`),
+   made only with two players: her own iris, her own hop button, her own
+   purse, the badge that points the way to the other child. Everything that
+   was on the screen with one player stays where it was, in `#ui-root`.
+
+   Placed by inline left / top / width / height, written when the layout
+   changes and never in a frame. Sizes inside one come from the pane
+   (container units), so an iris covers a half and not the screen; the size
+   of words stays the whole screen's (the TEXT / UI-SCALE rule: never smaller
+   in a half). */
+
+.player-pane {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+  container: pane / size;
+  /* A notch or a home bar only on the edges of the screen this pane reaches. */
+  --pane-safe-top: 0px;
+  --pane-safe-right: 0px;
+  --pane-safe-bottom: 0px;
+  --pane-safe-left: 0px;
+}
+
+.player-pane[hidden] {
+  display: none;
+}
+
+.player-pane[data-edge-top='true'] {
+  --pane-safe-top: env(safe-area-inset-top, 0px);
+}
+
+.player-pane[data-edge-right='true'] {
+  --pane-safe-right: env(safe-area-inset-right, 0px);
+}
+
+.player-pane[data-edge-bottom='true'] {
+  --pane-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.player-pane[data-edge-left='true'] {
+  --pane-safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* ---- her own iris ------------------------------------------------------ */
+
+/* The eye and its shadow by the pane's longer side, not the window's. The
+   shut rule (`.iris[data-closed='true'] .iris-eye`, style.css) still wins. */
+.player-pane .iris-eye {
+  width: 260cqmax;
+  height: 260cqmax;
+  box-shadow: 0 0 0 100cqmax #4a3a52;
+}
+
+/* Player one's chips are the whole screen's still: put away under her own
+   shut iris as they are under the whole one (style.css, "the action chips
+   under a shut iris"). */
+:has(> .player-pane[data-player='0'] > .iris[data-closed='true']) > .action-chips {
+  visibility: hidden;
+}
+
+/* Two children play: each child's chips are trimmed in her own colour
+   (`ActionChips.share`), as her hop button is, so that where both have a row
+   in one picture a glance says whose each is. */
+.action-chips[data-player='0'] .action-chip {
+  border-color: var(--player-0, #fff);
+}
+
+.action-chips[data-player='1'] .action-chip {
+  border-color: var(--player-1, #fff);
+}
+
+/* The chips of a child who does not hold the mouse: it presses none of them
+   (`SessionActions`, `views/paneMouse.ts`), and its pointer says so. */
+.action-chips[data-mouse='out'] .action-chip {
+  cursor: var(--cursor-none, not-allowed);
+}
+
+/* ---- her own HUD ------------------------------------------------------- */
+
+/* What `#ui-root` is to the one HUD, for a second child's: a row at the top
+   and a row at the foot, clear of the screen's edges. */
+.pane-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+  padding: calc(1rem + var(--pane-safe-top)) calc(1rem + var(--pane-safe-right)) calc(1rem + var(--pane-safe-bottom))
+    calc(1rem + var(--pane-safe-left));
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Her purse wears her colour, so a glance says whose it is. */
+.pane-hud .pill--money {
+  box-shadow: 0 0 0 0.1875rem var(--pane-colour, transparent), 0 0.25rem 0 rgba(74, 58, 82, 0.18);
+}
+
+/* ---- her own hop button ------------------------------------------------ */
+
+.player-pane .screen-controls {
+  right: calc(0.875rem + var(--pane-safe-right));
+  bottom: calc(0.875rem + var(--pane-safe-bottom));
+}
+
+/* Trimmed in her colour: which child's button this is. */
+.player-pane .screen-btn--hop {
+  border-color: var(--pane-colour, #fff);
+}
+
+/* A short half (a landscape phone cut in two rows, or a half cut again for
+   a map): the button gives the picture room. */
+@container pane (max-height: 460px) {
+  .screen-btn--hop {
+    width: 4.5rem;
+    height: 4.5rem;
+  }
+}
+
+/* ---- her own pause and way out ------------------------------------------ */
+
+/* A second child's, in the top right corner of her own half; player one's
+   are the page's, moved to her corner by `--own-corner-*` (style.css). */
+.player-pane .park-pause {
+  top: calc(0.875rem + var(--pane-safe-top));
+  right: calc(0.875rem + var(--pane-safe-right));
+  border-color: var(--pane-colour, #fff);
+}
+
+.player-pane .leave-x {
+  top: calc(0.75rem + var(--pane-safe-top));
+  right: calc(0.75rem + var(--pane-safe-right));
+}
+
+/* ---- her crosses, clear of the pause button in her corner -----------------
+
+   The pause button (`.park-pause`, 3.5rem wide, 0.875rem in) is the only
+   thing that stops both children. Each child's is in the top right corner
+   of her own part of the screen: player one's is the page's, moved there
+   (`--own-corner-*`, style.css); another child's is her pane's own, above,
+   and only with the glass. A pane with one in its corner (`data-pause`,
+   `game/hud/PlayerHalves.ts`) keeps its own crosses (a curtain game's
+   `.mg-quit`, a stall's `.keychain-view-close`) to the left of it: under
+   them it could not be pressed, and a press meant for the cross stopped the
+   park instead. The 1rem between them is the cross's own wider corner for a
+   thumb (`.leave-x::before`). */
+.player-pane[data-pause='true'] .leave-x.mg-quit,
+.player-pane[data-pause='true'] .keychain-view-close {
+  right: calc(5.375rem + var(--pane-safe-right));
+}
+
+/* …and the pause button itself over every pane and what is in one (a curtain
+   game's layer covers its child's whole half, and took the press). */
+:has(> .player-pane) > .park-pause {
+  z-index: 46;
+}
+
+/* ---- her own selfie ----------------------------------------------------- */
+
+/* The photo is sized by her half, not by the window it is half of. */
+.player-pane .selfie-photo img {
+  width: min(80cqw, 60rem, calc((100cqh - 14rem) * var(--photo-shape)));
+}
+
+.player-pane .selfie-print {
+  padding: calc(1rem + var(--pane-safe-top)) calc(1rem + var(--pane-safe-right)) calc(1rem + var(--pane-safe-bottom))
+    calc(1rem + var(--pane-safe-left));
+}
+
+/* ---- her own Cute-o-dex ------------------------------------------------- */
+
+/* The book and its prize are sized by her half, not by the window it is half of. */
+.player-pane .cutodex-card {
+  width: min(46rem, 96cqw);
+  height: min(44rem, 92cqh);
+}
+
+.player-pane .cutodex,
+.player-pane .dexprize {
+  padding: calc(0.75rem + var(--pane-safe-top)) 0.75rem calc(0.75rem + var(--pane-safe-bottom));
+}
+
+.player-pane .dexprize-card {
+  width: min(30rem, 94cqw);
+  max-height: min(35rem, 82cqh);
+}

@@ -1,5 +1,5 @@
 import { iconSvg } from '../core/icons';
-import { screens } from '../core/input/Screens';
+import { screens, type Screens } from '../core/input/Screens';
 import './nameKeyboard.css';
 
 /**
@@ -9,7 +9,8 @@ import './nameKeyboard.css';
  */
 const ROWS = ['ABCDEFG', 'HIJKLMN', 'OPQRSTU', 'VWXYZ-’'];
 
-export function openLetters(input: HTMLInputElement, over: HTMLElement): void {
+/** `on` is whose screens these are, and `focusBack` whether the name box takes the focus again after: the game's own, and yes, unless two children are each making somebody (`CharacterCreation`'s `seat`). */
+export function openLetters(input: HTMLInputElement, over: HTMLElement, on: Screens = screens, focusBack = true): void {
   const root = document.createElement('div');
   root.className = 'name-keyboard';
   root.setAttribute('role', 'dialog');
@@ -45,7 +46,7 @@ export function openLetters(input: HTMLInputElement, over: HTMLElement): void {
   const close = (): void => {
     remove();
     root.remove();
-    input.focus();
+    if (focusBack) input.focus();
   };
   const last = document.createElement('div');
   last.className = 'name-keyboard-row';
@@ -61,7 +62,7 @@ export function openLetters(input: HTMLInputElement, over: HTMLElement): void {
   root.append(card);
   over.append(root);
   show();
-  const remove = screens.add({ name: 'nameLetters', root, isOpen: () => root.isConnected, back: close, start: () => first });
+  const remove = on.add({ name: 'nameLetters', root, isOpen: () => root.isConnected, back: close, start: () => first });
 }
 
 function key(className: string, label: string, face: string, act: () => void): HTMLButtonElement {

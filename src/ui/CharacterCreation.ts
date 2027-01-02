@@ -1,11 +1,11 @@
-import { screens } from '../core/input/Screens';
+import { screens, type Screens } from '../core/input/Screens';
 import { hexToCss, PALETTE } from '../core/palette';
 import { ART } from '../art/style/artPalette';
 import { PLAYER_DEFAULT_NAME } from '../core/constants';
 import { KID_EYE_COLOURS, KID_SKIN_TONES } from '../art/models/kid';
 import { hatsToWear, itemsForShop, shopItem, type ShopItem } from '../world/building/shops/catalogue';
 import { defaultGlassesColours, gameStore } from '../state';
-import type { BackpackKind, BottomKind, CharacterCreationChoice, ClothesChoice, FootballKit, GlassesKind, HairStyle, HatColours, PlayerState, ShirtKind, ShoeKind } from '../state';
+import type { BackpackKind, BottomKind, CharacterCreationChoice, CharacterStore, ClothesChoice, FootballKit, GlassesKind, HairStyle, HatColours, PlayerState, ShirtKind, ShoeKind } from '../state';
 import { saveFlags } from '../state/flags';
 import { footballColours, isFootball, KITS, type Kit } from '../art/models/shirts';
 import type { KidClothes } from '../art/models/kid';
@@ -56,6 +56,8 @@ export type CharacterCreationHandlers =
       /** The whole creator, the front door of the game. The default. */
       readonly mode?: 'create';
       onComplete(choice: CharacterCreationChoice): void;
+      /** One of two children each making somebody at once, in her half of the screen. */
+      readonly seat?: CreatorSeat;
     }
   | {
       /**
@@ -78,7 +80,43 @@ export type CharacterCreationHandlers =
        * canvas.
        */
       readonly stage?: PreviewStage;
+      /**
+       * **Whose clothes, when she is not player one** (two players): her own
+       * saved character is what is shown and chosen from, never `gameStore`,
+       * and the buttons are worked by {@link WardrobeOwner.screens}, which
+       * only her controls drive. The mouse is player one's and presses nothing
+       * here; drawing a T-shirt is left out, as it is for {@link CreatorSeat}.
+       */
+      readonly hers?: WardrobeOwner;
     };
+
+/** A child who is not player one, at her wardrobe: see `hers` above. */
+export interface WardrobeOwner {
+  readonly store: CharacterStore;
+  readonly screens: Screens;
+}
+
+/**
+ * **One child's creator of two side by side** (Jim, 1 January 2027: *"should
+ * show character creation screen as split-screen so both players can do it"*;
+ * `ui/SplitCreators.ts`). Each is a whole creator in its own container, and
+ * what the two would otherwise share is hers alone:
+ *
+ * - its buttons are worked through {@link screens}, which only her controls
+ *   drive, never the game's one set;
+ * - the browser has one focus, and it is the keyboard's child's
+ *   ({@link keyboard}): the other's name is spelled with the big letters and
+ *   nothing of hers ever takes the focus;
+ * - drawing her own T-shirt is left out: it takes the whole screen and is
+ *   kept in player one's store.
+ */
+export interface CreatorSeat {
+  /** 0 is player one. */
+  readonly index: 0 | 1;
+  readonly screens: Screens;
+  /** Whether the keyboard is hers to type her name with. */
+  readonly keyboard: boolean;
+}
 
 interface Swatch {
   readonly colour: number;
@@ -585,9 +623,10 @@ const goesOver = (style: HairStyle, hatId: string | null): boolean => !HAT_EXCLU
  * tab's own "No hat" card, not a lookup miss); a save that predates hats
  * entirely never sets `wornHatUid` at all, which reads the same way.
  */
-function currentAppearance(): { readonly player: PlayerState; readonly hatId: string | null } | null {
-  if (!saveFlags.createdCharacter) return null;
-  const state = gameStore.get();
+function currentAppearance(hers: CharacterStore | null): { readonly player: PlayerState; readonly hatId: string | null } | null {
+  // A child who is not player one is at her wardrobe only as somebody already made.
+  if (!hers && !saveFlags.createdCharacter) return null;
+  const state = (hers ?? gameStore).get();
   const wornHat = state.inventory.find((item) => item.uid === state.wornHatUid);
   return { player: state.player, hatId: wornHat?.id ?? null };
 }
@@ -611,6 +650,12 @@ export class CharacterCreation {
   private readonly wardrobe: boolean;
 
   private readonly handlers: CharacterCreationHandlers;
+  /** Set when she is one of two making somebody at once. */
+  private readonly seat: CreatorSeat | null;
+  /** A child who is not player one, at her wardrobe; null for player one and for the creator. */
+  private readonly hers: WardrobeOwner | null;
+  /** Whose things the wardrobe shows: hers, or player one's `gameStore`. */
+  private readonly store: CharacterStore;
   private readonly resizeObserver: ResizeObserver | null;
   private readonly leaveScreens: () => void;
 
@@ -725,6 +770,8 @@ export class CharacterCreation {
   constructor(container: HTMLElement, handlers: CharacterCreationHandlers) {
     this.handlers = handlers;
     this.wardrobe = handlers.mode === 'wardrobe';
+    this.seat = (handlers.mode !== 'wardrobe' && handlers.seat) || null;
+    const seat = this.seat;
     const stage = handlers.mode === 'wardrobe' ? handlers.stage : undefined;
     this.inScene = stage !== undefined;
     // The wardrobe is no place for a pet: it shows her, in her clothes. `''`
@@ -736,7 +783,9 @@ export class CharacterCreation {
     // `currentAppearance`'s doc comment. `current` is `null` on a genuinely
     // fresh profile, in which case every `??` below falls back to exactly the
     // literal default this screen always started on.
-    const current = currentAppearance();
+    this.hers = (handlers.mode === 'wardrobe' && handlers.hers) || null;
+    this.store = this.hers?.store ?? gameStore;
+    const current = currentAppearance(this.hers?.store ?? null);
     this.skinColour = current?.player.skinColour ?? ART.kidSkin;
     this.hairColour = current?.player.hairColour ?? PALETTE.hair;
     this.hairStyle = current?.player.hairStyle ?? 'bunches';
@@ -842,10 +891,12 @@ export class CharacterCreation {
     nameSection.className = 'charcreate-section';
     const nameLabel = document.createElement('label');
     nameLabel.className = 'charcreate-label';
-    nameLabel.htmlFor = 'charcreate-name-input';
+    // Two creators at once are two name boxes: each its own id.
+    const nameId = seat ? `charcreate-name-input-${seat.index + 1}` : 'charcreate-name-input';
+    nameLabel.htmlFor = nameId;
     nameLabel.textContent = 'Your name';
     const nameInput = document.createElement('input');
-    nameInput.id = 'charcreate-name-input';
+    nameInput.id = nameId;
     nameInput.className = 'charcreate-name-input';
     nameInput.type = 'text';
     nameInput.maxLength = 18;
@@ -867,7 +918,15 @@ export class CharacterCreation {
     const nameBox = document.createElement('div');
     nameBox.className = 'charcreate-name-box';
     nameBox.append(nameInput);
-    nameRow.append(nameBox, spellWithButtons(nameInput, this.root));
+    const letters = spellWithButtons(nameInput, this.root, seat?.screens, seat ? seat.keyboard : true);
+    if (seat && !seat.keyboard) {
+      // The keyboard is the other child's: her name is spelled with the big letters, wherever she presses.
+      nameInput.readOnly = true;
+      nameInput.inputMode = 'none';
+      nameInput.tabIndex = -1;
+      nameInput.addEventListener('click', () => letters.click());
+    }
+    nameRow.append(nameBox, letters);
     nameSection.append(nameLabel, nameRow);
     this.nameInput = this.wardrobe ? null : nameInput;
 
@@ -977,7 +1036,9 @@ export class CharacterCreation {
     draw.addEventListener('click', () => this.drawShirt(container, mine));
     // Its place is wanted for the kits and the number.
     draw.hidden = isFootball(this.shirtKind);
-    shirtSection.append(draw);
+    // One of two at once: no drawing (`CreatorSeat`), so no drawn shirt to put on either.
+    if (seat || this.hers) mine.hidden = true;
+    else shirtSection.append(draw);
 
     // Skirt -------------------------------------------------------------------
     const skirtColourSection = this.buildSwatchSection('Skirt colour', SKIRT_SWATCHES, this.skirtColour, (colour) => {
@@ -1244,6 +1305,18 @@ export class CharacterCreation {
     });
     this.root.append(form);
     container.append(this.root);
+    if (this.hers) {
+      // The mouse is player one's: it presses nothing of hers. A press by her own controls (`element.click()`) is no pointer's.
+      const notTheMouse = (event: Event): void => {
+        const type = (event as PointerEvent).pointerType;
+        if (type === 'mouse' || (event.type === 'mousedown' && type === undefined)) {
+          event.stopPropagation();
+          event.preventDefault();
+        }
+      };
+      for (const kind of ['pointerdown', 'mousedown', 'click']) this.root.addEventListener(kind, notTheMouse, { capture: true });
+      this.root.dataset.pointed = 'false';
+    }
 
     // A resize on the canvas's OWN box (phone rotation, layout reflow at the
     // 700px breakpoint) keeps the render buffer's aspect ratio matching its
@@ -1263,7 +1336,7 @@ export class CharacterCreation {
     }
 
     this.refreshPreview();
-    this.leaveScreens = screens.add({
+    this.leaveScreens = (seat?.screens ?? this.hers?.screens ?? screens).add({
       name: this.wardrobe ? 'wardrobe' : 'characterCreation',
       root: this.root,
       isOpen: () => !this.closed,
@@ -1272,7 +1345,7 @@ export class CharacterCreation {
       // The keyboard's own numbers, where one is being chosen.
       keys: () => (this.numberPad.row.offsetParent && document.activeElement !== this.nameInput ? DIGIT_KEYS : null),
       key: (code) => this.numberPad.press(Number(code.at(-1))),
-      start: () => this.nameInput ?? goButton,
+      start: () => (seat && !seat.keyboard ? letters : (this.nameInput ?? goButton)),
     });
 
     // Pop in on the next frame — same one-shot `shop-pop` card animation
@@ -1281,6 +1354,7 @@ export class CharacterCreation {
       this.root.dataset.open = 'true';
       // The wardrobe has no box to type in, and nothing else is focused for
       // her: a hop pressed on the way in would otherwise press it.
+      if (seat && !seat.keyboard) return;
       this.nameInput?.focus();
       this.nameInput?.select();
     });
@@ -1394,6 +1468,7 @@ export class CharacterCreation {
     }
 
     const picker = new ColourWheelPicker({
+      ...(this.seat ? { screens: this.seat.screens, focusBack: this.seat.keyboard } : this.hers ? { screens: this.hers.screens, focusBack: false } : {}),
       // The wheel only ever offers one colour, so a custom pick is always
       // single-tone — same behaviour a curated single-colour swatch gets.
       onChange: (colour) => {
@@ -1582,8 +1657,8 @@ export class CharacterCreation {
   /** What she has on, as chosen here; the name being typed is the one on her back. */
   private get clothes(): KidClothes {
     const { shirtKind, footballKit, footballNumber, bottomKind, skirtColour } = this;
-    const name = this.nameInput?.value ?? gameStore.get().player.name;
-    const { shirtDesigns, shirtDesign } = gameStore.get().player;
+    const name = this.nameInput?.value ?? this.store.get().player.name;
+    const { shirtDesigns, shirtDesign } = this.store.get().player;
     return clothesOf({ name, shirtKind, footballKit, footballNumber, bottomKind, skirtColour, shirtDesigns, shirtDesign });
   }
 
@@ -1679,7 +1754,7 @@ export class CharacterCreation {
    */
   /** The hats she may choose from: every one, and in her wardrobe any whole outfit she has; over a style no hat goes on, only that. */
   private hatOptions(): readonly ShopItem[] {
-    const hers = this.wardrobe ? gameStore.get().inventory.map(({ id }) => shopItem(id)) : [];
+    const hers = this.wardrobe ? this.store.get().inventory.map(({ id }) => shopItem(id)) : [];
     const outfits = [...new Set(hers)].filter((item) => item !== null && item.outfit !== undefined) as ShopItem[];
     return [...HAT_OPTIONS, ...outfits].filter(({ id }) => goesOver(this.hairStyle, id));
   }
@@ -1836,7 +1911,7 @@ export class CharacterCreation {
     // What she has on that this screen does not change — her face paint and
     // the keyring on her bag — shown as she wears them, since the wardrobe is
     // a picture of *her* (the face-paint stall's `playerLook` does the same).
-    const state = this.wardrobe ? gameStore.get() : null;
+    const state = this.wardrobe ? this.store.get() : null;
     const keychain = state?.inventory.find((item) => item.uid === state.wornKeychainUid);
     const paint = state?.player.facePaint ?? null;
     return {
@@ -1874,7 +1949,7 @@ export class CharacterCreation {
    * it does not change, as {@link refreshPreview} shows them.
    */
   private look(): KidLook {
-    const state = this.wardrobe ? gameStore.get() : null;
+    const state = this.wardrobe ? this.store.get() : null;
     const keychain = state?.inventory.find((item) => item.uid === state.wornKeychainUid);
     const paint = state?.player.facePaint ?? null;
     // No colour pickers here yet: her own pair's colours while the kind is
@@ -1964,8 +2039,20 @@ export class CharacterCreation {
       this.navLine === 0
         ? this.tabOrder.find((tab) => tab.id === this.openTab)?.button
         : rows[this.navLine - 1]?.centred;
-    focus?.focus({ preventScroll: true });
+    if (!this.hers) {
+      focus?.focus({ preventScroll: true });
+      return;
+    }
+    // The browser's one focus is not hers to take: hers is the drawn outline alone (`Screens`' own mark).
+    if (this.navLit !== focus) {
+      if (this.navLit) delete this.navLit.dataset.padFocus;
+      this.navLit = focus ?? null;
+      if (focus) focus.dataset.padFocus = 'true';
+    }
   }
+
+  /** Where her arrows are, for a child whose outline is not the browser's focus ({@link WardrobeOwner}). */
+  private navLit: HTMLElement | null = null;
 
   /**
    * How tall this screen stands up from the bottom of the window, in CSS

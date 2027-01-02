@@ -16,7 +16,7 @@ import { CROWD_BACKPACK_KINDS, type BackpackKind } from '../../art/models/backpa
 import type { CrowdClothes } from '../../art/models/shirts';
 import { CROWD_SHOE_KINDS, type ShoeKind } from '../../art/models/shoes';
 import { Rng, TAU } from '../../core/mathUtils';
-import type { FrameContext, GameSystem } from '../../core/types';
+import type { FrameContext, FramePlayer, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
 import type { Physics } from '../../physics/Physics';
 import { CAMERA_FACING_YAW, CAMERA_PITCH_DEGREES, NPC_RADIUS, PARADE_MEMBER_RADIUS, PLAYER_RADIUS } from '../../core/constants';
@@ -24,12 +24,14 @@ import type { OnTheLine } from '../../world/train/ParkTrain';
 import { trainService, type TrainPassenger } from '../../world/train/service';
 import { terrainHeight } from '../../world/terrain';
 import type { GroundSampler, Player } from '../Player';
+import type { ParkPlayers } from '../../world/players';
 import { CharacterModel } from '../CharacterModel';
 import { ParadeMember } from '../parade/ParadeMember';
 import { disposeTree } from '../../art/style/materials';
 import { createHat, type PlainHatKind } from '../../art/models/hats';
 import { shopItem } from '../../world/building/shops/catalogue';
 import { gameStore } from '../../state';
+import { isAlsoPlaying } from './namesPlaying';
 import { NameLabel } from '../../ui/NameLabel';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import type { ManagedLabel } from '../../ui/LabelManager';
@@ -361,6 +363,18 @@ const KID_NAMES: readonly string[] = [
  * already drives the simulated ponytail, because `CharacterModel` always
  * did.
  */
+/** One child playing, as the crowd sees her this frame: see `NpcSystem.noticed`. */
+interface Noticed {
+  /** Her feet: her own vector, read live. */
+  position: Readonly<Vector3>;
+  /** Where they were last frame. */
+  readonly last: Vector3;
+  hopped: boolean;
+  /** Seconds she has stood still: see `CHAT_STATIONARY_SPEED_EPS`. */
+  stationaryFor: number;
+  wearingHat: boolean;
+}
+
 interface PinnedKidSpec {
   readonly name: string;
   readonly hair?: number;
@@ -630,8 +644,6 @@ export class NpcSystem implements GameSystem {
    *  only the one or two children mid-chat ever have anything to show. */
   private readonly bubbles: SpeechBubble[] = [];
   private readonly chatBudget: ChatBudget = { active: 0, max: MAX_CONCURRENT_CHATTERS };
-  /** How long the player has been standing still — see `CHAT_STATIONARY_SPEED_EPS`. */
-  private playerStationaryFor = 0;
   private readonly lastPlayerPosition = new Vector3();
   /** Scratch distance-to-camera per character, reused every frame — see `updateLabels`. */
   private labelDistances: Float32Array;
@@ -694,8 +706,14 @@ export class NpcSystem implements GameSystem {
    * told. See {@link crowdLiveAt}.
    */
   private readonly crowdSpaces: ReadonlySet<SpaceId>;
-  /** {@link crowdLiveAt} for this frame's player, set at the top of {@link update}. */
+  /** {@link crowdLiveAt} for this frame's player, set at the top of {@link update}: with two players, for either. */
   private crowdLive = true;
+  /**
+   * Every local player this frame (`FrameContext.players`), or null with one:
+   * the crowd lives, is stepped and stays unfrozen for any of them. Every use
+   * is an index loop from 1, player one being {@link playerPosition}.
+   */
+  private players: readonly FramePlayer[] | null = null;
   /**
    * Who is stepped this frame, and with how much time — simulation LOD, step
    * 11 of docs/perf/FRAME-DROPS-2026-11.md. See `simLod.ts`. Public so
@@ -718,6 +736,16 @@ export class NpcSystem implements GameSystem {
    * standing still.
    */
   private player: Player | null = null;
+  /** Every child playing, player one first ({@link attachPlayers}). Null until the park has been told who is playing. */
+  private everyPlayer: ParkPlayers | null = null;
+  /**
+   * **What the crowd knows of each child playing this frame**, player one
+   * first: where she is, whether she has just hopped, how long she has stood
+   * still and whether she has a hat on. Each child of the crowd is told of the
+   * one nearest her ({@link noticedBy}), so she waves at, copies, chats to and
+   * gives way to whichever of them is there. One entry with one player.
+   */
+  private readonly noticed: Noticed[] = [{ position: this.playerPosition, last: this.lastPlayerPosition, hopped: false, stationaryFor: 0, wearingHat: false }];
 
   /** Who is going about with whom, on foot and by jet pack. */
   readonly outings: Outings;
@@ -803,7 +831,8 @@ export class NpcSystem implements GameSystem {
     // subscribed to — a save's cast is fixed the moment the park is built,
     // same as everyone else's colours and hairstyle.
     const playerName = gameStore.get().player.name;
-    const activePinned = PINNED_KIDS.filter((pinned) => pinned.name !== playerName);
+    // Either child's name, with two playing (`namesPlaying.ts`).
+    const activePinned = PINNED_KIDS.filter((pinned) => pinned.name !== playerName && !isAlsoPlaying(pinned.name));
     // Fixed slot indices, assigned in list order — deterministic for a given
     // player name, which is all "fixed" needs to mean here. A pinned kid
     // dropping out for a name collision shifts the ones after it down by one
@@ -997,7 +1026,7 @@ export class NpcSystem implements GameSystem {
       ceiling: VISITORS_FLY_CEILING,
       children: outgoers,
       everybody: this.characters,
-      player: () => (this.player && spaceAt(this.playerPosition.x, this.playerPosition.z) === SPACE_GARDEN ? this.playerPosition : null),
+      player: (near) => this.playerInGarden(near),
       elsewhere: (child) => this.elsewhere.has(child) && !child.flying,
     });
     for (const one of outgoers) (one.character.driver as WanderDriver).onOutingOver = (outing) => this.outings.over(outing, one);
@@ -1117,6 +1146,81 @@ export class NpcSystem implements GameSystem {
    */
   attachPlayer(player: Player): void {
     this.player = player;
+  }
+
+  /** The park's list of players: every one of them is stepped aside from, waved at, copied and chatted to. */
+  attachPlayers(players: ParkPlayers): void {
+    this.everyPlayer = players;
+  }
+
+  /**
+   * Brings {@link noticed} up to this frame. Player one is what `FrameContext`
+   * says of her, as ever; each child after her is read from her own body and
+   * her own controls.
+   */
+  private noticeEverybody(context: FrameContext): void {
+    const { dt } = context;
+    const { noticed } = this;
+    const first = noticed[0]!;
+    first.hopped = context.input.justPressed('jump') || context.input.navigationHop;
+    first.wearingHat = this.player?.wornHat != null;
+    const all = this.everyPlayer?.all;
+    const count = all ? Math.max(1, all.length) : 1;
+    for (let i = 1; i < count; i += 1) {
+      const actor = all![i]!;
+      let one = noticed[i];
+      if (!one) {
+        one = { position: actor.player.position, last: actor.player.position.clone(), hopped: false, stationaryFor: 0, wearingHat: false };
+        noticed[i] = one;
+      }
+      // Her body can be another (`ParkPlayers.setFirst`): read each time.
+      one.position = actor.player.position;
+      const { controls } = actor;
+      one.hopped = controls !== null && (controls.justPressed('jump') || controls.navigationHop);
+      one.wearingHat = actor.player.wornHat != null;
+    }
+    noticed.length = count;
+    // Chatting (additive): how long each has stood still.
+    for (let i = 0; i < count; i += 1) {
+      const one = noticed[i]!;
+      const speed = dt > 0 ? one.position.distanceTo(one.last) / dt : 0;
+      one.stationaryFor = speed > CHAT_STATIONARY_SPEED_EPS ? 0 : one.stationaryFor + dt;
+      one.last.copy(one.position);
+    }
+  }
+
+  /** The feet of the player in the park nearest `near` (of player one, where nowhere is given), or null if none is out there. */
+  private playerInGarden(near?: Readonly<Vector3>): Readonly<Vector3> | null {
+    if (!this.player) return null;
+    const { noticed } = this;
+    let best: Readonly<Vector3> | null = null;
+    let least = Infinity;
+    for (let i = 0; i < noticed.length; i += 1) {
+      const { position } = noticed[i]!;
+      if (spaceAt(position.x, position.z) !== SPACE_GARDEN) continue;
+      const away = near ? near.distanceToSquared(position) : i;
+      if (away < least) {
+        least = away;
+        best = position;
+      }
+    }
+    return best;
+  }
+
+  /** Whichever child playing is nearest `at`: the one a child of the crowd standing there notices. Player one, with one player. */
+  private noticedBy(at: Readonly<Vector3>): Noticed {
+    const { noticed } = this;
+    let best = noticed[0]!;
+    if (noticed.length === 1) return best;
+    let least = at.distanceToSquared(best.position);
+    for (let i = 1; i < noticed.length; i += 1) {
+      const away = at.distanceToSquared(noticed[i]!.position);
+      if (away < least) {
+        least = away;
+        best = noticed[i]!;
+      }
+    }
+    return best;
   }
 
   /**
@@ -1270,7 +1374,9 @@ export class NpcSystem implements GameSystem {
     const { dt, elapsed } = context;
     if (dt <= 0) return;
 
+    const players = (this.players = context.players ?? null);
     this.crowdLive = this.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
+    if (players) for (let i = 1; i < players.length && !this.crowdLive; i += 1) this.crowdLive = this.crowdLiveAt(players[i]!.position.x, players[i]!.position.z);
     this.simLod.beginFrame();
     this.view.tick();
     this.playerPosition.copy(context.playerPosition);
@@ -1287,19 +1393,13 @@ export class NpcSystem implements GameSystem {
     this.tellVisitors(dt);
     if (this.crowdLive) this.outings.update(dt);
 
-    // The player's hop is the cue for the giggle-hop. Reading the action rather
-    // than the Player keeps this system's only dependency the physics world.
-    const playerHopped = context.input.justPressed('jump') || context.input.navigationHop;
-
-    // Chatting (additive): how long the player has stood still, and whether
-    // they have a hat on — computed once per frame here, rather than in every
-    // driver, and handed down through `NpcCharacter.update`. See
+    // A player's hop is the cue for the giggle-hop; how long she has stood
+    // still, and whether she has a hat on, are for chatting. Worked out once a
+    // frame here for each child playing, rather than in every driver, and
+    // handed down through `NpcCharacter.update`: each child of the crowd is
+    // told of whichever player is nearest her. See
     // `DriverContext.playerStationaryFor`/`playerWearingHat` in `driver.ts`.
-    const playerSpeed = dt > 0 ? this.playerPosition.distanceTo(this.lastPlayerPosition) / dt : 0;
-    this.playerStationaryFor =
-      playerSpeed > CHAT_STATIONARY_SPEED_EPS ? 0 : this.playerStationaryFor + dt;
-    this.lastPlayerPosition.copy(this.playerPosition);
-    const playerWearingHat = this.player?.wornHat != null;
+    this.noticeEverybody(context);
 
     for (let i = 0; i < this.characters.length; i += 1) {
       const character = this.characters[i];
@@ -1321,7 +1421,8 @@ export class NpcSystem implements GameSystem {
       // A child nobody can see steers every other frame and is posed every
       // fourth, with the time in between banked and handed to her next step
       // whole (`simLod.ts`). Everybody else is stepped every frame.
-      const plan = this.simLod.plan(i, dt, playerHopped, this.steppedEveryFrame(character, i), this.undrawn(character));
+      const her = this.noticedBy(character.position);
+      const plan = this.simLod.plan(i, dt, her.hopped, this.steppedEveryFrame(character, i), this.undrawn(character));
       this.commitSkipped[i] = plan & SIM_POSE ? 0 : 1;
       if (plan === 0) continue;
 
@@ -1329,10 +1430,10 @@ export class NpcSystem implements GameSystem {
       character.update(
         charDt,
         elapsed,
-        this.playerPosition,
+        her.position,
         this.simLod.stepHopped,
-        this.playerStationaryFor,
-        playerWearingHat,
+        her.stationaryFor,
+        her.wearingHat,
         (plan & SIM_POSE) !== 0,
       );
       // Only an individually-modelled avatar has anything here — the
@@ -1420,6 +1521,9 @@ export class NpcSystem implements GameSystem {
     if (this.speechTextOf(index) !== null) return true;
     const at = character.position;
     if (at.distanceToSquared(this.playerPosition) < EVERY_FRAME_NEAR_PLAYER * EVERY_FRAME_NEAR_PLAYER) return true;
+    // Near any other child, too.
+    const { players } = this;
+    if (players) for (let i = 1; i < players.length; i += 1) if (at.distanceToSquared(players[i]!.position) < EVERY_FRAME_NEAR_PLAYER * EVERY_FRAME_NEAR_PLAYER) return true;
     if (this.undrawn(character)) return false;
     const half = character.avatar.height / 2;
     return this.view.onScreen(at.x, at.y + half, at.z, half);
@@ -1471,7 +1575,10 @@ export class NpcSystem implements GameSystem {
       if (about) tellVisitor(at.x, at.y, at.z, was.vx, was.vz);
     };
     this.characters.forEach((character, i) => tell(i, character.position, !character.climbing && !character.flying && !this.elsewhere.has(character) && !onTheTrain(character)));
-    tell(this.characters.length, this.playerPosition, this.player !== null && !this.player.riding);
+    tell(this.characters.length, this.playerPosition, this.player !== null && !this.player.riding && !this.player.away);
+    // Every child after her, too: each is somebody on the path to be walked round.
+    const all = this.everyPlayer?.all;
+    if (all) for (let i = 1; i < all.length; i += 1) tell(this.characters.length + i, all[i]!.player.position, !all[i]!.player.riding && !all[i]!.player.away);
   }
 
   /**
@@ -1550,29 +1657,33 @@ export class NpcSystem implements GameSystem {
       }
     }
 
-    const player = this.player;
-    if (player) {
-      const her = player.position;
-      const herStill = player.riding || player.isStandingStill;
-      for (const character of everybody) {
-        if (character.climbing || this.elsewhere.has(character) || onTheTrain(character)) continue;
-        if (character.fixed && !(character.holdsGround && herStill)) continue;
-        const dx = her.x - character.position.x;
-        const dz = her.z - character.position.z;
-        const distanceSq = dx * dx + dz * dz;
-        if (distanceSq >= PLAYER_SEPARATION * PLAYER_SEPARATION || distanceSq < 1e-8) continue;
-        if (Math.abs(riseFrom(character.position, her)) > ASIDE_HEIGHT_GAP) continue;
-        const distance = Math.sqrt(distanceSq);
-        const speed = Math.min((PLAYER_SEPARATION - distance) * ASIDE_RATE * 2, FIXED_ASIDE_MOST);
-        character.aside.x -= (dx / distance) * speed;
-        character.aside.z -= (dz / distance) * speed;
-      }
-    }
+    const all = this.everyPlayer?.all;
+    if (all && all.length > 0) for (let i = 0; i < all.length; i += 1) this.asideFrom(all[i]!.player);
+    else if (this.player) this.asideFrom(this.player);
 
     // However many neighbours, never faster than the fastest step aside.
     for (const character of everybody) {
       const speed = Math.hypot(character.aside.x, character.aside.z);
       if (speed > FIXED_ASIDE_MOST) character.aside.multiplyScalar(FIXED_ASIDE_MOST / speed);
+    }
+  }
+
+  /** Every child of the crowd in `player`'s personal space steps out of it: the whole of it, as {@link stepAside} says. */
+  private asideFrom(player: Player): void {
+    const her = player.position;
+    const herStill = player.riding || player.isStandingStill;
+    for (const character of this.characters) {
+      if (character.climbing || this.elsewhere.has(character) || onTheTrain(character)) continue;
+      if (character.fixed && !(character.holdsGround && herStill)) continue;
+      const dx = her.x - character.position.x;
+      const dz = her.z - character.position.z;
+      const distanceSq = dx * dx + dz * dz;
+      if (distanceSq >= PLAYER_SEPARATION * PLAYER_SEPARATION || distanceSq < 1e-8) continue;
+      if (Math.abs(riseFrom(character.position, her)) > ASIDE_HEIGHT_GAP) continue;
+      const distance = Math.sqrt(distanceSq);
+      const speed = Math.min((PLAYER_SEPARATION - distance) * ASIDE_RATE * 2, FIXED_ASIDE_MOST);
+      character.aside.x -= (dx / distance) * speed;
+      character.aside.z -= (dz / distance) * speed;
     }
   }
 
@@ -1879,14 +1990,25 @@ export class NpcSystem implements GameSystem {
   private updateLabels(): void {
     const camera = this.camera;
 
-    for (let i = 0; i < this.characters.length; i += 1) {
-      const character = this.characters[i];
-      this.labelDistances[i] = character
-        ? character.position.distanceTo(camera.focusPoint)
-        : Infinity;
+    // Two players: the nearest few to each child's own camera have their names up, not only to player one's.
+    const all = this.everyPlayer?.all;
+    const others = all !== undefined && all.length > 1;
+    if (others) {
+      // Residents may have been added since.
+      if (this.alsoNamed?.length !== this.characters.length) this.alsoNamed = new Float32Array(this.characters.length);
+      const also = this.alsoNamed;
+      also.fill(Infinity);
+      for (let p = 1; p < all.length; p += 1) {
+        const theirs = all[p]!.camera;
+        if (!theirs) continue;
+        this.rankNames(theirs.focusPoint);
+        for (let rank = 0; rank < VISIBLE_LABEL_CAP && rank < this.labelOrder.length; rank += 1) {
+          const i = this.labelOrder[rank]!;
+          also[i] = Math.min(also[i]!, this.labelDistances[i] ?? Infinity);
+        }
+      }
     }
-
-    this.labelOrder.sort((a, b) => (this.labelDistances[a] ?? 0) - (this.labelDistances[b] ?? 0));
+    this.rankNames(camera.focusPoint);
 
     for (let rank = 0; rank < this.labelOrder.length; rank += 1) {
       const i = this.labelOrder[rank];
@@ -1895,8 +2017,11 @@ export class NpcSystem implements GameSystem {
       const label = this.labels[i];
       if (!character || !label) continue;
 
+      // Near another child's camera: as far off as she is from that one.
+      if (others && this.alsoNamed![i]! < (this.labelDistances[i] ?? Infinity)) this.labelDistances[i] = this.alsoNamed![i]!;
+      const named = rank < VISIBLE_LABEL_CAP || (others && this.alsoNamed![i]! < Infinity);
       // Too quick to read, up there: her name is over her again once she is down.
-      if (rank >= VISIBLE_LABEL_CAP || character.flying) {
+      if (!named || character.flying) {
         label.withhold();
         continue;
       }
@@ -1909,6 +2034,34 @@ export class NpcSystem implements GameSystem {
       label.updateScreenSize(camera.worldUnitsPerPixel, this.labelDistances[i] ?? 0);
     }
   }
+
+  /** The camera of whichever child playing is nearest `at`, if she has one: null with nobody in a game's session. */
+  private cameraNearest(at: Readonly<Vector3>): IsoCamera | null {
+    const all = this.everyPlayer?.all;
+    if (!all) return null;
+    let best: IsoCamera | null = null;
+    let least = Infinity;
+    for (let i = 0; i < all.length; i += 1) {
+      const theirs = all[i]!.camera;
+      const away = at.distanceToSquared(all[i]!.player.position);
+      if (theirs && away < least) {
+        least = away;
+        best = theirs;
+      }
+    }
+    return best;
+  }
+
+  /** Every child of the crowd's distance from where a camera is looking, and {@link labelOrder} nearest first. */
+  private rankNames(focus: Readonly<Vector3>): void {
+    for (let i = 0; i < this.characters.length; i += 1) {
+      const character = this.characters[i];
+      this.labelDistances[i] = character ? character.position.distanceTo(focus) : Infinity;
+    }
+    this.labelOrder.sort((a, b) => (this.labelDistances[a] ?? 0) - (this.labelDistances[b] ?? 0));
+  }
+  /** By slot: how far each child whose name another child's camera wants up is from it, or Infinity. Made with a second player. */
+  private alsoNamed: Float32Array | null = null;
 
   /**
    * Floats a {@link SpeechBubble} over whichever child (or two) is mid-chat —
@@ -1978,6 +2131,7 @@ export class NpcSystem implements GameSystem {
    */
   private markWhoIsElsewhere(): void {
     const playerSpace = spaceAt(this.playerPosition.x, this.playerPosition.z);
+    const { players } = this;
     // Last frame's set, kept so "newly frozen" can actually be detected — see
     // the guard below. Swapped rather than allocated: this runs every frame.
     this.wasElsewhere.clear();
@@ -1988,6 +2142,8 @@ export class NpcSystem implements GameSystem {
       if (!character) continue;
       const space = spaceAt(character.position.x, character.position.z);
       if (space === playerSpace) continue;
+      // Nor where any other child is: a room is alive for whoever is in it.
+      if (players !== null && inASpaceOf(players, space)) continue;
       // **The garden's children are frozen only while the crowd is not
       // living** ({@link crowdLiveAt}): while she is in a room the crowd never
       // visits. In the garden and the mall they live, as they always have.
@@ -2175,19 +2331,28 @@ export class NpcSystem implements GameSystem {
 
   private updateBubbles(): void {
     const camera = this.camera;
+    const all = this.everyPlayer?.all;
 
     for (let i = 0; i < this.characters.length; i += 1) {
       const character = this.characters[i];
       const bubble = this.bubbles[i];
       if (!character || !bubble) continue;
 
-      bubble.setText(this.speechTextOf(i));
+      const text = this.speechTextOf(i);
+      bubble.setText(text);
       bubble.anchorAt(
         character.position.x,
         character.position.y + character.drawnTop + BUBBLE_HEIGHT_OFFSET,
         character.position.z,
       );
-      bubble.updateScreenSize(camera);
+      // Said to whichever child is nearest her: it is up where that child's own camera is looking. Sized
+      // for hers, it is handed on as every label on the page is, as if for player one's (`hud/viewLabels.ts`).
+      const hers = text !== null && all !== undefined && all.length > 1 ? this.cameraNearest(character.position) : null;
+      if (!hers || hers === camera) bubble.updateScreenSize(camera);
+      else {
+        bubble.updateScreenSize(hers);
+        bubble.sprite.scale.multiplyScalar(camera.worldUnitsPerPixel / hers.worldUnitsPerPixel);
+      }
     }
   }
 }
@@ -2200,6 +2365,12 @@ export class NpcSystem implements GameSystem {
  * park — a name reserved for the pinned cast is never handed to a random
  * kid instead) — so nobody in one park shares a name with anybody else.
  */
+/** Whether any player after the first is in `space`. Player one is asked by her position. */
+function inASpaceOf(players: readonly FramePlayer[], space: SpaceId): boolean {
+  for (let i = 1; i < players.length; i += 1) if (players[i]!.space === space) return true;
+  return false;
+}
+
 function pickNames(rng: Rng, count: number): string[] {
   const reserved = new Set(PINNED_KIDS.map((pinned) => pinned.name));
   const pool = KID_NAMES.filter((n) => !reserved.has(n));

@@ -6,7 +6,7 @@ import type { AssetHandle } from '../art/style/asset';
 import { disposeTree } from '../art/style/materials';
 import type { FrameContext } from '../core/types';
 import type { Physics } from '../physics/Physics';
-import { gameStore, type GameState, type InventoryItem } from '../state';
+import { gameStore, type CharacterStore, type GameState, type InventoryItem } from '../state';
 import { isOutdoors, upFor } from '../world/up';
 import { BREEZE, BREEZE_WAY, draughtAt, windAt, type Wind } from '../world/wind';
 import { BalloonBunch, SAIL, TetheredBalloon, type BalloonSize } from './balloonBunch';
@@ -62,6 +62,8 @@ export class HeldBalloons {
 
   private readonly player: Player;
   private readonly physics: Physics;
+  /** Whose things these are: her store. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
   private readonly unsubscribe: () => void;
   private readonly held: Held[] = [];
   private readonly bunch = new BalloonBunch();
@@ -73,13 +75,14 @@ export class HeldBalloons {
   /** Signature of the last sync, so a store notification is usually free. */
   private signature = '';
 
-  constructor(player: Player, physics: Physics) {
+  constructor(player: Player, physics: Physics, store: CharacterStore = gameStore) {
     this.player = player;
     this.physics = physics;
+    this.store = store;
     this.group.name = 'heldBalloons';
     this.group.add(this.strings.mesh);
-    this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
-    this.sync(gameStore.get());
+    this.unsubscribe = store.subscribe((state) => this.sync(state));
+    this.sync(store.get());
   }
 
   /** The bodies, for the checks. */
@@ -179,7 +182,7 @@ export class HeldBalloons {
         TOY_BALLOONS_GLB.load().then(
           () => {
             this.waiting = false;
-            this.sync(gameStore.get());
+            this.sync(this.store.get());
             for (const { handle } of this.held) arrive(handle.root);
           },
           () => {

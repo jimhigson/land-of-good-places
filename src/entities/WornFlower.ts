@@ -3,7 +3,7 @@ import { clamp01 } from '../core/mathUtils';
 import { PALETTE } from '../core/palette';
 import { addOutline, disposeTree, solid, toonMaterial } from '../art/style/materials';
 import type { FrameContext, GameSystem } from '../core/types';
-import { FLOWER_HEX, gameStore, type FlowerColour, type GameState } from '../state';
+import { FLOWER_HEX, gameStore, type CharacterStore, type FlowerColour, type GameState } from '../state';
 
 /**
  * Whatever flower the player is wearing in their hair.
@@ -29,6 +29,8 @@ export class WornFlower implements GameSystem {
   /** Read live, not captured once — see {@link rebind}, `WornHat`'s own doc
    *  comment on the identical field explains why. */
   private readonly anchor: () => Group;
+  /** Whose things these are: her store. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
   private readonly unsubscribe: () => void;
 
   private mesh: Group | null = null;
@@ -36,16 +38,17 @@ export class WornFlower implements GameSystem {
   private pop = 1;
 
   /** `anchor` resolves to the character's current `hairAnchor`. */
-  constructor(anchor: () => Group) {
+  constructor(anchor: () => Group, store: CharacterStore = gameStore) {
     this.anchor = anchor;
-    this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
+    this.store = store;
+    this.unsubscribe = store.subscribe((state) => this.sync(state));
   }
 
   /** The player's model was just rebuilt — see `WornHat.rebind`'s doc comment. */
   rebind(): void {
     this.clear();
     this.currentUid = null;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
   }
 
   update({ dt }: FrameContext): void {

@@ -1,5 +1,5 @@
 import { hexToCss } from '../core/palette';
-import { screens, workedBy } from '../core/input/Screens';
+import { screens, workedBy, type Screens } from '../core/input/Screens';
 import { hexToHsv, hsvToHex } from './colour';
 
 /**
@@ -53,6 +53,10 @@ export interface ColourWheelPickerHandlers {
    * wheel + brightness bar + Done button need most on a small screen.
    */
   onOpenChange?(open: boolean): void;
+  /** Whose screens the open wheel is one of: the game's own when absent. */
+  readonly screens?: Screens;
+  /** False where shutting the wheel must not take the browser's focus: it is another child's (`CharacterCreation`'s `seat`). */
+  readonly focusBack?: boolean;
 }
 
 /** How far a stick or an arrow slides over the wheel in a second, in its radii. */
@@ -186,7 +190,7 @@ export class ColourWheelPicker {
     this.setColour(hex);
     this.open = true;
     this.panel.hidden = false;
-    this.leaveScreens ??= screens.add({
+    this.leaveScreens ??= (this.handlers.screens ?? screens).add({
       name: 'colourWheel',
       root: this.panel,
       isOpen: () => this.open,
@@ -218,7 +222,7 @@ export class ColourWheelPicker {
 
   private closeAndReturn(): void {
     this.close();
-    this.trigger.focus();
+    if (this.handlers.focusBack ?? true) this.trigger.focus();
   }
 
   close(): void {

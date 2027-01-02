@@ -3,10 +3,12 @@ import { DOOR_FRAMES_GLB, type PlacedDoorFrame } from '../../art/models/doorFram
 import type { Physics, Solid } from '../../physics/Physics';
 import { groundUnder } from '../building/ground';
 import type { InteriorControls } from '../building/Building';
-import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
+import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
+import type { SpaceChangeKind, SpaceTransitionControls } from '../SpaceManager';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_LIBRARY, spaceAt } from '../spaces';
-import { pressAction, type InteractZone } from '../interact';
+import { pressAction, takenChip, type InteractZone } from '../interact';
+import { PerPlayer, type Actor, type ParkPlayers } from '../players';
 import { livePicture, type IconThing } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
@@ -49,7 +51,8 @@ import { StoryBook } from './storyBook';
 import type { LibraryBook } from './books';
 import type { OwlBook } from './reader/owlBook';
 import type { BulbPicture } from '../BulbLight';
-import { StoryTime, type StoryListenerView, type StoryPhase } from './storyTime';
+import { STORY_LISTENER_SECRET_ID, StoryTime, type StoryListenerView, type StoryPhase } from './storyTime';
+import { discoverSecret } from '../../state/secrets';
 import type { LibraryKidDriver } from './libraryKidDriver';
 import type { SecretLeaf } from './secretShelf';
 import type { LibraryDen } from './LibraryDen';
@@ -325,8 +328,10 @@ const LIBRARY_CARD_THING: IconThing = { kind: 'card', id: LIBRARY_CARD.id };
 /** The reading room, and the frames round its doorways. */
 const ROOM_PARTS = allOf(LIBRARY_ROOM, DOOR_FRAMES_GLB);
 
-export class Library implements GameSystem {
+export class Library implements GameSystem, VisitorHost {
   readonly name = 'library';
+  /** Its doors open for every child, each on her own ({@link Occupancy}). */
+  readonly servesVisitors = true;
   /** The reading room, at its own origin, hidden unless she is inside. */
   readonly roomRoot = new Group();
   /**
@@ -407,8 +412,6 @@ export class Library implements GameSystem {
   private room: FurnishedRoom | null = null;
   /** Where a save restored her in the room, room-local, when the room was not here to restore her into ({@link adoptRestoredPlayer}). */
   private restoreInto: { readonly x: number; readonly z: number; readonly facing: number } | null = null;
-  /** The door just failed to open because the room could not be fetched; it waits until she steps away ({@link refuseDoor}). */
-  private doorRefused = false;
   /** A story asked for (`/library?story=now`) before the room was furnished: begun once it is. */
   private storyWanted = false;
   /** How far the building is moved along its up from the ground at its centre (`libraryBaseSink`). */
@@ -417,8 +420,8 @@ export class Library implements GameSystem {
   private seatedOn: LibraryPlayerSeat | null = null;
   /**
    * Whoever sits on a story cushion is held by this (`Player.beginRide` takes
-   * a `RideHolder`), and let go by getting up — the "Next day" button's way
-   * off, and `check:exits`'. **A seat, not a ride** (Jim, 19 Oct 2026: her pets
+   * a `RideHolder`), and let go by getting up — `Player.letGo`'s way off,
+   * which is `check:exits`'. **A seat, not a ride** (Jim, 19 Oct 2026: her pets
    * ride along only on a ride): her line stays out at her heels, as at the
    * hotel's breakfast chairs and the castle's banquet.
    */
@@ -431,15 +434,14 @@ export class Library implements GameSystem {
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
   private readonly deps: LibraryDeps;
-  private readonly spaces: SpaceManager;
+  /** Every child in the park, player one first: who is in the reading room or its den, and each one's own door. */
+  private readonly occupancy = new Occupancy();
   /** The drawn building. */
   readonly exterior: LibraryExterior;
-  private player: Player | null = null;
   /** Her line of pets out of the backpack ({@link attachParade}) — the owl keeps clear of them as she does of her. */
   private parade: { standing(): Iterable<Readonly<Vector3>> } | null = null;
   /** The one record {@link owlBystanders} writes and hands out, again and again: the owl reads each at once. */
   private readonly bystander: OwlBystander = { what: '', x: 0, y: 0, z: 0, radius: 0, height: 0 };
-  private inside = false;
   private readonly from = new Vector3();
   private readonly cameraLocal = new Vector3();
   /** What story time asks about her, kept here and written in place — no allocation a frame. */
@@ -451,7 +453,6 @@ export class Library implements GameSystem {
     this.physics = physics;
     this.controls = controls;
     this.deps = deps;
-    this.spaces = new SpaceManager(controls);
 
     // ------------------------------------------------------ the reading room
     this.roomRoot.name = 'the-library-inside';
@@ -585,6 +586,7 @@ export class Library implements GameSystem {
       }, frames),
     );
     const storyTime = new StoryTime(content.owl, () => this.kidsAttached, () => this.listener());
+    storyTime.others = () => this.cardForOtherListeners();
     if (this.storyWanted) storyTime.requestStoryTime();
     this.storyWanted = false;
     this.room = {
@@ -601,12 +603,12 @@ export class Library implements GameSystem {
   }
 
   /** Into the reading room, fetching and furnishing it behind the iris first if it is not here yet. */
-  private changeToRoom(midpoint: (room: FurnishedRoom) => void, kind: SpaceChangeKind = 'iris'): void {
-    this.spaces.changeToFurnished(
+  private changeToRoom(visitor: Visitor, midpoint: (room: FurnishedRoom) => void, kind: SpaceChangeKind = 'iris'): void {
+    visitor.spaces.changeToFurnished(
       () => this.room !== null,
       () => this.furnish(),
       () => midpoint(this.furnishedRoom),
-      () => this.refuseDoor(),
+      () => this.refuseDoor(visitor),
       kind,
     );
   }
@@ -619,8 +621,8 @@ export class Library implements GameSystem {
    * flashing on a loop (QA on #749). The next approach tries again:
    * `LazyPart` fetches it afresh once its short back-off has passed.
    */
-  private refuseDoor(): void {
-    this.doorRefused = true;
+  private refuseDoor(visitor: Visitor): void {
+    visitor.doorRefused = true;
     this.parkRoot.add(this.creatureBubble.sprite);
     this.lastCreatureSaid = DOOR_REFUSED_LINE;
     this.creatureBubble.identity.item = ENTRANCE_ZONE;
@@ -750,12 +752,27 @@ export class Library implements GameSystem {
 
   /** In the reading room: the sky's lights go off and the room lights itself. */
   get playerIsInside(): boolean {
-    return this.inside;
+    return this.occupancy.first?.inside ?? false;
+  }
+
+  /** Whether `player` is in the reading room or its den: either child. */
+  isInside(player: Player): boolean {
+    return this.occupancy.of(player)?.inside ?? false;
+  }
+
+  /** One of player one's changes of space is running (her iris). */
+  get isChanging(): boolean {
+    return this.occupancy.first?.spaces.isChanging ?? false;
+  }
+
+  /** Player one: the cushions, the chips, the story and the owl's card are hers. */
+  private get player(): Player | null {
+    return this.occupancy.first?.player ?? null;
   }
 
   /** The light of the lamps along the bookcases while she is in here, or null (`shelfLamps.ts`). */
   get shelfLight(): BulbPicture | null {
-    return this.inside ? (this.room?.shelfLight ?? null) : null;
+    return this.playerIsInside ? (this.room?.shelfLight ?? null) : null;
   }
 
   /** Where story time is: `'idle'`, `'gathering'`, `'reading'` or `'dispersing'`. */
@@ -859,7 +876,81 @@ export class Library implements GameSystem {
   }
 
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.occupancy.setFirst(player, this.controls);
+  }
+
+  /** The park's list of players (`players/ParkPlayers.ts`): the owl's card, the cushions, the cat, the dragon and the secret book are for whichever child asks. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+  private players: ParkPlayers | null = null;
+  /** Another child's own story cushion: the one she is sitting on, and what holds her there. */
+  private readonly sitters = new PerPlayer<{ seatedOn: LibraryPlayerSeat | null; readonly holder: RideHolder }>((actor) => ({
+    seatedOn: null,
+    holder: { holding: 'a story cushion', letGo: () => this.standUpOther(actor), companion: 'not a ride' },
+  }));
+
+  /** `by` when she is a child other than player one; null for player one, and where nobody is named (a check, calling it bare). */
+  private otherThanFirst(by?: Actor): Actor | null {
+    return by && by.index > 0 ? by : null;
+  }
+
+  /** Somebody other than `by` is sitting on cushion `id`. */
+  private cushionTaken(id: LibraryPlayerSeat, by: Actor | null): boolean {
+    if (by !== null && this.seatedOn === id) return true;
+    const players = this.players;
+    if (!players) return false;
+    for (const actor of players.all) if (actor !== by && this.sitters.peek(actor)?.seatedOn === id) return true;
+    return false;
+  }
+
+  /** Another child down onto a cushion: {@link sit}, for her. */
+  private sitOther(id: LibraryPlayerSeat, by: Actor): void {
+    const { player } = by;
+    const seat = this.room?.playerSeats.find((candidate) => candidate.id === id);
+    const visitor = this.occupancy.of(player);
+    if (!seat || !visitor?.inside || player.riding || visitor.spaces.isChanging || this.cushionTaken(id, by)) return;
+    const sitter = this.sitters.of(by);
+    player.beginRide(sitter.holder);
+    player.setRidePose(LIBRARY_ORIGIN_X + seat.at.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + seat.at.z, (seat.facing * Math.PI) / 180);
+    player.ridePosture = 'listening';
+    sitter.seatedOn = seat.id;
+  }
+
+  /** Another child up off her cushion: {@link standUp}, for her. */
+  private standUpOther(by: Actor): void {
+    const sitter = this.sitters.peek(by);
+    if (!sitter || sitter.seatedOn === null) return;
+    const seat = this.room?.playerSeats.find((candidate) => candidate.id === sitter.seatedOn);
+    sitter.seatedOn = null;
+    const { player } = by;
+    if (player.rideHolder !== sitter.holder) return;
+    const at = seat?.at ?? { x: player.position.x - LIBRARY_ORIGIN_X, z: player.position.z - LIBRARY_ORIGIN_Z };
+    player.endRide({ x: LIBRARY_ORIGIN_X + at.x, y: LIBRARY_FLOOR_Y + (seat ? libraryCushionSize().top : 0), z: LIBRARY_ORIGIN_Z + at.z });
+  }
+
+  /** The other children on their cushions, a frame on: her own hop gets her up, and a ride something else ended leaves no seat. */
+  private updateOtherSitters(): void {
+    const players = this.players;
+    if (!players?.shared) return;
+    for (const actor of players.all) {
+      const sitter = actor.index > 0 ? this.sitters.peek(actor) : undefined;
+      if (!sitter || sitter.seatedOn === null) continue;
+      if (actor.player.rideHolder !== sitter.holder) sitter.seatedOn = null;
+      else if (actor.controls?.justPressed('jump') || (actor.controls?.moveAmount ?? 0) > 0.5) this.standUpOther(actor);
+    }
+  }
+
+  /** A story player one sat through has ended: every other child still on her cushion has the Story listener card too, in her own things. */
+  private cardForOtherListeners(): void {
+    const players = this.players;
+    if (!players) return;
+    for (const actor of players.all) if (actor.index > 0 && this.sitters.peek(actor)?.seatedOn != null) discoverSecret(STORY_LISTENER_SECRET_ID, actor.store);
+  }
+
+  /** A child who is not player one, with her own controls: the doors open for her too, and the owl's card, the cushions, the cat, the dragon and the secret book are as much hers. The books and the story's camera are still player one's. */
+  attachVisitor(player: Player, controls: SpaceTransitionControls): void {
+    this.occupancy.add(player, controls);
   }
 
   /**
@@ -909,8 +1000,9 @@ export class Library implements GameSystem {
    * constructor can do. A no-op for a park spawn.
    */
   adoptRestoredPlayer(): void {
-    const player = this.player;
-    if (!player) return;
+    const visitor = this.occupancy.first;
+    if (!visitor) return;
+    const { player } = visitor;
     if (spaceAt(player.position.x, player.position.z) !== SPACE_LIBRARY) return;
     // `main.ts` loads the room's chunk before the game is built for a save
     // that restores in here (`interiorsToPreload`), so it is furnished by now.
@@ -931,9 +1023,9 @@ export class Library implements GameSystem {
       };
       return;
     }
-    this.inside = true;
+    visitor.inside = true;
     this.showRoom(true);
-    this.spaces.holdOff();
+    visitor.spaces.holdOff();
     room.owl.enter();
     // The leaf as she was left: open if the save put her in the den, shut otherwise.
     this.setLeafFor(room, player.position.x - LIBRARY_ORIGIN_X, player.position.z - LIBRARY_ORIGIN_Z);
@@ -954,11 +1046,12 @@ export class Library implements GameSystem {
    * listening. `at` is then the cushion's own spot.
    */
   requestEnter(at?: { readonly x: number; readonly z: number; readonly facing?: number }, sit?: LibraryPlayerSeat): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.changeToRoom((room) => {
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    const { player } = visitor;
+    this.changeToRoom(visitor, (room) => {
       const seat = sit === undefined ? undefined : room.playerSeats.find((candidate) => candidate.id === sit);
-      this.enterRoom(seat ? { x: seat.at.x, z: seat.at.z, facing: seat.facing } : at);
+      this.enterRoom(visitor, seat ? { x: seat.at.x, z: seat.at.z, facing: seat.facing } : at);
       if (seat) this.seatOn(player, seat);
     });
     return true;
@@ -966,9 +1059,9 @@ export class Library implements GameSystem {
 
   /** `/library-door`: outside, on the doormat at the foot of the steps, facing the door. */
   requestEnterDoor(): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => this.standOutside(this.frame.yaw + Math.PI));
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    visitor.spaces.changeTo(() => this.putOutside(visitor, this.frame.yaw + Math.PI));
     return true;
   }
 
@@ -1002,11 +1095,12 @@ export class Library implements GameSystem {
    * always on (the one she sits on offers 'Get up'). Outside, the building's
    * entrance.
    */
-  interactZones(): InteractZone[] {
+  interactZones(by?: Actor): InteractZone[] {
     const room = this.room;
-    if (!this.inside || !room) return [this.exteriorEntranceZone()];
+    const inside = by ? this.isInside(by.player) : this.playerIsInside;
+    if (!inside || !room) return [this.exteriorEntranceZone()];
     const zones: InteractZone[] = [];
-    if (!this.player?.riding) {
+    if (!(by?.player ?? this.player)?.riding) {
       if (room.owl.atDesk) zones.push(room.owlZone);
       zones.push(...room.bookZones, room.pullZone, room.catZone);
       if (room.secretShelf.open) zones.push(room.dragonZone, room.dragonsBookZone);
@@ -1021,8 +1115,12 @@ export class Library implements GameSystem {
    * Only from inside, on her feet; false when nothing started (already open, or
    * mid-swing).
    */
-  pullSecretBook(): boolean {
-    if (!this.inside || this.player?.riding || this.spaces.isChanging) return false;
+  pullSecretBook(by?: Actor): boolean {
+    const other = this.otherThanFirst(by);
+    if (other) {
+      const visitor = this.occupancy.of(other.player);
+      if (!visitor?.inside || other.player.riding || visitor.spaces.isChanging) return false;
+    } else if (!this.playerIsInside || this.player?.riding || this.isChanging) return false;
     return this.furnishedRoom.secretShelf.pull();
   }
 
@@ -1034,7 +1132,7 @@ export class Library implements GameSystem {
   openDenInstantly(): void {
     const room = this.furnishedRoom;
     room.secretShelf.openInstantly();
-    this.syncDen(room, this.player);
+    this.syncDen(room);
   }
 
   /**
@@ -1072,7 +1170,8 @@ export class Library implements GameSystem {
 
   update(context: FrameContext): void {
     const { dt } = context;
-    this.spaces.update(dt);
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) visitors[i]!.spaces.update(dt);
     this.updateNameLabel();
     // The creature bubble's hold — in the room, or over the door after a room
     // that could not be fetched ({@link refuseDoor}).
@@ -1081,52 +1180,86 @@ export class Library implements GameSystem {
       if (this.creatureLineFor <= 0) this.creatureBubble.setText(null);
       else this.creatureBubble.updateScreenSize(this.deps.camera);
     }
-    const player = this.player;
-    if (!player) return;
+    const first = this.occupancy.first;
+    if (!first) return;
+    const { player } = first;
+    // Whoever the room is alive for: player one while she is in it, else the child who is.
+    const someone = first.inside ? first : this.someoneInside();
     const room = this.room;
     if (room) {
       // The plan's order: story → owl → glow → seated jump. Story time first, so
       // a story begun this frame flies this frame; then the owl (her words, her
-      // shush, her life and the recommended book's glow), then the seat.
-      room.storyTime.update(dt, this.inside);
+      // shush, her life and the recommended book's glow), then the seat. A
+      // story is player one's: its clock counts while she is in.
+      room.storyTime.update(dt, first.inside);
       room.storyBook.update(dt, room.storyTime, this.bookOpener);
       // In the den the owl cannot see her, so no "Shhh!" there (plan item 8);
       // story time goes on regardless — its clock counts in the room or the den.
-      if (this.inside) room.owl.update(dt, context.elapsed, player, this.spaces.isChanging, this.deps.camera, this.playerInDen(player));
+      if (someone) room.owl.update(dt, context.elapsed, someone.player, someone.spaces.isChanging, this.deps.camera, this.playerInDen(someone.player));
     }
     if (this.seatedOn !== null) this.updateSeated(player, context);
-    if (this.inside && room) {
+    this.updateOtherSitters();
+    if (someone && room) {
       this.dressBooks(room);
-      this.updateSecretLeaf(room, player, dt, context.elapsed);
-      this.updateCreatures(room, player, dt, context.elapsed);
-      this.fadeStacks(room, player, dt);
+      this.updateSecretLeaf(room, someone.player, dt, context.elapsed);
+      this.updateCreatures(room, someone.player, dt, context.elapsed);
+      // The stacks fade for player one's camera; with only another child in, they stand solid.
+      if (first.inside) this.fadeStacks(room, player, dt);
+      else this.standStacks(room, dt);
     }
     // A save that restored her in the room before it was here: in through the
     // door now, behind its iris, which holds until the room is built.
     const restore = this.restoreInto;
-    if (restore && !this.spaces.isChanging) {
+    if (restore && !first.spaces.isChanging) {
       this.restoreInto = null;
       // Out of the empty room at once, onto the doormat — where she stays,
       // told why, if the room cannot be fetched (`refuseDoor`).
       this.standOutside();
       this.controls.snapCamera();
-      this.changeToRoom(() => this.enterRoom(restore));
+      this.changeToRoom(first, () => this.enterRoom(first, restore));
     }
-    // **Fetch the room's chunk on approach** — only fetch, not build, so
-    // walking up costs nothing; the door then builds it behind its iris
-    // without waiting on the network. Entering is still what furnishes it.
-    if (!room && !this.inside && Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z) < LIBRARY_PREFETCH_RADIUS) {
-      LIBRARY_ROOM.load().catch(() => {
-        // The door asks again, and says so if it still cannot.
-      });
-    }
-    if (!this.spaces.isChanging && !player.riding) this.checkDoorways(player);
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      const her = visitor.player;
+      // **Fetch the room's chunk on approach** — only fetch, not build, so
+      // walking up costs nothing; the door then builds it behind its iris
+      // without waiting on the network. Entering is still what furnishes it.
+      if (!room && !visitor.inside && Math.hypot(her.position.x - this.frame.x, her.position.z - this.frame.z) < LIBRARY_PREFETCH_RADIUS) {
+        LIBRARY_ROOM.load().catch(() => {
+          // The door asks again, and says so if it still cannot.
+        });
+      }
+      // A second child standing in the room without having come through its door (put down beside player one): it is where she is.
+      if (visitor.index > 0 && !visitor.inside && !visitor.spaces.isChanging && room && spaceAt(her.position.x, her.position.z) === SPACE_LIBRARY) this.adopt(visitor);
+      if (!visitor.spaces.isChanging && !her.riding) this.checkDoorways(visitor);
 
-    // Nobody falls out of the world: a slipped trigger lands her back at the arrival.
-    if (this.inside && !this.spaces.isChanging && player.position.y < LIBRARY_FLOOR_Y - 2) { // flat-ok: two metres under the reading room's floor; the library is its own flat space at (-600, -600), off the sphere
-      this.enterRoom();
-      this.controls.snapCamera();
+      // Nobody falls out of the world: a slipped trigger lands her back at the arrival.
+      if (visitor.inside && !visitor.spaces.isChanging && her.position.y < LIBRARY_FLOOR_Y - 2) { // flat-ok: two metres under the reading room's floor; the library is its own flat space at (-600, -600), off the sphere
+        this.enterRoom(visitor);
+        visitor.controls.snapCamera();
+      }
     }
+  }
+
+  /** A child in the room or its den, the first there is; null for an empty library. */
+  private someoneInside(): Visitor | null {
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) if (visitors[i]!.inside) return visitors[i]!;
+    return null;
+  }
+
+  /** Somebody is in the secret den: it is drawn, lit, and its wall and leaf are out of the way. */
+  private anyoneInDen(): boolean {
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) if (visitors[i]!.inside && this.playerInDen(visitors[i]!.player)) return true;
+    return false;
+  }
+
+  /** `visitor` is standing in the room, put there by something that is not its door: it is where she is. */
+  private adopt(visitor: Visitor): void {
+    visitor.inside = true;
+    this.showRoom(true);
+    visitor.spaces.holdOff();
   }
 
   dispose(): void {
@@ -1137,7 +1270,7 @@ export class Library implements GameSystem {
 
   /** The name pill: screen-constant like every name, wanted outside and within a name's reach of the camera. */
   private updateNameLabel(): void {
-    if (this.inside) {
+    if (this.playerIsInside) {
       this.nameLabel.withhold();
       return;
     }
@@ -1179,9 +1312,19 @@ export class Library implements GameSystem {
       selectableWhileRiding: true,
       verb: 'Sit',
       highlight: highlightObject(seat.piece),
-      actions: () => {
+      // A cushion is one child's: whoever sat down first. There are two.
+      everyone: true,
+      actions: (by) => {
+        const other = this.otherThanFirst(by);
+        if (other) {
+          if (this.sitters.peek(other)?.seatedOn === seat.id) return [{ id: 'get-up', label: LIBRARY_CHIPS.getUp, run: () => this.standUpOther(other) }];
+          if (other.player.riding) return [];
+          if (this.cushionTaken(seat.id, other)) return takenChip('Taken', 'seat');
+          return pressAction(LIBRARY_CHIPS.sit, () => this.sitOther(seat.id, other), 'seat');
+        }
         if (this.seatedOn === seat.id) return [{ id: 'get-up', label: LIBRARY_CHIPS.getUp, run: () => this.standUp() }];
         if (this.player?.riding) return [];
+        if (this.cushionTaken(seat.id, null)) return takenChip('Taken', 'seat');
         return pressAction(LIBRARY_CHIPS.sit, () => this.sit(seat.id), 'seat');
       },
     }));
@@ -1200,7 +1343,7 @@ export class Library implements GameSystem {
   private sit(id: LibraryPlayerSeat): void {
     const player = this.player;
     const seat = this.room?.playerSeats.find((candidate) => candidate.id === id);
-    if (!player || !seat || !this.inside || player.riding || this.spaces.isChanging) return;
+    if (!player || !seat || !this.playerIsInside || player.riding || this.isChanging || this.cushionTaken(id, null)) return;
     this.seatOn(player, seat);
   }
 
@@ -1250,12 +1393,12 @@ export class Library implements GameSystem {
   private updateSecretLeaf(room: FurnishedRoom, player: Player, dt: number, elapsed: number): void {
     const leaf = room.secretShelf;
     leaf.update(dt, elapsed);
-    const inDen = this.playerInDen(player);
+    const inDen = this.anyoneInDen();
     if (inDen && !leaf.open && !leaf.swinging) {
       leaf.openInstantly();
       console.warn('Library: she was in the secret den with the shelf shut — the guard opened it (nobody is ever sealed in)');
     }
-    this.syncDen(room, player);
+    this.syncDen(room);
     room.eastWallFader.fadeTowards(this.playerInOlderRoom(player) ? 1 : 0, dt);
     room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
     // In the den, the wall and the open leaf are both between her and the
@@ -1327,15 +1470,15 @@ export class Library implements GameSystem {
    * horns and the den's walls would otherwise stand over the 5.2 m west wall
    * for the camera to see, and give the secret away.
    */
-  private syncDen(room: FurnishedRoom, player: Player | null): void {
-    this.denRoot.visible = room.secretShelf.angle > 0 || (player !== null && this.playerInDen(player));
+  private syncDen(room: FurnishedRoom): void {
+    this.denRoot.visible = room.secretShelf.angle > 0 || this.anyoneInDen();
   }
 
   /** The leaf for a spot she is being put at: open if the spot is in the den, shut otherwise. */
   private setLeafFor(room: FurnishedRoom, localX: number, localZ: number): void {
     if (libraryDenContains(localX, localZ)) room.secretShelf.openInstantly();
     else room.secretShelf.closeInstantly();
-    this.syncDen(room, this.player);
+    this.syncDen(room);
   }
 
   /** A stack (or the open leaf) between the camera and her eases translucent; one that is not, back to solid. */
@@ -1345,7 +1488,7 @@ export class Library implements GameSystem {
     const localX = player.position.x - LIBRARY_ORIGIN_X;
     const localZ = player.position.z - LIBRARY_ORIGIN_Z;
     const feet = player.position.y - LIBRARY_FLOOR_Y; // flat-ok: height above the reading room's own flat floor, in its own space off the sphere
-    const inDen = this.playerInDen(player);
+    const inDen = this.anyoneInDen();
     for (const stack of room.faders) {
       if (inDen && stack === room.secretShelf.fader) continue;
       let hides = false;
@@ -1360,15 +1503,25 @@ export class Library implements GameSystem {
     }
   }
 
-  private checkDoorways(player: Player): void {
+  /** Every stack back to solid, with nobody's camera to fade one for; the open leaf stays out of the way of a child in the den. */
+  private standStacks(room: FurnishedRoom, dt: number): void {
+    const inDen = this.anyoneInDen();
+    for (const stack of room.faders) {
+      if (inDen && stack === room.secretShelf.fader) continue;
+      stack.fadeTowards(1, dt);
+    }
+  }
+
+  private checkDoorways(visitor: Visitor): void {
+    const { player, spaces } = visitor;
     // The path she took this frame, stride by stride on a dash — see
     // `tapSpacing.ts`'s `bandWalkedThrough`.
-    if (!this.inside) {
+    if (!visitor.inside) {
       // The cooldown guards the band that just fired: she is put down on the
       // doormat, well outside the entry band, and must not be pulled straight
       // back in. Inside, the arrival is 1.8 m from the exit band, so the exit
       // is checked from the first frame (the Reptile House's solidity review).
-      if (this.spaces.settling) return;
+      if (spaces.settling) return;
       const band = libraryEntryBand(this.frame, this.plan);
       // **A door that could not open stays shut until she has stepped away
       // from it.** Its room failed to load (`refuseDoor`): firing again every
@@ -1376,48 +1529,56 @@ export class Library implements GameSystem {
       // into it, would close and open the iris about once a second — a
       // flashing screen (the Reptile House's, QA on #749). One clear try per
       // approach.
-      if (this.doorRefused) {
+      if (visitor.doorRefused) {
         if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) {
-          this.doorRefused = false;
+          visitor.doorRefused = false;
         }
         return;
       }
       if (bandWalkedThrough(band, player)) {
-        this.changeToRoom(() => this.enterRoom(), 'door');
+        this.changeToRoom(visitor, () => this.enterRoom(visitor), 'door');
       }
       return;
     }
     if (bandWalkedThrough(libraryExitBand(), player)) {
-      this.spaces.throughDoor(() => this.standOutside());
+      spaces.throughDoor(() => this.putOutside(visitor));
     }
   }
 
-  private enterRoom(at?: { readonly x: number; readonly z: number; readonly facing?: number }): void {
-    const player = this.player;
-    if (!player) return;
+  private enterRoom(visitor: Visitor, at?: { readonly x: number; readonly z: number; readonly facing?: number }): void {
+    const { player } = visitor;
     // Every road in refuses a sitting child, so this is a belt: nobody is put
     // somewhere new still sitting on a cushion she has left.
-    this.standUp();
+    if (visitor.index === 0) this.standUp();
     // Coming in from the park (or a link): a visit. Already inside — a link
     // typed from the room, or the fall rescue below — it is not, and the owl
     // does not greet her twice.
     const room = this.furnishedRoom;
-    const arriving = !this.inside;
-    this.inside = true;
+    const arriving = !visitor.inside;
+    visitor.inside = false;
+    // Nobody else is in: the room is made ready for a visit. With the other
+    // child already in it, it is left as she has it.
+    const alone = !this.occupancy.any;
+    visitor.inside = true;
     this.showRoom(true);
     const spot: LocalPoint = at ?? LIBRARY_ARRIVAL;
     const facing = ((at?.facing ?? LIBRARY_ARRIVAL.facing) * Math.PI) / 180;
     player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);
-    // The leaf is open exactly when she is put down in the den (a link, a
-    // restore); from the door it is shut, so the trick is there to find.
-    this.setLeafFor(room, spot.x, spot.z);
-    // A fresh visit starts with every stack, the leaf and the west wall solid.
-    for (const fader of room.faders) fader.setAlpha(1);
+    if (alone) {
+      // The leaf is open exactly when she is put down in the den (a link, a
+      // restore); from the door it is shut, so the trick is there to find.
+      this.setLeafFor(room, spot.x, spot.z);
+      // A fresh visit starts with every stack, the leaf and the west wall solid.
+      for (const fader of room.faders) fader.setAlpha(1);
+      room.westWallFader.setAlpha(1);
+    } else this.syncDen(room);
     this.dressBooks(room);
-    room.westWallFader.setAlpha(1);
-    room.eastWallFader.setAlpha(this.player && this.playerInOlderRoom(this.player) ? 1 : 0);
-    room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
-    if (arriving) room.owl.enter();
+    if (alone || visitor.index === 0) {
+      room.eastWallFader.setAlpha(this.playerInOlderRoom(player) ? 1 : 0);
+      room.eastWallFader.group.visible = room.eastWallFader.alpha > 0;
+    }
+    // The owl's welcome is for player one, whose card it is about.
+    if (arriving && visitor.index === 0) room.owl.enter();
   }
 
   /**
@@ -1431,31 +1592,64 @@ export class Library implements GameSystem {
   }
 
   /**
-   * **She has been taken somewhere else, behind an iris somebody else is
-   * running** — the "Next day" button, from the reading room. The room stops
-   * being where she is, as walking out would leave it; no teleport and no play
-   * bounds, which the space she was taken to owns.
+   * **She has been taken somewhere else, by something that is not this room's
+   * own door.** The room stops being where she is, as walking out would leave
+   * it; no teleport and no play bounds, which the space she was taken to owns.
+   * The checks move her between spaces this way (`check:exits`'
+   * `releaseEverywhere`, `check:tap-spacing`); nothing in the game does.
    */
   releasePlayer(): void {
-    if (!this.inside) return;
-    this.inside = false;
-    this.showRoom(false);
-    this.leaveRoom();
+    const first = this.occupancy.first;
+    if (first?.inside) this.goneOut(first);
+  }
+
+  /** {@link releasePlayer}, for any child: a second child put down at player one's side from in here. */
+  releaseVisitor(player: Player): void {
+    const visitor = this.occupancy.of(player);
+    if (visitor?.inside) this.goneOut(visitor);
+  }
+
+  /**
+   * `visitor` is out of the library. The last child out leaves the room as
+   * every visit finds it ({@link leaveRoom}) and undrawn. With a child still
+   * in it the room stays drawn and alive for her; a story, which is player
+   * one's, ends when it is player one who goes.
+   */
+  private goneOut(visitor: Visitor): void {
+    visitor.inside = false;
+    if (!this.occupancy.any) {
+      this.showRoom(false);
+      this.leaveRoom();
+      return;
+    }
+    const room = this.room;
+    if (room && visitor.index === 0 && room.storyTime.phase !== 'idle') {
+      // Mid-story: the children go back to their aisles and the owl to her desk, as `leaveRoom` has them.
+      room.storyTime.abort();
+      room.storyBook.putAway();
+      room.owl.leave();
+    }
+  }
+
+  /**
+   * **Player one out on the doormat**, under the name and with the argument
+   * this had when the building kept one player: `check:undrawn-still` and
+   * `check:umbrella-arm` call it by name, and `scripts/` is not typechecked.
+   */
+  private standOutside(facing?: number): void {
+    const first = this.occupancy.first;
+    if (first) this.putOutside(first, facing);
   }
 
   /**
    * Out on the doormat ({@link wayOut}), facing `facing` (radians): away from
    * the door on leaving, the default; at it for the door link.
    */
-  private standOutside(facing = this.wayOut().facing): void {
-    const player = this.player;
-    if (!player) return;
-    this.standUp();
-    this.inside = false;
-    this.showRoom(false);
-    this.leaveRoom();
+  private putOutside(visitor: Visitor, facing = this.wayOut().facing): void {
+    if (visitor.index === 0) this.standUp();
+    this.goneOut(visitor);
     const out = this.wayOut();
-    player.teleportTo(out.x, out.y, out.z, facing);
+    visitor.player.teleportTo(out.x, out.y, out.z, facing);
   }
 
   /**
@@ -1475,10 +1669,10 @@ export class Library implements GameSystem {
    * own midpoint ({@link standOutside}); `then` runs once the iris has opened
    * on her outside — the iris's own `opened`.
    */
-  leaveNow(then: () => void): boolean {
-    const player = this.player;
-    if (!player || player.riding || !this.inside || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => this.standOutside(), undefined, then);
+  leaveNow(then: () => void, player?: Player): boolean {
+    const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
+    if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging) return false;
+    visitor.spaces.changeTo(() => this.putOutside(visitor), undefined, then);
     return true;
   }
 
@@ -1500,7 +1694,7 @@ export class Library implements GameSystem {
       room.storyBook.putAway();
       room.owl.leave();
       room.secretShelf.closeInstantly();
-      this.syncDen(room, null);
+      this.syncDen(room);
     }
     this.leaveCreatures();
   }
@@ -1627,8 +1821,11 @@ export class Library implements GameSystem {
    */
   private buildOwlZone(room: LibraryRoomContent): InteractZone {
     const spot = LIBRARY_LIBRARIAN_SPOT;
-    const talk = (): void => {
-      if (this.player) room.owl.talk(this.player);
+    // Her own card and her own recommendation: the child at the desk.
+    const talk = (by?: Actor): void => {
+      const other = this.otherThanFirst(by);
+      if (other) room.owl.talk(other.player, other.store);
+      else if (this.player) room.owl.talk(this.player);
     };
     return {
       id: OWL_ZONE_ID,
@@ -1641,8 +1838,9 @@ export class Library implements GameSystem {
       standZ: LIBRARY_ORIGIN_Z + LIBRARY_DESK_STAND.z,
       verb: 'Talk',
       highlight: highlightObject(room.owl.handle.root),
-      actions: () =>
-        hasLibraryCard(gameStore.get())
+      everyone: true,
+      actions: (by) =>
+        hasLibraryCard((this.otherThanFirst(by)?.store ?? gameStore).get())
           ? pressAction(LIBRARY_CHIPS.hello, talk, 'book', livePicture('library:owl', room.owl.handle.root, FACE_ON))
           : pressAction(LIBRARY_CHIPS.getCard, talk, 'book', LIBRARY_CARD_THING),
     };
@@ -1672,7 +1870,8 @@ export class Library implements GameSystem {
       standRadius: PULL_STAND_RADIUS,
       verb: 'Pull',
       highlight: highlightObject(leaf.pullBook),
-      actions: () => (leaf.open || leaf.swinging ? [] : pressAction(LIBRARY_CHIPS.pull, () => this.pullSecretBook(), 'book', livePicture('library:secretBook', leaf.pullBook, FACE_ON))),
+      everyone: true,
+      actions: () => (leaf.open || leaf.swinging ? [] : pressAction(LIBRARY_CHIPS.pull, (by) => this.pullSecretBook(by), 'book', livePicture('library:secretBook', leaf.pullBook, FACE_ON))),
     };
   }
 
@@ -1697,6 +1896,7 @@ export class Library implements GameSystem {
       standRadius: CAT_STAND_RADIUS,
       verb: 'Pet',
       highlight: highlightObject(room.cat.group),
+      everyone: true,
       actions: () => pressAction(LIBRARY_CHIPS.pet, () => room.cat.pet(), 'paw', livePicture('library:cat', room.cat.group, FACE_ON)),
     };
   }
@@ -1724,7 +1924,8 @@ export class Library implements GameSystem {
       reachZ: LIBRARY_ORIGIN_Z + LIBRARY_DRAGON_NEST.z,
       verb: 'Say hi',
       highlight: highlightObject(room.den.dragon.root),
-      actions: () => pressAction(LIBRARY_CHIPS.sayHi, () => room.den.sayHi(), 'star', livePicture('library:dragon', room.den.dragon.root, FACE_ON)),
+      everyone: true,
+      actions: () => pressAction(LIBRARY_CHIPS.sayHi, (by) => room.den.sayHi(this.otherThanFirst(by)?.store), 'star', livePicture('library:dragon', room.den.dragon.root, FACE_ON)),
     };
   }
 
@@ -1763,6 +1964,8 @@ export class Library implements GameSystem {
     const plot = this.deps.plot;
     const reach = Math.hypot(plot.entranceX - plot.x, plot.entranceZ - plot.z);
     return {
+      // Nothing is pressed: a tap on it walks whoever tapped to the door.
+      everyone: true,
       id: ENTRANCE_ZONE,
       label: 'The Library',
       x: plot.x,

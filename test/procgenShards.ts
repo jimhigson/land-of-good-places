@@ -45,6 +45,84 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
   [
     'test/procgen/seed-5.test.ts',
     'test/store/wild-pets-catch.test.ts',
+    // Who plays with what, and the device screen's state: milliseconds.
+    'test/setup/playSetup.test.ts',
+    'test/setup/deviceBoard.test.ts',
+    'test/setup/presence.test.ts',
+    // Two markers on "Who's playing?", and player two's own saved character: milliseconds.
+    'test/setup/slotMarkers.test.ts',
+    'test/setup/secondCharacter.test.ts',
+    // The view scopes (the seam the four tracks below build on): milliseconds.
+    'test/multiplayer/viewScope.test.ts',
+    // mp/s1-views: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/occupied.test.ts',
+    'test/multiplayer/crowdTwoPlayers.test.ts',
+    'test/multiplayer/dayNightGolden.test.ts',
+    'test/multiplayer/viewRig.test.ts',
+    // mp/s1-doors: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/occupancy.test.ts',
+    // The headless park, built once: about ten seconds.
+    'test/multiplayer/twoInARoom.test.ts',
+    // mp/s1-doors-big: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about ten seconds each.
+    'test/multiplayer/twoInTheCastle.test.ts',
+    'test/multiplayer/twoInTheHotel.test.ts',
+    // mp/s1-halves: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/findArrow.test.ts',
+    'test/multiplayer/findTarget.test.ts',
+    'test/multiplayer/doorToward.test.ts',
+    'test/multiplayer/paneBoxes.test.ts',
+    'test/multiplayer/labelsPerView.test.ts',
+    'test/multiplayer/viewOnly.test.ts',
+    'test/multiplayer/rainbowPerView.test.ts',
+    'test/multiplayer/sessionWipe.test.ts',
+    'test/multiplayer/chipsInHalf.test.ts',
+    // mp/s1-together: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/togetherRule.test.ts',
+    'test/multiplayer/together.test.ts',
+    // mp/s2-seam: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/parkPlayers.test.ts',
+    // The headless park again, about ten seconds.
+    'test/multiplayer/actionsForEach.test.ts',
+    // mp/s2-park: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/parkForEach.test.ts',
+    'test/multiplayer/chipsTogether.test.ts',
+    'test/multiplayer/stageFloors.test.ts',
+    // mp/s2-rides: its new test files go under this line, and nowhere else in this list.
+    // The headless park again.
+    'test/multiplayer/ridesForEach.test.ts',
+    // mp/s2-stalls: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about ten seconds.
+    // No park: milliseconds.
+    'test/multiplayer/booths.test.ts',
+    'test/multiplayer/hintWords.test.ts',
+    'test/multiplayer/paneMouse.test.ts',
+    'test/multiplayer/stallsForEach.test.ts',
+    // mp/s2-menus: its new test files go under this line, and nowhere else in this list.
+    'test/multiplayer/menusForEach.test.ts',
+    // mp/s2-castle: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about fifteen seconds.
+    'test/multiplayer/castleForEach.test.ts',
+    // Castle's own chips-in-one-picture cases: named apart from the park's file of the same name at the join.
+    'test/multiplayer/chipsShare.test.ts',
+    'test/multiplayer/rideLookMouse.test.ts',
+    // mp/s2-hotel: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about ten seconds.
+    'test/multiplayer/bothInTheHotel.test.ts',
+    // Pure: her wardrobe's doors with two children in the suite. Milliseconds.
+    'test/multiplayer/wardrobeForBoth.test.ts',
+    // mp/s2-houses: its new test files go under this line, and nowhere else in this list.
+    // The headless park again, about ten seconds.
+    'test/multiplayer/housesForEach.test.ts',
+    // Pure: the mouse kept out of a panel in another child's half.
+    'test/ui/mouseIsHers.test.ts',
+    // mp/s2-touch: its new test files go under this line, and nowhere else in this list.
+    // Whose a finger is with two players, and whose pause: milliseconds.
+    'test/multiplayer/touchHalves.test.ts',
+    // A controller that goes away in play and comes back, over the two-player input rig: milliseconds.
+    'test/multiplayer/padsInPlay.test.ts',
+    // Player one's own part of the screen, for what is still the page's (the stall keeper's talk): milliseconds.
+    'test/multiplayer/ownPart.test.ts',
     'test/attemptError.test.ts',
     'test/attemptStages.test.ts',
     'test/coplanar/sweepControls.test.ts',
@@ -100,6 +178,12 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/any-press.test.ts',
     // The sauces' keys, claimed and given back: milliseconds.
     'test/input/claimed-keys.test.ts',
+    // One player's controls answer a long script as they did before they were split for two: under a second.
+    'test/input/no-argument-same.test.ts',
+    // Two players' controls over one machine's devices, a pad each by index, and a player fed by frames: milliseconds.
+    'test/input/two-players.test.ts',
+    'test/input/pad-assignment.test.ts',
+    'test/input/remote-source.test.ts',
     'test/store/drawn-spaces.test.ts',
     // Her way ahead as her line reads it (pets give way): pure geometry, milliseconds.
     'test/parade/herWay.test.ts',
@@ -111,7 +195,20 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/input/wheel-zoom.test.ts',
     // A second finger steers while the first holds the jetpack's button: milliseconds.
     'test/input/steer-while-holding.test.ts',
+    // A resting finger does not lose her the tap, and two that move still zoom: milliseconds.
+    'test/input/smart-multi-tap.test.ts',
+    // Each finger belongs to the view it came down in: milliseconds.
+    'test/input/pointer-views.test.ts',
+    // The mouse's cursor and a click are one decision: milliseconds.
+    'test/input/click-intent.test.ts',
     'test/adaptiveResolution.test.ts',
+    // Where two players' pictures go on the one canvas: arithmetic, milliseconds.
+    'test/multiplayer/viewLayout.test.ts',
+    // A view aimed at its own pixels, and the screen shared out and given back: milliseconds.
+    'test/multiplayer/renderView.test.ts',
+    'test/multiplayer/playerSessions.test.ts',
+    'test/multiplayer/deviceSplit.test.ts',
+    'test/multiplayer/busArrival.test.ts',
     'test/lazy/lazyRooms.test.ts',
     // The castle's door on a real `Building` over the checked-in park: ~4 s.
     'test/lazy/castleDoor.test.ts',
@@ -206,6 +303,13 @@ export const PROCGEN_SHARDS: readonly (readonly string[])[] = [
     'test/store/wheelchair-save.test.ts',
     // Five save slots, and a real pre-slots save is slot 1 with nothing lost: milliseconds.
     'test/store/save-slots.test.ts',
+    // Two children, a store and a save each, and one park's clock between them: under two seconds.
+    'test/store/character-stores.test.ts',
+    'test/store/two-players-save.test.ts',
+    // What is drawn on a child is from her own store: milliseconds.
+    'test/entities/wornByWhom.test.ts',
+    // Nothing handed to a character as her store that cannot be one, scripts/ included: six seconds, reading 2,000 files.
+    'test/store/store-argument.test.ts',
     // Her glasses' frame and lens colours ride the save, and older saves still load (#1027): milliseconds.
     'test/store/glasses-colours.test.ts',
     'test/library/pageCurl.test.ts',

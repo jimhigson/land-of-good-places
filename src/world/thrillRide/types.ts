@@ -6,6 +6,7 @@ import type { SlidingLine } from '../flume/petSlides';
 import type { GameSystem } from '../../core/types';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
+import type { Actor, ParkPlayers } from '../players';
 
 /**
  * **What the two big rides (#1073) have in common**, and all that the park and
@@ -81,15 +82,16 @@ export interface ThrillRideSystem extends GameSystem {
   /** Its water, for the park's one owner of what water reflects. */
   readonly waters?: readonly WaterBody[];
   attachPlayer(player: Player): void;
+  attachPlayers?(players: ParkPlayers): void;
   /** The log flume's fall, which she may also slide down on foot: her pets behind her, and who to tell as it takes her. */
   attachPets?(pets: SlidingLine): void;
   onSwept?: () => void;
   /** Everybody else on it: once a frame, after {@link GameSystem.update} and before the crowd's own. */
   carryRiders(crowd: readonly NpcCharacter[], dt: number): void;
   resize(width: number, height: number): void;
-  interactZones(): InteractZone[];
+  interactZones(by?: Actor): InteractZone[];
   /** The ride's deep link: stood on its platform and into the next car. */
-  requestBoard(): boolean;
+  requestBoard(by?: Actor): boolean;
   /** "Let me off": back on the platform at once. */
   endRide(): void;
   /** Points all round it, in the world, as wide as a car and as high as a rider's head: what anything flying over the park keeps off. */

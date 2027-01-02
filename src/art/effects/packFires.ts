@@ -1,3 +1,4 @@
+import { realScene } from '../../core/sceneStandIn';
 import { type Camera, Group, Matrix4, type Object3D, Scene, Vector3 } from 'three';
 import { clamp, lerp } from '../../core/mathUtils';
 import { CULLS_ITSELF } from '../../world/cullSquares';
@@ -114,7 +115,7 @@ export class PackFires {
       // The same moment drawn again, for a photograph.
       if (passed === 0) continue;
       this.follow(pack, trail, passed);
-      if (passed > 0 && passed < FORGOTTEN && pack.thrust > OUT && seenIn(scene, pack.at)) {
+      if (passed > 0 && passed < FORGOTTEN && pack.thrust > OUT && seenIn(realScene(scene), pack.at)) {
         const metre = camera.projectionMatrix.elements[5]! / (2 * eye.distanceTo(at));
         this.throwOut(pack, trail, passed, pack.thrust * clamp(metre / THINS_UNDER, LEAST, 1));
       }

@@ -1,3 +1,4 @@
+import { realScene } from '../core/sceneStandIn';
 import { Color, DataUtils, HalfFloatType, Matrix4, RGFormat, SpotLight, Vector3, WebGLRenderTarget, type Camera, type DirectionalLight, type Light, type Scene, type WebGLRenderer } from 'three';
 import { BEAMS, BULB_REACH, bulbFalloff, bulbLight, SPOT_COLOUR } from '../core/bulbLightShader';
 import { CASTS_CLOSE } from '../core/detail';
@@ -229,7 +230,7 @@ export class BulbLight {
     const shadows = renderer.shadowMap;
     const own = shadows.render.bind(shadows) as (lights: Light[], scene: Scene, camera: Camera) => void;
     shadows.render = (lights: Light[], scene: Scene, camera: Camera): void => {
-      if (scene !== park || lights === this.casting) {
+      if (realScene(scene) !== park || lights === this.casting) {
         own(lights, scene, camera);
         return;
       }
@@ -255,7 +256,39 @@ export class BulbLight {
     };
   }
 
+  /**
+   * **For one picture of several** (`game/views/worldScope.ts`), while the
+   * park's own light is the frame's ({@link update} ran, a child being out in
+   * it): a picture of a `room` is drawn with none of the park's bulbs and
+   * with a room's own lamps as all the light it has, as {@link rest} leaves
+   * them with one player; a picture of the park has them back. Two numbers,
+   * and never {@link show}: that would send a picture to the graphics card.
+   * While the frame's is a room's ({@link rest}), nothing: every picture is of
+   * a room.
+   */
+  useRig(room: boolean): void {
+    if (!this.parkIsLit || room === this.rigIsRoom) return;
+    this.rigIsRoom = room;
+    if (room) {
+      this.parkNight = this.night;
+      this.parkFades = bulbLight.now.w;
+      this.night = 0;
+      bulbLight.now.w = 1;
+    } else {
+      this.night = this.parkNight;
+      bulbLight.now.w = this.parkFades;
+    }
+  }
+
+  /** The frame's light is the park's ({@link update}), not a room's ({@link rest}). */
+  private parkIsLit = false;
+  private rigIsRoom = false;
+  private parkNight = 0;
+  private parkFades = 0;
+
   update(night: number, elapsed: number): void {
+    this.parkIsLit = true;
+    this.rigIsRoom = false;
     bulbLight.now.z = elapsed;
     this.night = this.lit ? clamp01(night) : 0;
     this.casting.length = 0;
@@ -270,6 +303,8 @@ export class BulbLight {
    * light it by (the library's shelves) hands their picture, and is lit by that.
    */
   rest(room: BulbPicture | null = null): void {
+    this.parkIsLit = false;
+    this.rigIsRoom = false;
     this.show(room);
     // A room's own lamps are all the light it has: `core/oneLight.ts` asks.
     if (!room) bulbLight.now.w = 1;

@@ -45,7 +45,7 @@
  * lifted over the panels too.
  *
  * And so it cannot pass by measuring nothing, the buttons every park has —
- * Cute-o-dex, Next day and map — must each be among them. Screenshots of the
+ * Cute-o-dex, map and selfie — must each be among them. Screenshots of the
  * row at every size go to `CHECK_MENU_REACH_SHOTS` (`/tmp/check-menu-reach` by
  * default).
  */

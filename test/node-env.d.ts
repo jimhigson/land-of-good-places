@@ -119,6 +119,24 @@ declare module 'node:crypto' {
   export function createHash(algorithm: 'sha256'): Hash;
 }
 
+/**
+ * Turning on V8's `%` natives, for `test/store/character-stores.test.ts`: it
+ * asks whether the store's state object kept its fast shape, which nothing in
+ * the language can say.
+ */
+declare module 'node:v8' {
+  export function setFlagsFromString(flags: string): void;
+}
+
+/**
+ * `createRequire`, for `scripts/ts-ast.mts`: it reads two `package.json`s to
+ * hold its parser to Vite's. `test/store/store-argument.test.ts` reads code as
+ * a syntax tree through it, which is what brings that file into this project.
+ */
+declare module 'node:module' {
+  export function createRequire(from: string): { (id: string): unknown; resolve(id: string): string };
+}
+
 /** A model file fetched by its own part, as `src/vite-env.d.ts` declares it for the game. */
 declare module '*.glb?later&url' {
   const url: string;

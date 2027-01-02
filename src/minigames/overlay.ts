@@ -20,9 +20,18 @@ const STYLES = /* css */ `
 /* While a mini-game is on, the park's own HUD fades away. Done from here with
    a data attribute and one rule rather than by reaching into ui/Hud.ts: the
    framework must be addable without the park's UI knowing it exists. */
-body[data-minigame='true'] .hud-row,
-body[data-minigame='true'] .hud-bar,
-body[data-minigame='true'] .screen-controls {
+/* Two players: the page's HUD is player one's, and the other child's own, in
+   her pane, is put away only for a game of her own. */
+body[data-minigame='true'] .hud-row:not(.player-pane *),
+body[data-minigame='true'] .hud-bar:not(.player-pane *),
+body[data-minigame='true'] .screen-controls:not(.player-pane *),
+.player-pane[data-minigame='true'] .hud-row,
+.player-pane[data-minigame='true'] .hud-bar,
+.player-pane[data-minigame='true'] .screen-controls,
+/* …and the arrow to the other child, which is about the park. */
+.player-pane[data-minigame='true'] .find-arrow,
+/* Two players, and player one is in a game: its cross is in her own half (.mg-quit), not the page's corner. */
+body[data-minigame='true']:has(.player-pane) .leave-x:not(.player-pane *) {
   opacity: 0;
   /* visibility as well as opacity: several of the park's pills set
      pointer-events: auto on themselves, which beats the none below and leaves
@@ -65,6 +74,8 @@ body[data-minigame='true'] .hud-bar--selfie .hud-menu {
 }
 .mg-layer[data-shown='true'] { opacity: 1; }
 .mg-layer[data-shown='false'] { pointer-events: none; }
+.mg-layer[data-shown='false'] .mg-quit { visibility: hidden; }
+.mg-layer .mg-quit { z-index: 3; pointer-events: auto; }
 
 .mg-content {
   position: absolute;
@@ -271,13 +282,52 @@ export class MiniGameOverlay {
     return requested;
   }
 
+  /**
+   * **Into one child's own part of the screen** (two players): the layer goes
+   * in `container`, her pane, and it is `hud` the park's HUD is put away on
+   * while she plays: her pane, or the page's body for a child whose HUD is
+   * the page's.
+   */
+  mount(container: HTMLElement, hud: HTMLElement): void {
+    if (this.root.parentElement !== container) container.append(this.root);
+    // Her own way out, in her own corner: the page's cross is the whole screen's (`ui/ScreenControls.ts`).
+    if (!this.quit) {
+      const quit = document.createElement('button');
+      quit.type = 'button';
+      quit.className = 'screen-btn shop-close leave-x mg-quit';
+      quit.setAttribute('aria-label', 'Leave');
+      const face = document.createElement('span');
+      face.className = 'screen-glyph';
+      face.textContent = '✕';
+      quit.append(face);
+      quit.addEventListener('pointerdown', (event) => {
+        event.preventDefault();
+        // Not a hold on the game behind it.
+        event.stopPropagation();
+        this.requestQuit();
+      });
+      this.root.append(quit);
+      this.quit = quit;
+    }
+    // Her own pane as well, whichever her HUD is on: what is only ever in a pane is put away by it.
+    this.hudScopes = hud === container ? [hud] : [hud, container];
+  }
+
+  /** Her own cross, with two players ({@link mount}). */
+  private quit: HTMLElement | null = null;
+
+  /** What the park's HUD is put away on: the page's body, unless {@link mount} said a child's own pane. */
+  private hudScopes: readonly HTMLElement[] | null = null;
+
   /** Shows or hides the whole layer. Hidden means it stops eating taps too. */
   setShown(shown: boolean): void {
     this.root.dataset.shown = shown ? 'true' : 'false';
     // Fades the park's HUD and touch buttons out from underneath us — see the
     // rule at the top of the stylesheet.
-    if (shown) document.body.dataset.minigame = 'true';
-    else delete document.body.dataset.minigame;
+    for (const scope of this.hudScopes ?? [document.body]) {
+      if (shown) scope.dataset.minigame = 'true';
+      else delete scope.dataset.minigame;
+    }
     if (!shown) {
       this.pointerHeld = false;
       this.hold.dataset.held = 'false';

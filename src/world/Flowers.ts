@@ -37,8 +37,8 @@ import { TAP_FINGER_METRES } from './tapSpacing';
 import { lawnWind } from './lawnWind';
 import { windAt, windBlows, type Wind } from './wind';
 import type { FrameContext, GameSystem } from '../core/types';
-import type { Player } from '../entities/Player';
-import { FLOWER_COLOURS, FLOWER_HEX, gameStore } from '../state';
+import { FLOWER_COLOURS, FLOWER_HEX } from '../state';
+import type { Actor, ParkPlayers } from './players';
 
 /**
  * Living, pickable flowers.
@@ -254,12 +254,13 @@ export class Flowers implements GameSystem {
   private readonly pickEffect: FlowerPickEffect;
 
   /**
-   * Who does the bending and the smelling — see {@link attachPlayer}. Null
-   * until `World.attachPlayer` hands her over, and treated as optional
-   * throughout: the meadow works perfectly well without a character in it, and
-   * a missing flourish must never be able to stop a flower being picked.
+   * Who may do the bending and the smelling: every child in the park
+   * ({@link attachPlayers}). Null until `World.attachPlayer` hands the list
+   * over, and treated as optional throughout: the meadow works perfectly well
+   * without a character in it, and a missing flourish must never be able to
+   * stop a flower being picked.
    */
-  private player: Player | null = null;
+  private players: ParkPlayers | null = null;
 
   // Scratch objects, reused every frame — nothing here allocates in the loop.
   private readonly scratchMatrix = new Matrix4();
@@ -368,7 +369,7 @@ export class Flowers implements GameSystem {
     if (this.petals.instanceColor) this.petals.instanceColor.needsUpdate = true;
   }
 
-  update({ dt, playerPosition }: FrameContext): void {
+  update({ dt, playerPosition, players }: FrameContext): void {
     let matrixDirty = false;
     let swaying = false;
     // One frame more after the wind has dropped, for them to stand up.
@@ -404,7 +405,11 @@ export class Flowers implements GameSystem {
         changed = true;
       }
 
-      const near = sways && this.stage[i] !== STAGE_PICKED && Math.hypot((this.posX[i] ?? 0) - playerPosition.x, (this.posZ[i] ?? 0) - playerPosition.z) < SWAYS_WITHIN;
+      let near = sways && this.stage[i] !== STAGE_PICKED && Math.hypot((this.posX[i] ?? 0) - playerPosition.x, (this.posZ[i] ?? 0) - playerPosition.z) < SWAYS_WITHIN;
+      // Or near any other child: a flower sways for whoever is beside it.
+      if (players && sways && !near && this.stage[i] !== STAGE_PICKED) {
+        for (let p = 1; p < players.length && !near; p += 1) near = Math.hypot((this.posX[i] ?? 0) - players[p]!.position.x, (this.posZ[i] ?? 0) - players[p]!.position.z) < SWAYS_WITHIN;
+      }
       if (changed || near) this.writeMatrix(i);
       matrixDirty ||= changed;
       swaying ||= near;
@@ -470,6 +475,8 @@ export class Flowers implements GameSystem {
             // flower still selects it outright; this is only about which of two
             // things she is standing between wins by itself.
             selectRank: -1,
+            // A flower is picked by whichever child's chip it was: into her own hair and her own things.
+            everyone: true,
             // The HIGHLIGHT RULE's interesting case: there is no flower object
             // to point at, only a row of an instance buffer. The highlight
             // system shares one shell across every instance of the mesh and
@@ -486,7 +493,7 @@ export class Flowers implements GameSystem {
           // that she is standing within `standRadius` (= PICK_RADIUS) of it
           // before this runs, so there is no second proximity test to disagree
           // with the chip — see `world/InteractRouter.ts`.
-          () => this.pickByIndex(i),
+          (by) => this.pickByIndex(i, by),
           'flower',
           'Pick the flower!',
           // This flower, in its own colour, as the Cute-o-dex draws it (`ui/thingIcon.ts`).
@@ -505,14 +512,15 @@ export class Flowers implements GameSystem {
   }
 
   /**
-   * Lets the meadow ask the character to bend, pick and smell.
+   * Lets the meadow ask whoever picks a flower to bend, pick and smell: the
+   * park's list of players (`players/ParkPlayers.ts`), handed over once.
    *
    * `World.attachPlayer`'s pattern, and here for the same reason it is used
-   * for the fountain and the crowd: `World` is built before `Player` exists
-   * (see `Game`'s constructor), so this cannot be a constructor argument.
+   * for the fountain and the crowd: `World` is built before any `Player`
+   * exists (see `Game`'s constructor), so this cannot be a constructor argument.
    */
-  attachPlayer(player: Player): void {
-    this.player = player;
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
   }
 
   dispose(): void {
@@ -531,28 +539,28 @@ export class Flowers implements GameSystem {
    * Pick (or prod) flower `index` — the run body of its own chip.
    *
    * The player is where the picked bloom flies to, so a flowerbed with nobody
-   * attached simply does nothing; `attachPlayer` is what turns the park on.
+   * attached simply does nothing; `attachPlayers` is what turns the park on.
    */
-  private pickByIndex(index: number): void {
-    const player = this.player;
-    if (!player) return;
-    this.tryInteract(index, player.position);
+  private pickByIndex(index: number, by?: Actor): void {
+    // Whose chip it was; player one where nobody was named (a check, calling it bare).
+    if (!this.players?.any) return;
+    this.tryInteract(index, this.players.or(by));
   }
 
   /** Bloomed → picked. Growing → a wiggle of resistance. Nothing else reacts. */
-  private tryInteract(index: number, playerPosition: Vector3): void {
+  private tryInteract(index: number, by: Actor): void {
     // Belt and braces with `nearestWithin`'s own filter: nothing anywhere in
     // the game may ever pick a small flower, so the guard sits on the one
     // function that does the picking rather than only on the ways in.
     if (this.large[index] !== 1) return;
     if (this.stage[index] === STAGE_BLOOMED) {
-      this.pick(index, playerPosition);
+      this.pick(index, by);
     } else if (this.stage[index] === STAGE_GROWING) {
       this.wiggle[index] = 1;
     }
   }
 
-  private pick(index: number, playerPosition: Vector3): void {
+  private pick(index: number, by: Actor): void {
     const colour = FLOWER_COLOURS[this.colourIndex[index] ?? 0] ?? 'yellow';
     const x = this.posX[index] ?? 0;
     const z = this.posZ[index] ?? 0;
@@ -567,15 +575,16 @@ export class Flowers implements GameSystem {
     // follows is decoration and nothing waits on it. That is what makes
     // walking off mid-bend cost nothing: there is no half-picked flower to
     // finish picking, only a pose that stops being applied.
-    gameStore.collectFlower(colour);
+    by.store.collectFlower(colour);
 
     // Bend, pick, smell (family design feedback). Never blocks: she can walk
     // out of it on the next frame — see `Player.pickFlower`.
-    this.player?.pickFlower();
+    by.player.pickFlower();
 
     // The flight target is read live every frame of the flourish, so it keeps
     // heading for the player even if they walk off immediately after picking.
-    this.pickEffect.burst(x, y, z, hex, () => playerPosition);
+    // Her body as it is then: a stand-in's place may be taken by the child herself.
+    this.pickEffect.burst(x, y, z, hex, () => by.player.position);
 
     this.stage[index] = STAGE_PICKED;
     this.respawnTimer[index] = this.rng.range(RESPAWN_DELAY_MIN, RESPAWN_DELAY_MAX);

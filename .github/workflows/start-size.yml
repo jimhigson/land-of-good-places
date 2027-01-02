@@ -83,10 +83,14 @@ jobs:
           # over ten minutes to get off the bus; without, under two, and the game
           # asks for the same files (30 Dec 2026).
           # `?seed=5`: every new game draws a park, and their files differ in size.
+          # The second script presses "One player" on "How many players?"
+          # (`ui/StartScreen.ts`), and goes on where a ref has no such screen:
+          # the same journey measures the PR and the branch under it.
           journey: |
             [
               { "goto": "/?seed=5" },
               { "script": "for (const draw of ['drawArrays', 'drawElements', 'drawRangeElements', 'drawArraysInstanced', 'drawElementsInstanced']) WebGL2RenderingContext.prototype[draw] = () => {}" },
+              { "script": "new Promise((done) => { const look = () => { const one = document.querySelector('.start-one'); if (one) one.click(); if (one || document.querySelector('.charcreate-go')) done(); else setTimeout(look, 100); }; look(); })" },
               { "click": ".charcreate-go" },
               { "row": "playing", "mark": "playing", "markTimeoutMs": 420000, "maxBytes": 4311000 }
             ]

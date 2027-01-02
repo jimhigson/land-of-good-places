@@ -32,10 +32,11 @@ import {
 import { lightUp } from '../../../core/rainbowBand';
 import type { Player, RideHolder } from '../../../entities/Player';
 import type { PetTablePlace } from '../../../entities/parade/ParadeMember';
-import type { InputSystem } from '../../../core/input/InputSystem';
+import type { PlayerControls } from '../../../core/input/PlayerControls';
 import { highlightObject, type HighlightTarget } from '../../highlight';
 import type { ModelThing } from '../../../ui/thingIcon';
 import type { InteractZone } from '../../interact';
+import type { Actor } from '../../players';
 import type { ScreenBox, TvLayout, TvSubtitleModel } from '../../../ui/TvSubtitles';
 import { rug, sofa, sofaPlan, SOFA_SEAT_TOP } from '../dressing';
 import type { HotelProps } from '../place';
@@ -433,8 +434,15 @@ export class SuiteTv {
   private readonly screenMaterial: ShaderMaterial;
   private readonly setOn: (on: boolean) => void;
   private readonly sofaModel: Group;
+  /** Whoever is sat watching; player one, while nobody is (every unconverted caller's, and each check's). */
   private player: Player | null = null;
+  /** Player one: who {@link player} is between watches. */
+  private first: Player | null = null;
+  /** The child sat watching, when she was named: null for player one by an old call, and while nobody watches. */
+  private sat: Actor | null = null;
   private seated = false;
+  /** The watch is in her own half of a shared screen (`TvInPane`), said by the hotel: her own "back" gets her up. */
+  inHerHalf = false;
 
   private readonly shows = new Map<TvShowId, TvShow>();
   /** Shows whose programs are compiled, and so may be drawn. */
@@ -545,7 +553,19 @@ export class SuiteTv {
   }
 
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.first = player;
+    if (!this.seated) this.player = player;
+  }
+
+  /** The child sat watching, when she was named as she sat down: her controls, her pets and her picture are the telly's for now. */
+  get watcher(): Actor | null {
+    return this.sat;
+  }
+
+  /** Nobody is watching any more: the telly is player one's to be asked about again. */
+  private vacate(): void {
+    this.sat = null;
+    this.player = this.first;
   }
 
   /** True while she is sat watching. */
@@ -579,10 +599,12 @@ export class SuiteTv {
         standRadius: 2.2,
         verb: 'Watch',
         highlight: highlightObject(this.sofaModel),
-        actions: () =>
-          this.seated || this.player?.riding
+        // One telly and one remote: first come, first served. While one child watches, the other is not offered it.
+        everyone: true,
+        actions: (by) =>
+          this.seated || (by?.player ?? this.first)?.riding
             ? []
-            : [{ id: 'primary', label: 'Watch TV', glyph: 'tv', thing: TV_THING, run: () => this.sitDown(false) }],
+            : [{ id: 'primary', label: 'Watch TV', glyph: 'tv', thing: TV_THING, run: (who) => this.sitDown(false, who ?? by) }],
       },
     ];
   }
@@ -592,9 +614,11 @@ export class SuiteTv {
    * screen. `instant` cuts to the view instead of sweeping — for the deep
    * link, which arrives behind an iris.
    */
-  sitDown(instant: boolean): void {
-    const player = this.player;
+  sitDown(instant: boolean, by?: Actor): void {
+    const player = by?.player ?? this.first;
     if (!player || player.riding || this.seated) return;
+    this.player = player;
+    this.sat = by ?? null;
     player.beginRide(this.holder);
     player.setRidePose(
       SUITE.originX + SUITE_TV_SOFA_X,
@@ -653,7 +677,7 @@ export class SuiteTv {
    * the camera along), then straight down onto it with the telly on.
    */
   arriveAndSit(): void {
-    const player = this.player;
+    const player = this.first;
     if (!player || player.riding) return;
     player.teleportTo(SUITE.originX + SUITE_TV_SOFA_X, 0, SUITE.originZ + STAND_Z, SEATED_FACING);
     this.sitDown(true);
@@ -668,6 +692,7 @@ export class SuiteTv {
       player.endRide({ x: SUITE.originX + SUITE_TV_SOFA_X, y: 0, z: SUITE.originZ + STAND_Z, facing: SEATED_FACING });
     }
     this.onWatch?.(null);
+    this.vacate();
   }
 
   /**
@@ -719,18 +744,24 @@ export class SuiteTv {
    * step sideways gets her up; the show runs on, her pets watch, the remote is
    * held.
    */
-  update(dt: number, input: InputSystem): void {
+  update(dt: number, input: PlayerControls): void {
     if (!this.seated) return;
     const player = this.player;
-    // Something else ended the sit (the "Next day" button, a change of space).
+    // Something else ended the sit (`Player.letGo`, a change of space).
     if (!player?.riding) {
       this.leave();
       this.onWatch?.(null);
+      this.vacate();
       return;
     }
     const moveX = input.manualMoveActive ? input.moveX : 0;
     const moveY = input.manualMoveActive ? input.moveY : 0;
     if (Math.abs(moveX) >= STEER_FIRE && Math.abs(moveX) > Math.abs(moveY)) {
+      this.standUp();
+      return;
+    }
+    // Her own "back" gets her up too: with two players the game's Escape is not the telly's (it is in her half, not the screen's).
+    if (this.inHerHalf && input.justPressed('cancel')) {
       this.standUp();
       return;
     }

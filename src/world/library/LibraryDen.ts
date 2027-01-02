@@ -348,8 +348,9 @@ export class LibraryDen {
    * the Dragon friend card is hers (idempotently: the meeting may have given
    * it already). Saying hi is meeting it, so no hello follows on this visit.
    */
-  sayHi(): void {
-    discoverSecret(DRAGON_FRIEND_SECRET);
+  /** `store`: the child's who said it; player one's where none is named. */
+  sayHi(store?: Parameters<typeof discoverSecret>[1]): void {
+    discoverSecret(DRAGON_FRIEND_SECRET, store);
     this.met = true;
     const lines = LIBRARY_LINES.dragon.hi;
     const line = lines[this.hiNext % lines.length]!;

@@ -86,7 +86,7 @@ const DRIES_DAYS = 0.42;
 /** How long snow takes to cover the ground once it falls in earnest, and to melt once its spell is over, in park days. */
 const SETTLES_DAYS = 0.2;
 const MELTS_DAYS = 0.36;
-/** The fastest it may change, whatever the clock does ("Next day" jumps it): the whole way in this many seconds. */
+/** The fastest it may change, whatever the clock does (a developer link jumps it: `DayNight.setTimeOfDay`, `advanceToNextMorning`): the whole way in this many seconds. */
 const CHANGES_IN = 8;
 
 const ASKED: Readonly<Record<string, Held>> = {

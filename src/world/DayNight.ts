@@ -317,6 +317,33 @@ export class DayNight implements GameSystem {
    */
   private indoors = false;
   /**
+   * **Which rig the picture about to be drawn is lit by**: a room's, or the
+   * park's. The frame's own ({@link indoors}, player one's) except between a
+   * {@link useRig} for another view and the {@link restRig} that follows it.
+   * What is fitted to a camera reads this ({@link fitShadowsTo}).
+   */
+  private rigIndoors = false;
+  /**
+   * The park's own haze, as the clock and the weather last set it, kept
+   * beside the haze of the picture being drawn ({@link fogBaseNear}): a room's
+   * haze is written over that one, and a picture of the park drawn the same
+   * frame takes the park's back ({@link useRig}).
+   */
+  private parkFogNear = FOG_NEAR;
+  private parkFogFar = FOG_FAR;
+  private parkFogClimbWeight = 0;
+  /**
+   * What the sky was last painted from ({@link paintSkyQuad}): kept so a
+   * picture that wants the park's sky after one that had a room's night can
+   * have it painted again ({@link useRig}). References, never copies.
+   */
+  private paintedSun: Vector3 | null = null;
+  private paintedAltitude = 0;
+  private paintedLook: SkyKey | null = null;
+  private paintedNight = 0;
+  /** The sky quad is the nap's and the library's fixed night ({@link applyNapNightSky}), not the park's. */
+  private skyIsNight = false;
+  /**
    * True while a hotel nap is running (`Hotel.isNapping`). See
    * {@link setNapSkyOverride}.
    */
@@ -534,11 +561,12 @@ export class DayNight implements GameSystem {
   }
 
   /**
-   * **Tomorrow morning** — the "Next day" button's clock, and the one owner of
-   * what that means: the day count goes up by one, and the time is
-   * `DAY_START_TIME`, the morning a brand-new game begins on. Always the *next*
-   * day, whatever the hour now: a child who presses "Next day" at breakfast
-   * time wakes up on tomorrow's, not on today's again.
+   * **Tomorrow morning** — the one owner of what that means: the day count
+   * goes up by one, and the time is `DAY_START_TIME`, the morning a brand-new
+   * game begins on. Always the *next* day, whatever the hour now: asked at
+   * breakfast time it is tomorrow's morning, not today's again. No child can
+   * ask for it; `Game.whileRainbowFloss` (the `/castle?rainbow=` developer
+   * link) steps the days on with it.
    *
    * Written straight into the store as well as here, so a save taken on the
    * very next frame already has the new day in it.
@@ -570,6 +598,7 @@ export class DayNight implements GameSystem {
    */
   setIndoors(indoors: boolean): void {
     this.indoors = indoors;
+    this.rigIndoors = indoors;
   }
 
   /**
@@ -666,7 +695,16 @@ export class DayNight implements GameSystem {
     return this.shadowCache.audit();
   }
 
-  update(context: FrameContext): void {
+  /**
+   * `parkLit`: the park's own look is kept up to date this frame: its sun and
+   * moon placed and coloured, its haze, its sky, what it tells the lamps.
+   * Always when she is outdoors, and never otherwise with one player, which
+   * is the default and was the rule. With two, `World` says so while *any*
+   * child is outdoors: the park's clock-light goes on for her while player
+   * one is in a room, whose own lights stay exactly as a room's are
+   * ({@link useRig} shows each picture its own).
+   */
+  update(context: FrameContext, parkLit = !this.indoors): void {
     if (!this.paused && !this.clockHeld) {
       this.time += context.dt / DAY_LENGTH_SECONDS;
       while (this.time >= 1) {
@@ -687,11 +725,12 @@ export class DayNight implements GameSystem {
     this.fillLight.visible = !this.indoors;
     this.ambientLight.visible = !this.indoors;
 
-    if (!this.indoors) {
+    if (parkLit) {
       this.applyLook(this.time);
       if (this.showLook) this.applyShowLook(this.showLook);
       this.followPlayer(context.playerPosition);
-    } else {
+    }
+    if (this.indoors) {
       // The sky-only exception to "nothing about the look changes indoors" —
       // see `setNapSkyOverride`'s own doc comment for why this is safe to run
       // even though everything else this branch touches stays frozen.
@@ -724,6 +763,7 @@ export class DayNight implements GameSystem {
         this.noteFog(fog, 0);
       }
     }
+    this.rigIndoors = this.indoors;
     this.sky.setTime(context.elapsed, this.time);
 
     gameStore.setTimeOfDay(this.time, this.days, this.lightsOnValue);
@@ -766,12 +806,16 @@ export class DayNight implements GameSystem {
    * park is drawn through it.** Round her for the follow camera of a girl on
    * foot (`aloft` 0); over the ground in the picture for any other
    * (`shadowBox.ts`), as far as `aloft` says.
+   *
+   * `around`: who "her" is. The child the frame follows, unless the picture
+   * is another child's (`game/render/viewNotes.ts`), who has the shadows
+   * round herself.
    */
-  fitShadowsTo(camera: PerspectiveCamera, aloft: number): void {
-    if (this.shadowCacheOn || this.indoors) return;
+  fitShadowsTo(camera: PerspectiveCamera, aloft: number, around: Readonly<Vector3> = this.shadowCentre): void {
+    if (this.shadowCacheOn || this.rigIndoors) return;
     const { shadow, target, position } = this.keyLight;
     const sun = this.castingFrom;
-    const centre = target.position.copy(this.shadowCentre);
+    const centre = target.position.copy(around);
     let half = SHADOW_AREA;
     let towards = SHADOW_DEPTH;
     let beyond = SHADOW_DEPTH;
@@ -822,6 +866,57 @@ export class DayNight implements GameSystem {
     this.fogClimbWeight = climbWeight;
   }
 
+  /** {@link noteFog}, for the park's own haze: kept as the park's too ({@link parkFogNear}). */
+  private noteParkFog(fog: Fog, climbWeight: number): void {
+    this.noteFog(fog, climbWeight);
+    this.parkFogNear = fog.near;
+    this.parkFogFar = fog.far;
+    this.parkFogClimbWeight = climbWeight;
+  }
+
+  /**
+   * **The rig for one picture of several** (`game/views/worldScope.ts`): the
+   * sun, the moon, the fill and the sky's light on for a picture of somewhere
+   * outdoors and off for a room, the haze the park's or a room's, and the sky
+   * the park's or the fixed night a nap and the library have (`nightSky`).
+   *
+   * Everything {@link update} decided stays decided: the lights keep their
+   * colours, strengths and places, the clock, `nightFactor` and the lamps are
+   * not touched. Only which of it this picture is drawn under changes, and
+   * {@link restRig} puts the frame's own back. Never called with one picture
+   * on the screen.
+   *
+   * Scalar writes and nothing made. The one `Fog` is written, never replaced,
+   * and no light's `castShadow` is touched (that would recompile the park).
+   */
+  useRig(indoors: boolean, nightSky: boolean): void {
+    const lit = !indoors;
+    this.keyLight.visible = lit;
+    this.otherLight.visible = lit;
+    this.fillLight.visible = lit;
+    this.ambientLight.visible = lit;
+    this.rigIndoors = indoors;
+    const fog = this.scene.fog;
+    if (fog instanceof Fog && fog === this.fogSet) {
+      this.fogBaseNear = indoors ? FOG_NEAR : this.parkFogNear;
+      this.fogBaseFar = indoors ? FOG_FAR : this.parkFogFar;
+      this.fogClimbWeight = indoors ? 0 : this.parkFogClimbWeight;
+      fog.near = this.fogBaseNear;
+      fog.far = this.fogBaseFar;
+    }
+    if (nightSky === this.skyIsNight) return;
+    if (nightSky) this.applyNapNightSky();
+    else if (this.paintedLook && this.paintedSun) {
+      this.paintSkyQuad(this.paintedSun, this.paintedAltitude, this.paintedLook, this.paintedNight);
+      if (this.showLook) this.dimSkyForShow();
+    }
+  }
+
+  /** The frame's own rig again, player one's, as {@link update} left it: after the last picture of several. */
+  restRig(): void {
+    this.useRig(this.indoors, this.indoors && this.napSkyOverrideActive);
+  }
+
   // ------------------------------------------------------------- internals
 
   /**
@@ -840,6 +935,7 @@ export class DayNight implements GameSystem {
    * {@link napSkyOverrideActive} and {@link indoors} are both true.
    */
   private applyNapNightSky(): void {
+    this.skyIsNight = true;
     const look = SKY_KEYS[0] as SkyKey; // t: 0, "deep night"
     const uniforms = this.sky.uniforms;
     (uniforms.uTopColour as { value: Color }).value.setHex(look.top);
@@ -852,6 +948,13 @@ export class DayNight implements GameSystem {
     // `nightFactorValue`, which this method deliberately never touches.
     (uniforms.uStarStrength as { value: number }).value = 1;
     this.sky.setSpace(0);
+    // The banded sky's lowest band is the haze's colour, and a room is looked
+    // down into, so that band is all the sky a nap ever shows: left at the
+    // hour's own it was a pale day behind her bed (seen 1 Jan 2027). Night's,
+    // and a clear night, whatever the weather; `paintSkyQuad` puts all three back.
+    horizonColour(look.fog, 1, (uniforms.uLowest as { value: Color }).value);
+    (uniforms.uCloud as { value: number }).value = 0;
+    (uniforms.uFair as { value: number }).value = 0;
 
     (uniforms.uSunVisible as { value: number }).value = 0;
     const moonPosition = (uniforms.uMoonPosition as { value: Vector2 }).value;
@@ -1093,7 +1196,7 @@ export class DayNight implements GameSystem {
       }
       // What a climbing camera may push it out to: all of it by day, none at
       // night — see `fitFogTo`.
-      this.noteFog(fog, OLD_MIST ? 1 - clockNight : byDay);
+      this.noteParkFog(fog, OLD_MIST ? 1 - clockNight : byDay);
     }
   }
 
@@ -1112,17 +1215,13 @@ export class DayNight implements GameSystem {
   /** The fireworks' own sky, haze and light, over the look just applied — see {@link setShowLook}. */
   private applyShowLook(look: Readonly<ShowLook>): void {
     const midnight = SKY_KEYS[0] as SkyKey;
-    const uniforms = this.sky.uniforms;
-    noLighterThan((uniforms.uTopColour as { value: Color }).value, midnight.top);
-    noLighterThan((uniforms.uBottomColour as { value: Color }).value, midnight.bottom);
-    noLighterThan((uniforms.uHorizonColour as { value: Color }).value, midnight.horizon);
-    noLighterThan((uniforms.uLowest as { value: Color }).value, midnight.fog);
+    this.dimSkyForShow();
     const fog = this.scene.fog;
     if (fog instanceof Fog) {
       noLighterThan(fog.color, midnight.fog);
       fog.near = Math.max(fog.near, look.fogNear);
       fog.far = Math.max(fog.far, look.fogFar);
-      this.noteFog(fog, 0);
+      this.noteParkFog(fog, 0);
     }
     // The moon's light comes from where the bursts are instead, and takes their colour as each one goes.
     // All of it from the light that casts nothing, or every burst would swing the park's shadows round.
@@ -1133,6 +1232,16 @@ export class DayNight implements GameSystem {
     this.otherLight.intensity = (this.moonIsKey ? 0 : moonStrength) + look.glow * SHOW_LIGHT;
     this.ambientLight.color.lerp(look.glowColour, look.glow * 0.35);
     this.ambientLight.intensity += look.fill + look.glow * 0.22;
+  }
+
+  /** The sky no lighter than at midnight, over whatever was just painted: the fireworks' ({@link applyShowLook}). */
+  private dimSkyForShow(): void {
+    const midnight = SKY_KEYS[0] as SkyKey;
+    const uniforms = this.sky.uniforms;
+    noLighterThan((uniforms.uTopColour as { value: Color }).value, midnight.top);
+    noLighterThan((uniforms.uBottomColour as { value: Color }).value, midnight.bottom);
+    noLighterThan((uniforms.uHorizonColour as { value: Color }).value, midnight.horizon);
+    noLighterThan((uniforms.uLowest as { value: Color }).value, midnight.fog);
   }
 
   /**
@@ -1151,6 +1260,11 @@ export class DayNight implements GameSystem {
    * painting routine.
    */
   private paintSkyQuad(sunDirection: Vector3, altitude: number, look: SkyKey, nightFactor: number): void {
+    this.paintedSun = sunDirection;
+    this.paintedAltitude = altitude;
+    this.paintedLook = look;
+    this.paintedNight = nightFactor;
+    this.skyIsNight = false;
     const uniforms = this.sky.uniforms;
     (uniforms.uTopColour as { value: Color }).value.setHex(look.top);
     (uniforms.uBottomColour as { value: Color }).value.setHex(look.bottom);
@@ -1176,7 +1290,28 @@ export class DayNight implements GameSystem {
       (uniforms.uBow as { value: number }).value = sunDirection.y > 0 ? bow.shown : 0;
     }
 
-    // --- place sun and moon on screen ------------------------------------
+    this.skyDiscs.sun.copy(sunDirection);
+    this.skyDiscs.altitude = altitude;
+    this.skyDiscs.colour = look.sun;
+    this.placeSkyDiscs();
+  }
+
+  /** What {@link placeSkyDiscs} places: the sun's direction and height, and its colour for the hour, as last painted. */
+  // flat-ok: a first value only; it is copied from the sun's own direction before the discs read it.
+  private readonly skyDiscs = { sun: new Vector3(0, 1, 0), altitude: 0, colour: PALETTE.sunSet as number };
+
+  /**
+   * **The sun and the moon put where this view sees them.** Where a disc is
+   * on the picture depends on the view the sky has just been told of
+   * (`Sky.setView`), so with more than one picture on the screen
+   * (`game/views/`) it is asked again for each, just before that one is
+   * drawn. With one it runs once a frame, from {@link paintSkyQuad}, as ever.
+   */
+  placeSkyDiscs(): void {
+    // A nap's night has its own moon and no sun ({@link applyNapNightSky}): a picture's turn must not put the hour's back.
+    if (this.skyIsNight) return;
+    const uniforms = this.sky.uniforms;
+    const { sun: sunDirection, altitude } = this.skyDiscs;
     // `Sky` owns the mapping from "a bearing and an altitude" to "a spot on
     // the frame", because the star field has to use the same one — see
     // `Sky.setView`. Under the park's orthographic rig it is the same cheat it
@@ -1190,7 +1325,7 @@ export class DayNight implements GameSystem {
     this.sky.directionToScreen(sunAzimuth, altitude, sunPosition);
     (uniforms.uSunColour as { value: Color }).value.setHex(
       // In the east it is rising, and pink from before it is up.
-      sunDirection.y > 0 || sunDirection.x > 0 ? look.sun : PALETTE.sunSet,
+      sunDirection.y > 0 || sunDirection.x > 0 ? this.skyDiscs.colour : PALETTE.sunSet,
     );
     // Below the horizon it fades out, always. The *bearing* fade is the
     // orthographic cheat's own safety rail: with no field of view, a disc more

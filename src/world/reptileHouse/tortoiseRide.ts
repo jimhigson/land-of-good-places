@@ -2,6 +2,7 @@ import { Box3, CatmullRomCurve3, Group, Matrix4, Raycaster, Vector3 } from 'thre
 import type { InteriorControls } from '../building/Building';
 import type { CompanionSeat, Player, RideHolder } from '../../entities/Player';
 import { pressZone, type InteractZone } from '../interact';
+import type { Actor } from '../players';
 import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import type { ReptileCreatures } from '../../art/models/reptileCreaturesAssets';
@@ -113,7 +114,10 @@ export class TortoiseRide {
   private readonly at = new Vector3();
   private readonly ahead = new Vector3();
   private readonly seatWorld = new Vector3();
+  /** Player one, as the ride was told of her. */
   private player: Player | null = null;
+  /** The child on its shell, when she is not player one: it is one child's ride, whoever hopped on first. */
+  private other: Actor | null = null;
   /** The tortoise is out on its lap (with or without her). */
   private walking = false;
   /** She is on its shell. */
@@ -169,8 +173,14 @@ export class TortoiseRide {
     this.player = player;
   }
 
+  /** Player one is on its shell: what `Game` and the checks ask. */
   get playerRiding(): boolean {
-    return this.riding;
+    return this.riding && !this.other;
+  }
+
+  /** Whoever is on its shell now, or null. */
+  private get rider(): Player | null {
+    return this.riding ? (this.other?.player ?? this.player) : null;
   }
 
   /** Back in its bay — for the check. */
@@ -179,10 +189,13 @@ export class TortoiseRide {
   }
 
   /** "Hop on!" — from the chip, or from `/tortoise-ride` once she is in the hall. */
-  requestBoard(): boolean {
-    const player = this.player;
+  requestBoard(by?: Actor): boolean {
+    const other = by && by.index > 0 ? by : null;
+    const player = other ? other.player : this.player;
     if (!player || player.riding || this.walking) return false;
-    this.controls.cancelWalk();
+    this.other = other;
+    // A tapped walk of player one's; another child's own walk ends as she is sat on it.
+    if (!other) this.controls.cancelWalk();
     this.walking = true;
     this.riding = true;
     this.along = 0;
@@ -213,6 +226,7 @@ export class TortoiseRide {
   }
 
   zones(): InteractZone[] {
+    // Out on its lap it is nobody's to hop on: it is back in its bay in a minute.
     if (this.riding) return [];
     const yaw = (TORTOISE_RIDE_PARK.facing * Math.PI) / 180;
     const zoneX = TORTOISE_RIDE_PARK.x - Math.sin(yaw) * TORTOISE_RIDE_ZONE_SETBACK;
@@ -230,9 +244,11 @@ export class TortoiseRide {
           standZ: REPTILE_HOUSE_ORIGIN_Z + TORTOISE_RIDE_STAND.z,
           verb: 'Ride',
           highlight: highlightObject(this.tortoise.root),
+          // One child's ride at a time: whoever hopped on first.
+          everyone: true,
         },
-        () => {
-          this.requestBoard();
+        (by) => {
+          this.requestBoard(by);
         },
         'turtle',
         'Hop on!',
@@ -247,9 +263,10 @@ export class TortoiseRide {
    * jump, a movement, or a tap. A no-op when she is not on it.
    */
   dismount(): void {
-    const player = this.player;
+    const player = this.rider;
     if (!player || !this.riding) return;
     this.riding = false;
+    this.other = null;
     // Beside its flank, on the side away from the ring's middle — the beds and
     // Noodle's kerb are inboard of the ring, the open floor outboard — and
     // `endRide`'s put-down rule moves her from there if that spot is not clear.
@@ -273,8 +290,10 @@ export class TortoiseRide {
     });
   }
 
+  /** `input`: player one's; another child on the shell gets off with her own. */
   update(dt: number, elapsed: number, input?: RideInput): void {
-    if (this.riding && input && (input.justPressed('jump') || input.moveAmount > 0.22)) this.dismount();
+    const hers = this.other ? (this.other.controls ?? undefined) : input;
+    if (this.riding && hers && (hers.justPressed('jump') || hers.moveAmount > 0.22)) this.dismount();
     if (this.walking) {
       this.along += TORTOISE_RIDE_SPEED * dt;
       if (this.along >= this.length) {
@@ -303,18 +322,18 @@ export class TortoiseRide {
     if (!this.riding) return;
     this.root.updateMatrixWorld();
     this.seat.getWorldPosition(this.seatWorld);
-    this.player?.setRidePose(this.seatWorld.x, this.seatWorld.y, this.seatWorld.z, this.yaw);
+    this.rider?.setRidePose(this.seatWorld.x, this.seatWorld.y, this.seatWorld.z, this.yaw);
   }
 
   /** Back at the parking spot: the tortoise parks, and she gets off at the stand. */
   private arrive(): void {
-    const rider = this.riding;
+    const player = this.rider;
     this.riding = false;
+    this.other = null;
     this.walking = false;
     this.along = 0;
     this.park();
-    const player = this.player;
-    if (!player || !rider) return;
+    if (!player) return;
     player.endRide({
       x: REPTILE_HOUSE_ORIGIN_X + TORTOISE_RIDE_STAND.x,
       y: REPTILE_HOUSE_FLOOR_Y,

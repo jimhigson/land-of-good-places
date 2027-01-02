@@ -4,6 +4,7 @@ import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Player } from '../../entities/Player';
 import { visiblePoints } from '../../art/style/measure';
 import { isOutdoors } from '../up';
+import type { Actor, ParkPlayers } from '../players';
 import { Mist } from './mist';
 import { air, OLD_MIST } from '../../core/air';
 import { Pollen } from './pollen';
@@ -102,6 +103,10 @@ export class WeatherShow {
   readonly pollen = new Pollen();
   private readonly train: readonly Object3D[];
   private readonly holders: Holder[] = [];
+  /** The children playing after player one: kept, so they are still holders if player one is handed over again. */
+  private readonly others: Holder[] = [];
+  /** Children after player one whose line of pets has not yet been seen: empty with one player, and once each has hers. */
+  private readonly petless: Actor[] = [];
   private out = false;
   private anyUp = false;
 
@@ -109,6 +114,8 @@ export class WeatherShow {
   private readonly audience: RainAudience | null;
   /** Her and the audience, as {@link Umbrellas} takes them, from when they sit down. */
   private readonly seated: (UmbrellaHolder & { up: number })[] = [];
+  /** {@link seated}, and after them the children playing after player one ({@link sheltered}). */
+  private readonly seatedAndOthers: (UmbrellaHolder & { up: number })[] = [];
 
   constructor(physics: Physics, crowd: readonly NpcCharacter[], audience: RainAudience | null, sprays: readonly Spray[], train: readonly Object3D[]) {
     this.train = train;
@@ -116,7 +123,8 @@ export class WeatherShow {
     this.audience = audience;
     this.roof = new RoofMap(physics);
     this.rain = new Rain(this.roof.texture);
-    this.umbrellas = new Umbrellas(Math.max(crowd.length, MOST_WATCHING) + 1);
+    // Her, and a second child playing.
+    this.umbrellas = new Umbrellas(Math.max(crowd.length, MOST_WATCHING) + 2);
     this.steam = new Steam(physics);
     this.bows = new SprayBows(sprays);
     this.groups = [this.rain.group, this.umbrellas.group, this.steam.group, this.bows.group, this.mist.group, this.pollen.group];
@@ -124,6 +132,40 @@ export class WeatherShow {
 
   attachPlayer(player: Player): void {
     this.holders.length = 0;
+    this.holders.push(this.holderFor(player));
+    this.parting.add([player.group], PARTS.person);
+    for (const child of this.crowd) {
+      const { rig, height } = child.avatar;
+      // The crowd wears no hats but Santa's, and says how tall it is; a child with a
+      // model of her own (`NpcSystem.buildIndividualAvatar`) may have any on.
+      const its = child.avatar.member
+        ? crowdRoom(height / rig.root.scale.y)
+        : roomPast((visit) => visiblePoints(rig.head, visit, rig.body));
+      this.holders.push(new Holder(child, () => rig.leftArm, () => its));
+    }
+    // Every child after player one, after the crowd: the first holder is player one, whose umbrella is the rainbow one.
+    for (const other of this.others) this.holders.push(other);
+  }
+
+  /**
+   * Every child playing after player one has an umbrella up in the rain as
+   * she has, and the rain parts round her: the park's list of players, handed
+   * over once (`players/ParkPlayers.ts`).
+   */
+  attachPlayers(players: ParkPlayers): void {
+    players.forEachNowAndLater((actor) => {
+      if (actor.index === 0) return;
+      const holder = this.holderFor(actor.player);
+      this.others.push(holder);
+      this.holders.push(holder);
+      this.parting.add([actor.player.group], PARTS.person);
+      // Her pets part the rain too, once she has a line of them: made after she is put in the park.
+      this.petless.push(actor);
+    });
+  }
+
+  /** A child playing, as somebody who holds an umbrella: with room past whatever hat she has on. */
+  private holderFor(player: Player): Holder {
     let hat: Object3D | null = null;
     let room = PAST_HAIR;
     const herRoom = (): UmbrellaRoom => {
@@ -135,17 +177,7 @@ export class WeatherShow {
       }
       return room;
     };
-    this.holders.push(new Holder(player, () => player.model.leftArm, herRoom));
-    this.parting.add([player.group], PARTS.person);
-    for (const child of this.crowd) {
-      const { rig, height } = child.avatar;
-      // The crowd wears no hats but Santa's, and says how tall it is; a child with a
-      // model of her own (`NpcSystem.buildIndividualAvatar`) may have any on.
-      const its = child.avatar.member
-        ? crowdRoom(height / rig.root.scale.y)
-        : roomPast((visit) => visiblePoints(rig.head, visit, rig.body));
-      this.holders.push(new Holder(child, () => rig.leftArm, () => its));
-    }
+    return new Holder(player, () => player.model.leftArm, herRoom);
   }
 
   /** `pets` is read live. */
@@ -194,6 +226,12 @@ export class WeatherShow {
 
   /** After everybody has moved. `night` and `space` are the sky's own (`DayNight`); `snowing`, 0..1, is how much snow falls. */
   update(dt: number, elapsed: number, mix: Readonly<WeatherMix>, night: number, space: number, snowing: number): void {
+    for (let i = this.petless.length - 1; i >= 0; i -= 1) {
+      const line = this.petless[i]!.parade;
+      if (!line) continue;
+      this.parting.add(line.group.children, PARTS.pet);
+      this.petless.splice(i, 1);
+    }
     const here = 1 - Math.min(1, space * 2.5);
     // On clear nights and misty ones. None while snow is falling, which it would be taken for.
     this.pollen.update(elapsed, (1 - snowing) * night * here * (1 - Math.min(1, mix.rain * 3)) * (1 - smoothstep(0.5, 0.8, mix.cloud)));
@@ -223,12 +261,30 @@ export class WeatherShow {
     if (!her) return;
     if (this.seated.length === 0) {
       this.seated.push(her, ...watching);
+      this.seatedAndOthers.length = 0;
       // They have been sitting there a while.
       for (const holder of this.seated) holder.up = this.out ? 1 : 0;
     }
     for (const holder of this.seated) holder.up = Math.min(1, Math.max(0, holder.up + (this.out ? dt : -dt) / UP_IN));
+    // A child playing after player one keeps hers by the park's own rule, watching beside her or off about the park: after the audience's.
+    for (const holder of this.others) {
+      const { x, y, z } = holder.body.position;
+      const may = holder.mayHold;
+      const wants = this.out && may && !holder.handsFull && !this.roof.covers(x, y, z, ROOF_OVER);
+      holder.up = may ? Math.min(1, Math.max(0, holder.up + (wants ? dt : -dt) / UP_IN)) : 0;
+    }
     this.anyUp = true;
-    this.umbrellas.update(this.seated);
+    this.umbrellas.update(this.others.length > 0 ? this.sheltered() : this.seated);
+  }
+
+  /** The audience and her, and then every child playing after her: the list is kept, and made again only when its length is wrong. */
+  private sheltered(): readonly (UmbrellaHolder & { up: number })[] {
+    const { seated, others, seatedAndOthers } = this;
+    if (seatedAndOthers.length !== seated.length + others.length) {
+      seatedAndOthers.length = 0;
+      seatedAndOthers.push(...seated, ...others);
+    }
+    return seatedAndOthers;
   }
 
   /** While the park is not drawn: whoever has come indoors has put hers away, and her arm is her own again. */

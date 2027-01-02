@@ -82,6 +82,14 @@ export class Transitions {
   }
 
   /**
+   * Another iris over the same park waits for the same work as this one
+   * before it opens: a player's own half's (`game/hud/PlayerHalves.ts`).
+   */
+  shareHoldWith(other: Transitions): void {
+    other.setHoldOpen(() => this.holdOpen?.() ?? Promise.resolve());
+  }
+
+  /**
    * Closes the iris, runs `midpoint` behind it, then opens it again.
    *
    * `midpoint` is where the world changes — the teleport, the camera snap, the
@@ -113,9 +121,9 @@ export class Transitions {
     // **A wipe that starts while another is still closing runs the first one's
     // midpoint now**, rather than dropping it with its timer. A midpoint is a
     // change to the world — a ride's camera handed back, a gondola put away —
-    // and losing one leaves it undone for good: the "Next day" button lets a
-    // ride go (whose exit starts a wipe) and starts its own wipe in the same
-    // frame, and the ride's camera stayed the one being drawn in the suite.
+    // and losing one leaves it undone for good: when a ride was let go (its
+    // exit starts a wipe) and a second wipe started in the same frame, the
+    // ride's camera stayed the one being drawn in the room she was taken to.
     const pending = this.pendingMidpoint;
     this.pendingMidpoint = null;
     pending?.();
@@ -192,7 +200,9 @@ export class Transitions {
    * transitions, and the iris must still open on her when she comes back.
    */
   private whenShut(then: () => void, checks = 0): void {
-    const width = parseFloat(getComputedStyle(this.eye).width);
+    // Not laid out at all (a player's own half, put away while one picture has
+    // the screen): there is no eye to wait for, and nothing of it is seen.
+    const width = this.eye.getClientRects().length === 0 ? 0 : parseFloat(getComputedStyle(this.eye).width);
     if (!(width > 1) || checks >= SHUT_CHECKS) {
       then();
       return;

@@ -24,6 +24,7 @@ import { tooSmall, TOO_SMALL_PX, UNSEEN_PX } from '../core/tooSmall';
 import { inkCopies } from '../core/inkLook';
 import { isLit } from '../core/rainbowBand';
 import { shutIn } from '../core/shutIn';
+import { drawing } from '../core/pictureView';
 import { CROWD_BOUNDS_MARGIN } from '../entities/npc/InstancedCrowd';
 import { CULL_SQUARE_M, CULLS_ITSELF, nudgeReachOf, placedVersion, squareMinX, squareMinZ, squareOf, squareRank } from './cullSquares';
 import { HORIZON_ITEM_STRIDE, HorizonCap, HorizonEye } from './horizon';
@@ -152,6 +153,8 @@ import type { World } from './World';
 
 /** Milliseconds of filing a frame may spend once the first build is done (lazy chunks, stalls appearing). */
 const FILE_BUDGET_MS = 1;
+/** How many views other than an eye's are kept: the cameras of the lights that cast a shadow. */
+const MOST_LIGHT_VIEWS = 16;
 
 /** A filed mesh that has to be re-filed this many times is handed back to three: it is animated. */
 const REFILES_BEFORE_DEMOTION = 3;
@@ -1396,7 +1399,16 @@ export class ItemCull {
   private original: RenderBufferDirect | null = null;
   private armed = false;
   mainCamera: Camera | null = null;
-  readonly mainView = new View(0, true);
+  /** The eye's view: the one the picture being drawn is seen through. The one {@link apply} was last given, of {@link eyeViews}. */
+  mainView = new View(0, true);
+  /**
+   * An eye's view for each picture on the screen (`core/pictureView.ts`). What
+   * is kept for a view — each square's verdict, each cell's level of detail
+   * and the slack it changes back by — is kept by the view's number, so with
+   * one of these for each picture a camera finds its own last frame's here,
+   * not the other picture's. With one picture there is only the first.
+   */
+  private readonly eyeViews: View[] = [this.mainView];
   private readonly otherViews = new Map<Camera, View>();
   private readonly squares = new Squares();
   private scene: Scene | null = null;
@@ -1467,10 +1479,18 @@ export class ItemCull {
 
   /**
    * Before the main pass. Expects the scene's world matrices to be this
-   * frame's already (`Game.draw` updates them first, and render is told not to
-   * do it twice).
+   * frame's already (`ParkRender` updates them first, and render is told not
+   * to do it twice).
+   *
+   * `again`: another view of a frame this has been applied to already
+   * (`game/views/`: the screen holds more than one picture). What is the
+   * frame's own is not done twice — the filing, with its budget of a frame,
+   * and the watch on the hinges, which have not moved since — and the rest is
+   * this view's: its planes, its verdicts and its levels of detail. {@link frame}
+   * counts pictures, not frames: it is what says a verdict kept for one view
+   * is stale for the next.
    */
-  apply(scene: Scene, camera: Camera, renderer: WebGLRenderer): void {
+  apply(scene: Scene, camera: Camera, renderer: WebGLRenderer, again = false): void {
     if (!this.enabled) return;
     const t0 = performance.now();
     this.frame += 1;
@@ -1480,24 +1500,30 @@ export class ItemCull {
     this.sceneAutoUpdate = scene.matrixWorldAutoUpdate;
     scene.matrixWorldAutoUpdate = false;
 
-    // Filing: the first build, then whatever arrived — within a budget.
-    const f0 = performance.now();
-    this.fileQueued(this.fileAllAtOnce ? Infinity : this.built ? FILE_BUDGET_MS : 8);
-    this.last.fileMs = performance.now() - f0;
+    let fileMs = 0;
+    if (!again) {
+      // Filing: the first build, then whatever arrived — within a budget.
+      const f0 = performance.now();
+      this.fileQueued(this.fileAllAtOnce ? Infinity : this.built ? FILE_BUDGET_MS : 8);
+      fileMs = this.last.fileMs = performance.now() - f0;
 
-    const w0 = performance.now();
-    this.watch();
-    this.last.watchMs = performance.now() - w0;
+      const w0 = performance.now();
+      this.watch();
+      this.last.watchMs = performance.now() - w0;
+    }
 
     camera.updateWorldMatrix(true, false);
     this.mainCamera = camera;
+    // The lights' views are numbered 1 to 16: a further eye's comes after them.
+    this.mainView = this.eyeViews[drawing.view] ??= new View(MOST_LIGHT_VIEWS + drawing.view, true);
     if (this.multiDraw) this.shadowJoin.begin(scene);
     this.setView(this.mainView, camera, true);
     for (const pack of this.packs) pack.wear(this.mainView);
     this.armed = true;
     if (this.wholesStale && this.built && this.queue.length === 0 && this.refileQueue.size === 0 && this.frame >= this.wholesDue) this.findWholes(scene);
     this.leaveOut([this.mainView]);
-    this.last.ms = performance.now() - t0 - this.last.fileMs;
+    // A second view's is added to the first's: the frame's culling, whole.
+    this.last.ms = (again ? this.last.ms : 0) + performance.now() - t0 - fileMs;
   }
 
   /** After the main pass: the frame's costs are added up, and the wrap stands down. */
@@ -1662,7 +1688,7 @@ export class ItemCull {
     const t0 = performance.now();
     let view = this.otherViews.get(camera);
     if (view === undefined) {
-      if (this.otherViews.size >= 16) return null;
+      if (this.otherViews.size >= MOST_LIGHT_VIEWS) return null;
       view = new View(this.otherViews.size + 1, false);
       view.close = camera.userData[CASTS_CLOSE] === true;
       this.otherViews.set(camera, view);

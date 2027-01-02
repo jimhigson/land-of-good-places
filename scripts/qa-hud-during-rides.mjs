@@ -61,7 +61,7 @@ async function state(page) {
       const g = window.game;
       return {
         riding: g?.player?.riding ?? null,
-        nextDay: vis('.pill--next-day'),
+        dexPill: vis('#hud-menu .pill--dex'),
         mapPill: vis('.pill--map:not(.pill--selfie)'),
       };
     },
@@ -181,13 +181,13 @@ let bad = 0;
 for (const r of results) {
   if (r.error) { bad++; console.log(`FAIL ${r.vp}/${r.ride}: ${r.error}`); continue; }
   const ok =
-    r.before.nextDay === 'visible' &&
+    r.before.dexPill === 'visible' &&
     r.before.mapPill === 'visible' &&
     r.during.riding === true &&
     // `display:none` specifically, not merely "hidden": that is the ride-hide.
-    r.during.nextDay === 'hidden(display:none)' &&
+    r.during.dexPill === 'hidden(display:none)' &&
     r.during.mapPill === 'hidden(display:none)' &&
-    r.after.nextDay === 'visible' &&
+    r.after.dexPill === 'visible' &&
     r.after.mapPill === 'visible';
   if (!ok) { bad++; console.log(`FAIL ${r.vp}/${r.ride}`); }
 }

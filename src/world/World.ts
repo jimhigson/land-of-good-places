@@ -6,7 +6,8 @@ import type { DoorwayExit } from '../entities/doorwayTap';
 import { LOBBY, hotelDoorBands } from './hotel/layout';
 import { reptileExitBand } from './reptileHouse/shell';
 import { libraryExitBand } from './library/shell';
-import { castleExitBand } from './building/Building';
+import { castleEntranceBand, castleExitBand } from './building/Building';
+import type { PortalBand } from './tapSpacing';
 import type { Parade } from '../entities/parade/Parade';
 import { LabelManager } from '../ui/LabelManager';
 import { Physics } from '../physics/Physics';
@@ -75,6 +76,7 @@ import { Planetarium } from './planetarium/Planetarium';
 import { ARCADE_ROOM } from './interiors';
 import { WildPets } from './building/WildPets';
 import type { ShopStand } from './building/shops/Shops';
+import { stallViewOf } from './stallViews';
 import { MiniGameStalls } from '../minigames';
 import { dressWaterFightPlot, paddlingPools } from '../minigames/waterFight/plot';
 import { buildDodgemsPlot, type DodgemsPlot } from '../minigames/dodgems/plot';
@@ -82,10 +84,15 @@ import type { InteractZone } from './interact';
 import { PLAZA } from './paths';
 import type { Sky } from './Sky';
 import { atOnce, type Slices } from '../core/slices';
-import type { FrameContext, GameSystem } from '../core/types';
+import type { FrameContext, FramePlayer, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import type { OpenAreaPoint, PutDownSpace } from './dismount';
 import type { LeavableBuilding, WayOut } from './wayOut';
+import type { VisitorHost } from './occupancy';
+import { Busy, ParkPlayers, type Actor, type PlayerHost } from './players';
+import { parkZones } from './players/parkZones';
+import { parkHosts } from './players/parkHosts';
+import type { SpaceTransitionControls } from './SpaceManager';
 import type { AnchorId } from './anchors';
 import type { RouteConnector } from './NavGrid';
 import { groundNear } from './building/ground';
@@ -103,6 +110,8 @@ import {
   spaceAt,
   type SpaceId,
 } from './spaces';
+import { spaceIsIndoors } from './indoors';
+import { occupiedSpaces, spaceStem, stemIn } from './occupied';
 import type { IsoCamera } from '../core/IsoCamera';
 import { KeeperFaces } from './KeeperFaces';
 import type { NpcCharacter } from '../entities/npc/NpcCharacter';
@@ -277,6 +286,41 @@ export class World implements GameSystem {
   get wildPets(): readonly WildPets[] {
     return [this.building.wildPets, this.arcadeWildlife];
   }
+
+  /**
+   * **Every doorway she goes through by walking into it**, park side and
+   * inside: each building's way in and way out, the Spooky House's door, the
+   * hotel's front door and the doors of the hotel room she is in. Each is
+   * asked of its own building, the same band its own trigger walks.
+   *
+   * For what a click on a door would do (`game/pointer/clickIntent.ts`),
+   * which asks on every move of the mouse: the fixed ones are listed once,
+   * when first asked for, and the hotel's are its own to keep.
+   */
+  get walkThroughDoors(): readonly PortalBand[] {
+    this.fixedDoors ??= [
+      castleEntranceBand(),
+      castleExitBand(),
+      ...this.reptileHouse.doorBands(),
+      // Not its third: the den's doorway is a gap inside the one room.
+      ...this.library.doorBands().slice(0, 2),
+      ...this.arcade.doorBands(),
+      ...this.planetarium.doorBands(),
+      ...this.penguinHouse.doorBands(),
+      ...this.stalls.doorBands(),
+      this.hotel.towerDoorBand(),
+    ];
+    const here = this.hotel.doorsHere();
+    if (here.length === 0) return this.fixedDoors;
+    if (here !== this.doorsWith) {
+      this.doorsWith = here;
+      this.allDoors = [...this.fixedDoors, ...here];
+    }
+    return this.allDoors;
+  }
+  private fixedDoors: PortalBand[] | null = null;
+  private doorsWith: readonly PortalBand[] | null = null;
+  private allDoors: readonly PortalBand[] = [];
 
   /**
    * **Every interior's way out to the park**: its doorway frame and its
@@ -494,7 +538,7 @@ export class World implements GameSystem {
       plot: placedEntry('penguinHouse'),
       anchorPlots: this.anchorPlots,
       camera,
-      paint: () => this.facePaintStall.paintAt(['penguin']),
+      paint: (by) => this.facePaintStall.paintAt(['penguin'], by),
     }));
     tapZones.push(...this.penguinHouse.interactZones());
     yield;
@@ -531,7 +575,7 @@ export class World implements GameSystem {
     );
     // On board by standing on a platform when it comes in (Jim, 17 Dec 2026);
     // the bubble saying she is waiting is a label like any other.
-    this.train.platformWait = new PlatformWait('train', 'Waiting for the train…', camera);
+    this.train.platformWait = new PlatformWait('train', 'Waiting for the train…', camera, this.labels);
     this.labels.add(this.train.platformWait.label);
     // The platforms are tap targets, which the meadow — planted before the
     // loop was solved — must keep its pickable blooms out of (the tap-spacing
@@ -574,7 +618,7 @@ export class World implements GameSystem {
     own.castleShow = new CastleShow(this.coaster.route, this.coaster, this.physics);
     this.building.ballPit.hiddenFrom = (camera, where) => this.castleShow.hides(where, camera);
     if (this.coaster.stationPose) {
-      this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera);
+      this.coaster.platformWait = new PlatformWait('skyCruiser', 'Waiting for the next car\u2026', camera, this.labels);
       this.labels.add(this.coaster.platformWait.label);
     }
     // Her walk from the end of the Sky Cruiser's path to its station's stairs
@@ -1085,6 +1129,8 @@ export class World implements GameSystem {
     this.drawnSpaces.register('arcade', this.arcade.roomRoot);
     this.drawnSpaces.register('planetarium', this.planetarium.roomRoot);
     this.drawnSpaces.register('penguinHouse', this.penguinHouse.roomRoot);
+    // The show hall decides for each camera whether it is seen: with more than one picture on the screen, by a mask.
+    this.castleShow.leaveOutOfPicture = (out) => this.drawnSpaces.leaveOutOfPicture(this.castleShow.root, out);
     yield;
     // **The park's solids are built now**, from every drawing where it was
     // built: the live game goes straight on to merge its static meshes into
@@ -1223,17 +1269,62 @@ export class World implements GameSystem {
   private readonly follows: IsoCamera;
   private parade: Parade | null = null;
 
-  /** The feet of everybody else on foot in the park: the crowd's children and her own pets. */
+  /**
+   * **Every child in the park, player one first** (`players/ParkPlayers.ts`):
+   * the one list. {@link attachPlayer} puts player one in it and
+   * {@link attachVisitor} each child after her; what serves every child is
+   * handed it once (`attachPlayers`) and asks it from then on.
+   */
+  readonly players = new ParkPlayers();
+  /** **Who is using what** (`players/Busy.ts`): a seat, a cabinet, a till. First come, first served. */
+  readonly busy = new Busy();
+  /** {@link attachPlayer} has been called: the hosts have the list and are not handed it again. */
+  private playersAttached = false;
+
+  /**
+   * The local players as of this frame (`FrameContext.players`), player one
+   * first, or null with one: what serves every child on foot asks here for
+   * the ones after the first, who is {@link her}.
+   */
+  private framePlayers: readonly FramePlayer[] | null = null;
+  /**
+   * The spaces with a child in them (`occupied.ts`), **with two players only**:
+   * filled at the top of {@link update}. With one it is never filled, and
+   * {@link isOccupied} asks where she stands.
+   */
+  private readonly occupied = new Set<string>();
+  /** The children in the park other than the one its detail follows, with two players: one list, refilled in {@link update}. */
+  private readonly othersInPark: Readonly<Vector3>[] = [];
+
+  /** Whether any player is in `space` this frame. */
+  isOccupied(space: string): boolean {
+    if (this.framePlayers) return this.occupied.has(space);
+    return this.her !== null && spaceAt(this.her.position.x, this.her.position.z) === space;
+  }
+
+  /** Whether any player is in the building `stem` (`castle`, `hotel`, `arcade`: `spaceStem`), in any of its rooms. */
+  stemOccupied(stem: string): boolean {
+    if (this.framePlayers) return stemIn(this.occupied, stem);
+    return this.her !== null && spaceStem(spaceAt(this.her.position.x, this.her.position.z)) === stem;
+  }
+
+  /** The feet of everybody else on foot in the park: the crowd's children, her own pets and any other player. */
   private *walkingAbout(): Iterable<Readonly<Vector3>> {
     for (const child of this.npcs.children) yield child.position;
     if (this.parade) yield* this.parade.standing();
+    for (const parade of this.otherParades) yield* parade.standing();
+    const players = this.framePlayers;
+    if (players) for (let i = 1; i < players.length; i += 1) yield players[i]!.position;
   }
 
   /** Everybody whose shadow a street lamp casts, and their size beside a child's. */
   private *figures(): Iterable<Figure> {
     if (this.her) yield { at: this.her.position, size: 1 };
+    const players = this.framePlayers;
+    if (players) for (let i = 1; i < players.length; i += 1) yield { at: players[i]!.position, size: 1 };
     for (const child of this.npcs.children) if (child.onOwnFeet) yield { at: child.position, size: 1 };
     if (this.parade) for (const at of this.parade.standing()) yield { at, size: 0.5 };
+    for (const parade of this.otherParades) for (const at of parade.standing()) yield { at, size: 0.5 };
   }
 
   /**
@@ -1273,9 +1364,7 @@ export class World implements GameSystem {
 
   /** The stall she is looking into — the key ring stand or one of the mall's — or null. */
   get stallView(): OpenStallView | null {
-    if (this.keychainShop.viewOpen) return this.keychainShop.stallView;
-    if (this.chipStall.view.isOpen) return this.chipStall.view;
-    return this.building.shops.openStall?.view ?? null;
+    return stallViewOf(this);
   }
 
   /**
@@ -1295,10 +1384,26 @@ export class World implements GameSystem {
     // by (a door crossed later in this same update) is never seen.
     // Or while the suite's telly is showing it (`SuiteTv.showsPark`): the park
     // tour is the real park, drawn live, and it has to be in the graph for that.
-    this.drawnSpaces.showSpace(
-      SPACE_GARDEN,
-      spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN || this.hotel.showsParkOnTv,
-    );
+    // With two players, while either of them is: a second child's picture is
+    // of the park she is standing in, whatever room the first has gone into.
+    const players = (this.framePlayers = context.players ?? null);
+    const playerOneInGarden = spaceAt(context.playerPosition.x, context.playerPosition.z) === SPACE_GARDEN;
+    // Every space with a child in it (`occupied.ts`): with one player, hers, and nothing is asked of it.
+    const inGarden = players ? occupiedSpaces(players, context.playerPosition, this.occupied).has(SPACE_GARDEN) : playerOneInGarden;
+    this.drawnSpaces.showSpace(SPACE_GARDEN, inGarden || this.hotel.showsParkOnTv);
+    // **Where the park's own detail is centred**: its near grass, lamp shadows,
+    // statue beams, headlights and weather. Player one, as ever; but with her
+    // in a room six hundred metres off and another child out in the park, that
+    // child. With one player this is `context.playerPosition` itself. (Both in
+    // the park: player one's, so the other has no near grass or rain of her own.)
+    let parkAt = context.playerPosition;
+    if (players && !playerOneInGarden) {
+      for (let i = 1; i < players.length; i += 1) {
+        if (players[i]!.space !== SPACE_GARDEN) continue;
+        parkAt = players[i]!.position;
+        break;
+      }
+    }
     // Read before `building.update()` runs this frame, so it is a frame behind
     // — invisible in practice, since every doorway crossing already happens
     // behind a closed iris (see `world/SpaceManager.ts`).
@@ -1323,7 +1428,13 @@ export class World implements GameSystem {
     fallingSnow.value = this.weather.mix.snow;
     laySnowOnTops(this.parkDrawn ? this.weather.mix.lying : 0);
     this.weather.bow.update(context.dt, this.weather.mix, this.dayNight.sunDirectionVector, this.dayNight.spaceFactor);
-    this.dayNight.update(context);
+    // With two players the park's own light keeps time while any child is out
+    // of doors, whatever room player one is in (`DayNight.update`'s `parkLit`).
+    if (players) {
+      let outdoors = !this.playerInAnyInterior;
+      for (let i = 1; i < players.length && !outdoors; i += 1) outdoors = !spaceIsIndoors(players[i]!.space);
+      this.dayNight.update(context, outdoors);
+    } else this.dayNight.update(context);
 
     // Fan the time-of-day out to everything that changes with it. Systems read
     // a plain number rather than subscribing, which keeps the ordering obvious.
@@ -1334,7 +1445,7 @@ export class World implements GameSystem {
     this.lampsOn = Math.abs(this.dayNight.timeOfDay - this.lampsSeen) > 0.01 ? eveningGlow : clamp(this.lampsOn + (Math.sign(eveningGlow - this.lampsOn) * context.dt) / LAMPS_TAKE, 0, 1);
     this.lampsSeen = this.dayNight.timeOfDay;
     this.bulbLight.lamps = this.lampsOn;
-    if (this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], this.her.position, this.figures());
+    if (this.her) castLampShadows(this.lampsOn > 0 && this.parkDrawn ? this.lampPosts.lanterns : [], parkAt === context.playerPosition ? this.her.position : parkAt, this.figures());
     this.fairyLights.nightFactor = eveningGlow;
     this.lampPosts.nightFactor = this.lampsOn;
     this.treeLights.nightFactor = eveningGlow;
@@ -1359,9 +1470,9 @@ export class World implements GameSystem {
     // 4.7 ms frame on the M4 Pro (`docs/perf/undrawn-indoors/`).
     //
     // Two things are not the park's to stop. Wading writes her own speed and
-    // mood (`Fountain.wade`), and is asked wherever she is, so a teleport out
-    // of the water ("Next day", from the fountain) cannot leave her wading in
-    // her suite. And the crowd lives where it lives (`NpcSystem.crowdLiveAt`):
+    // mood (`Fountain.wade`), and is asked wherever she is, so being taken out
+    // of the water any way but on foot cannot leave her wading through a room
+    // indoors. And the crowd lives where it lives (`NpcSystem.crowdLiveAt`):
     // the castle's mall as well as the garden, so the train its children ride
     // and wait for keeps the crowd's hours, not the park's.
     //
@@ -1370,13 +1481,15 @@ export class World implements GameSystem {
     const parkDrawn = this.parkDrawn;
     const parkRuns = parkDrawn && this.parkShown;
     ICICLES_PART.loaded?.growIcicles(this, context, parkRuns ? this.weather.mix.lying : 0, eaves);
-    const crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
+    // The crowd lives while any child is where it lives: the method is asked once a player (`check:undrawn-still` patches it).
+    let crowdLive = this.parkShown && this.npcs.crowdLiveAt(context.playerPosition.x, context.playerPosition.z);
+    if (players && this.parkShown) for (let i = 1; i < players.length && !crowdLive; i += 1) crowdLive = this.npcs.crowdLiveAt(players[i]!.position.x, players[i]!.position.z);
     if (parkDrawn && !parkRuns) this.ferrisWheel.update(context);
     lookForHerUpThere(parkRuns ? this.her : null);
     if (parkRuns) {
-      this.garden.update(context.playerPosition, 1 / this.follows.worldUnitsPerPixel);
+      this.garden.update(parkAt, 1 / this.follows.worldUnitsPerPixel);
       this.fountain.update(context);
-      this.softBushes.update(context.dt, this.her, this.walkingAbout());
+      this.softBushes.update(context.dt, this.her, this.walkingAbout(), this.players.all);
       this.fountainAxolotl.update(context);
       this.keebHouse.update(context);
       this.fairyLights.update(context);
@@ -1385,14 +1498,14 @@ export class World implements GameSystem {
       this.lampPosts.update();
       this.treeLights.update(context);
       this.bulbLight.update(eveningGlow, context.elapsed);
-      this.statueLights.update(eveningGlow, context.playerPosition, () => this.walkingAbout(), this.bulbLight);
+      this.statueLights.update(eveningGlow, parkAt, () => this.walkingAbout(), this.bulbLight);
       this.fireflies.update(context);
       this.snowfall.update(isChristmas() ? context.elapsed : this.weather.time, this.weather.mix.snow, night, this.dayNight.spaceFactor);
-      this.footprints.update(context.playerPosition);
+      this.footprints.update(parkAt, players, this.otherParades);
       this.anchorPlots.update(context);
     } else if (!parkDrawn) {
       this.fountain.wade(context.dt);
-      this.softBushes.notHere(this.her);
+      this.softBushes.notHere(this.her, this.players.all);
       this.bulbLight.rest(this.library.shelfLight ?? this.penguinHouse.lampLight);
     }
     this.building.update(context);
@@ -1406,7 +1519,8 @@ export class World implements GameSystem {
     // room has been (she came within its prefetch radius), so it is usually
     // here before the iris opens.
     if (ARCADE_ROOM.loaded) askForWildKeebKerb();
-    if (this.arcade.playerIsInside) this.arcadeWildlife.update(context);
+    // Player one in there, or (with two) any child: the other's arcade has its wildlife too.
+    if (this.arcade.playerIsInside || (players !== null && stemIn(this.occupied, 'arcade'))) this.arcadeWildlife.update(context);
     else this.arcadeWildlife.passUnseen(context.dt);
 
     // The train runs before the children, and it has to: it carries the ones
@@ -1416,7 +1530,13 @@ export class World implements GameSystem {
     if (crowdLive) this.train.update(context);
     if (parkRuns) {
       this.coaster.update(context);
-      this.castleShow.update(context.dt, context.playerPosition, this.her);
+      if (players) {
+        // Every other child out in the park: the show hall's doors open for each, and it is drawn for each.
+        const others = this.othersInPark;
+        others.length = 0;
+        for (let i = 1; i < players.length; i += 1) if (players[i]!.space === SPACE_GARDEN && players[i]!.position !== parkAt) others.push(players[i]!.position);
+        this.castleShow.update(context.dt, parkAt, parkAt === context.playerPosition ? this.her : null, others);
+      } else this.castleShow.update(context.dt, context.playerPosition, this.her);
       this.railRace.update(context);
       this.rideLifts.update(context.dt);
       this.ferrisWheel.update(context);
@@ -1429,7 +1549,7 @@ export class World implements GameSystem {
       for (const ride of this.thrillRides) ride.update(context);
       this.fastCars.update(context.dt);
       this.water.update(context.dt, context.elapsed);
-      this.headlights.update(eveningGlow, context.playerPosition, this.bulbLight.beams);
+      this.headlights.update(eveningGlow, parkAt, this.bulbLight.beams);
     } else if (!parkDrawn) {
       this.balloon?.passUnseen();
       this.bulbLight.flame = 0;
@@ -1455,16 +1575,16 @@ export class World implements GameSystem {
       this.weatherShow.update(context.dt, this.weather.time, this.weather.mix, night, this.dayNight.spaceFactor, this.snowfall.falling);
       const { sunDirectionVector: sun, sunLight } = this.dayNight;
       this.snowballs.update(context.dt);
-      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, context.playerPosition);
+      this.weatherShow.updateSunlit(context.dt, this.weather.time, this.weather.mix, sun, sunLight.color, parkAt);
       this.weatherShow.updateAir(
-        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, context.playerPosition, this.dayNight.timeOfDay,
+        context.dt, this.weather.time, this.weather.mix, this.dayNight.spaceFactor, sun, sunLight, this.dayNight.haze, parkAt, this.dayNight.timeOfDay,
       );
       this.stalls.update(context);
       this.facePaintStall.update(context);
       this.keychainShop.update(context);
       this.chipStall.update(context);
       // Only to look at: they rest while no camera could see one.
-      if (!shutIn.nothingOutside) this.flowers.update(context);
+      if (!shutIn.nothingOutside || (players !== null && shutIn.othersSeeOut)) this.flowers.update(context);
       this.dodgems.update(context);
     } else if (this.facePaintStall.painting) this.facePaintStall.update(context);
     if (!parkRuns && !parkDrawn) {
@@ -1615,6 +1735,19 @@ export class World implements GameSystem {
     if (space === SPACE_PLANETARIUM) return this.planetarium;
     if (space === SPACE_PENGUIN_HOUSE) return this.penguinHouse;
     return null;
+  }
+
+  /** Whether `space` is a room of a building whose doors open for every child, so one may be left in it alone. */
+  visitorServedIn(space: SpaceId): boolean {
+    return (this.buildingOf(space) as Partial<VisitorHost> | null)?.servesVisitors === true;
+  }
+
+  /** A child who is not player one has been taken somewhere by something that is not a door: no building has her inside. */
+  releaseVisitor(player: Player): void {
+    for (const host of this.visitorHosts()) host.releaseVisitor?.(player);
+    // And whatever she was using is free for the other child (`players/Busy.ts`).
+    const actor = this.players.of(player);
+    if (actor) this.busy.freeAll(actor);
   }
 
   /**
@@ -1824,64 +1957,11 @@ export class World implements GameSystem {
   }
 
   /**
-   * **"Next day"** — the ☰ menu's way out of anywhere: tomorrow morning, waking
-   * up in her own bed in her suite. The going there and the waking are the
-   * hotel's (`Hotel.wakeTomorrowInSuite`, the one owner); this hands it the two
-   * things only the world can do, behind its iris — the clock (`DayNight`'s
-   * `advanceToNextMorning`) and every other building letting go of being where
-   * she is (`releasePlayer`), so nothing of where she was is left switched on.
-   *
-   * Whatever had her must have let her go first (`Player.letGo`); returns false,
-   * and does nothing, if anything still does, or a change of space is running.
+   * Every tap target in the park (see `world/interact.ts`), as `by` finds
+   * them: player one where nobody is named. `players/parkZones.ts` has the list.
    */
-  nextDay(): boolean {
-    return this.hotel.wakeTomorrowInSuite(() => {
-      this.dayNight.advanceToNextMorning();
-      this.building.releasePlayer();
-      this.reptileHouse.releasePlayer();
-      this.library.releasePlayer();
-      this.arcade.releasePlayer();
-      this.planetarium.releasePlayer();
-      this.penguinHouse.releasePlayer();
-    });
-  }
-
-  /**
-   * Every tap target in the park (see `world/interact.ts`).
-   *
-   * Only the building has any for now; garden rides add theirs here as they are
-   * built, which is why this lives on World rather than on Building.
-   */
-  interactZones(): InteractZone[] {
-    return [
-      ...this.building.interactZones(),
-      ...this.hotel.interactZones(),
-      ...this.reptileHouse.interactZones(),
-      ...this.library.interactZones(),
-      ...this.arcade.interactZones(),
-      ...this.planetarium.interactZones(),
-      ...this.penguinHouse.interactZones(),
-      ...(this.arcade.playerIsInside ? this.arcadeWildlife.interactZones() : []),
-      ...this.stalls.interactZones(),
-      ...this.railRace.interactZones(),
-      ...this.facePaintStall.interactZones(),
-      ...this.keychainShop.interactZones(),
-      ...this.chipStall.interactZones(),
-      ...this.train.interactZones(),
-      // The Sky Cruiser's "Ride Skyride", on its entry platform: the car there for her.
-      ...this.coaster.interactZones(),
-      // Each ride's lift, at both its doors: a tap walks her there and calls it.
-      ...this.rideLifts.interactZones(),
-      // "Ride Balloon", on the basket standing on its deck.
-      ...(this.balloon?.interactZones() ?? []),
-      // "Watch Fireworks", anywhere in the picnic area.
-      ...(this.fireworks?.interactZones() ?? []),
-      // "Ride Rollercoaster", on its platform with the train in.
-      ...this.thrillRides.flatMap((ride) => ride.interactZones()),
-      ...(this.parkDrawn ? this.fountainAxolotl.interactZones() : []),
-      ...this.flowers.interactZones(),
-      ...this.entrance.interactZones(),
-    ];
+  interactZones(by?: Actor): InteractZone[] {
+    return parkZones(this, by);
   }
 
   /**
@@ -1920,36 +2000,12 @@ export class World implements GameSystem {
     this.labels.add(player.label);
     // What her put-downs ask of the space — see `putDownSpace`.
     player.putDownSpace = this.putDownSpace;
-    this.building.attachPlayer(player);
-    this.hotel.attachPlayer(player);
-    this.reptileHouse.attachPlayer(player);
-    this.library.attachPlayer(player);
-    this.arcade.attachPlayer(player);
-    this.planetarium.attachPlayer(player);
-    this.penguinHouse.attachPlayer(player);
-    // So she can walk into the Spooky House's door — see `MiniGameStalls.checkDoors`.
-    this.stalls.attachPlayer(player);
-    this.facePaintStall.attachPlayer(player);
-    this.keychainShop.attachPlayer(player);
-    this.chipStall.attachPlayer(player);
-    this.building.shops.attachPlayer(player);
-    this.train.attachPlayer(player);
-    this.train.platformWait?.attachPlayer(player);
-    this.coaster.attachPlayer(player);
-    this.rideLifts.attachPlayer(player);
-    this.coaster.platformWait?.attachPlayer(player);
-    this.railRace.attachPlayer(player);
-    this.ferrisWheel.attachPlayer(player);
-    this.balloon?.attachPlayer(player);
-    this.fireworks?.attachPlayer(player);
-    for (const ride of this.thrillRides) ride.attachPlayer(player);
-    // Lets the crowd push gently apart from the player instead of walking
-    // through them (design feedback #31d) — see `NpcSystem.attachPlayer`.
-    this.npcs.attachPlayer(player);
-    this.weatherShow.attachPlayer(player);
-    this.snowballs.attachPlayer(player);
-    // So the meadow can ask her to bend, pick and smell — see `Flowers.pick`.
-    this.flowers.attachPlayer(player);
+    // Player one, in the park's list of players: the same actor if this is a
+    // second body for her (a check's stand-in, then the child herself).
+    this.players.setFirst(player);
+    // Everything that is told who is playing, in order (`players/parkHosts.ts`).
+    const hosts = parkHosts(this);
+    for (const host of hosts.before) this.attachTo(host, player);
 
     const groundBeforeFountain = player.groundSampler;
     player.groundSampler = (x, z, y) =>
@@ -1958,11 +2014,56 @@ export class World implements GameSystem {
         z,
         groundBeforeFountain ? groundBeforeFountain(x, z, y) : terrainHeight(x, z),
       );
-    this.fountain.attachPlayer(player);
-    this.fountainAxolotl.attachPlayer(player);
-    this.keebHouse.attachPlayer(player);
-    // Puts her aboard the cat bus, if one is bringing her in.
-    this.entrance.attachPlayer(player);
+    for (const host of hosts.after) this.attachTo(host, player);
+    this.playersAttached = true;
+  }
+
+  /**
+   * **A second child, put in the park** (`game/session/secondPlayer.ts`): the
+   * park's ground under her feet, its put-down rule, her name among its
+   * labels, and every building whose doors open for each child
+   * ({@link VisitorHost}) told of her, with the `controls` its doors move her
+   * by. Rides, stalls and the crowd still serve player one ({@link attachPlayer}).
+   */
+  attachVisitor(player: Player, controls: SpaceTransitionControls): void {
+    // Everything that asks the park's list of players has her from here.
+    this.players.add(player);
+    this.labels.add(player.label);
+    player.putDownSpace = this.putDownSpace;
+    player.groundSampler = (x, z, y) => this.fountain.groundLevel(x, z, this.building.walkersGround(x, z, y));
+    // Aboard the cat bus with player one, if one is bringing them in.
+    this.entrance.arrival?.attachSecond(player);
+    for (const host of this.visitorHosts()) host.attachVisitor?.(player, controls);
+  }
+
+  /** `host` is told of player one, and once only of the park's list of players. */
+  private attachTo(host: PlayerHost, player: Player): void {
+    host.attachPlayer?.(player);
+    if (!this.playersAttached) host.attachPlayers?.(this.players);
+  }
+
+  /** A second child's line of pets ({@link attachVisitorParade}), for what asks after everybody's. */
+  private readonly otherParades: Parade[] = [];
+
+  /**
+   * **A second child's pets, introduced to the park**: the part of
+   * {@link attachParade} that is not about player one. They play in the
+   * bushes, keep off the railway line, leave the leaves moving and cast a
+   * lamp's shadow, and the trains stop for them. What `attachParade` gives a
+   * ride or a building for player one's line (a seat beside her, a bed, the
+   * pets' table) is each subsystem's to give every child's as it is converted:
+   * it asks `actor.parade`.
+   */
+  attachVisitorParade(parade: Parade): void {
+    this.otherParades.push(parade);
+    parade.playInBushes(this.softBushes);
+    parade.keepOff((x, y, z, radius) => this.train.onTheLine(x, y, z, radius));
+  }
+
+  /** Every building that could serve a second child: those that do have {@link VisitorHost}'s members. */
+  private visitorHosts(): readonly Partial<VisitorHost>[] {
+    const hosts: readonly object[] = [this.arcade, this.penguinHouse, this.planetarium, this.library, this.reptileHouse, this.building, this.hotel];
+    return hosts;
   }
 
   /**

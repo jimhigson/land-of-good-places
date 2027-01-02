@@ -18,8 +18,8 @@ import { Vector3 } from 'three';
  * So no caller puts her down itself. **`Player` does, inside the three ways she
  * is ever placed** — `endRide` (every ride, seat, nap, set piece and cinematic
  * gives her back through it, and must say where), and `teleportTo` /
- * `teleport` (every change of space, every deep link, a restored save, the
- * "Next day" bed) whenever they leave her on her own feet. Nothing else in the
+ * `teleport` (every change of space, every deep link, a restored save)
+ * whenever they leave her on her own feet. Nothing else in the
  * game writes her position (`check:exits` proves it, by reading the source).
  *
  * ## The rule

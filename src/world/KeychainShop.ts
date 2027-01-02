@@ -26,7 +26,8 @@ import { DEG } from '../core/mathUtils';
 import { ART } from '../art/style/artPalette';
 import { addOutline, solid, toonMaterial } from '../art/style/materials';
 import { KEYCHAIN_KINDS, createKeychain, type KeychainKind } from '../art/models/keychains';
-import { pressAction, type InteractZone, type ZoneAction } from './interact';
+import { pressAction, takenChip, type InteractZone, type ZoneAction } from './interact';
+import { someoneIsHere, type Actor, type ParkPlayers } from './players';
 import type { IconThing } from '../ui/thingIcon';
 import { highlightObject } from './highlight';
 import { StallView, type StallThing, type ViewCamera } from './StallView';
@@ -36,6 +37,7 @@ import type { Physics, SolidShape } from '../physics/Physics';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Player } from '../entities/Player';
 import { gameStore, discoverSecret, type InventoryItem } from '../state';
+import type { CharacterStore } from '../state/store';
 import { shopWords } from '../state/wording';
 import { playOpenChime, playSurpriseChime } from '../ui/chime';
 import { keychainItems, type ShopItem } from './building/shops/catalogue';
@@ -385,7 +387,10 @@ export class KeychainShop implements GameSystem {
   /** The pop-up privacy screen round the back of the cart — see {@link buildViewBackdrop}. */
   private readonly backdrop = new Group();
 
+  /** Player one, for `/keychain-stall`. */
   private player: Player | null = null;
+  /** Everybody in the park: whoever opens the rack is served. */
+  private players: ParkPlayers | null = null;
 
   /** The rack looked into: the shot, the lit keyring, her turn, the way out (`StallView.ts`). */
   private readonly view: StallView<RackKeyring>;
@@ -441,7 +446,7 @@ export class KeychainShop implements GameSystem {
       // Her back to the camera, and the keyring on it.
       showFacing: CAMERA_YAW_DEGREES * DEG + Math.PI,
       backdrop: this.backdrop,
-      actions: (keyring) => this.keyringActions(keyring),
+      actions: (keyring, by) => this.keyringActions(keyring, by),
     });
     this.buildCart();
     this.buildCollision(physics);
@@ -451,6 +456,10 @@ export class KeychainShop implements GameSystem {
   attachPlayer(player: Player): void {
     this.player = player;
     this.view.attachPlayer(player);
+  }
+
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
   }
 
   /** Called by `World.mountUi`, after the HUD exists. */
@@ -505,16 +514,16 @@ export class KeychainShop implements GameSystem {
    * / `test/procgen/parkFacts.ts` for how both states get checked even though
    * a single snapshot only ever shows one.
    */
-  interactZones(): InteractZone[] {
-    return this.view.isOpen ? this.view.zones() : [this.shopEntryZone()];
+  interactZones(by?: Actor): InteractZone[] {
+    return this.view.serves(by) ? this.view.zones(by) : [this.shopEntryZone()];
   }
 
   update(context: FrameContext): void {
     this.view.update(context);
   }
 
-  openView(): void {
-    this.view.open();
+  openView(by?: Actor): void {
+    this.view.open(by);
   }
 
   closeView(): void {
@@ -530,7 +539,8 @@ export class KeychainShop implements GameSystem {
    */
   requestOpen(): boolean {
     if (!this.player || this.player.riding) return false;
-    this.beginView();
+    // Player one by name, so its cross goes in her own part of the screen.
+    this.beginView(this.players?.any ? this.players.first : undefined);
     return true;
   }
 
@@ -559,17 +569,22 @@ export class KeychainShop implements GameSystem {
       standZ: this.standZ,
       standRadius: REACH,
       highlight: highlightObject(this.group),
-      actions: () =>
-        !this.player || this.player.riding || this.view.resting
-          ? []
-          : pressAction('See the keyrings!', () => this.beginView(), 'key', firstKeyring()),
+      everyone: true,
+      actions: (by) => {
+        const her = by?.player ?? this.player;
+        if (!her || her.riding || this.view.resting) return [];
+        // One child at a time: the other is told whose turn it is.
+        if (this.view.isOpen) return takenChip(someoneIsHere(this.view.occupant ?? this.players?.first));
+        return pressAction('See the keyrings!', (by) => this.beginView(by), 'key', firstKeyring());
+      },
     };
   }
 
   /** {@link shopEntryZone}'s run body: the chime, then the state flip. */
-  private beginView(): void {
+  private beginView(by?: Actor): void {
+    if (this.view.isOpen) return;
     playOpenChime();
-    this.openView();
+    this.openView(by);
   }
 
   // -------------------------------------------------------------- internals
@@ -579,34 +594,36 @@ export class KeychainShop implements GameSystem {
    * chip, evaluated live off the real inventory, exactly the way the train's
    * platform offers "Get off" only while it stands there (`ParkTrain.stationActions`).
    */
-  private keyringActions(keyring: RackKeyring): readonly ZoneAction[] {
+  private keyringActions(keyring: RackKeyring, by?: Actor): readonly ZoneAction[] {
     const item = keychainItems().find((entry) => entry.id === keyring.id);
     if (!item) return [];
     const shortName = item.displayName.replace(/ Keychain$/, '');
 
-    const state = gameStore.get();
+    // Her own things: what she wears and what she has.
+    const state = storeOf(by).get();
     const wornId = state.inventory.find((entry) => entry.uid === state.wornKeychainUid)?.id;
     if (wornId === keyring.id) {
-      return pressAction(`Take off the ${shortName}!`, () => this.takeOff(), 'bag', { kind: 'item', item });
+      return pressAction(`Take off the ${shortName}!`, (by) => this.takeOff(by), 'bag', { kind: 'item', item });
     }
 
     const owned = ownedKeychainIds(state.inventory).has(keyring.id);
     const verb = owned ? 'Wear' : shopWords().verb;
-    return pressAction(`${verb} the ${shortName}!`, () => this.pickKeychain(keyring), item.icon, { kind: 'item', item });
+    return pressAction(`${verb} the ${shortName}!`, (by) => this.pickKeychain(keyring, by), item.icon, { kind: 'item', item });
   }
 
   /**
    * "I want that one" — for an owned keyring this only ever wears it; for an
    * unowned one it collects it first (`gameStore.buy`, price 0) and wears
    * the copy just bought, the same "it's yours, and it's on you" beat a
-   * purchased jet pack gets (`GameStore.buy`'s own `wornJetpackUid` line).
+   * purchased jet pack gets (`CharacterStore.buy`'s own `wornJetpackUid` line).
    */
-  private pickKeychain(keyring: RackKeyring): void {
-    const state = gameStore.get();
+  private pickKeychain(keyring: RackKeyring, by?: Actor): void {
+    const store = storeOf(by);
+    const state = store.get();
     const existing = state.inventory.find((item) => item.id === keyring.id);
     if (existing) {
-      gameStore.setWornKeychain(existing.uid);
-      gameStore.tellAgain(keyring.id);
+      store.setWornKeychain(existing.uid);
+      store.tellAgain(keyring.id);
       this.view.show();
       return;
     }
@@ -614,19 +631,19 @@ export class KeychainShop implements GameSystem {
     const item = keychainItems().find((entry) => entry.id === keyring.id);
     if (!item) return;
     const firstEver = ownedKeychainIds(state.inventory).size === 0;
-    const acquisition = gameStore.buy(shopItemToPurchase(item));
+    const acquisition = store.buy(shopItemToPurchase(item));
     if (acquisition.outcome !== 'kept') return; // price 0 never refuses, but the type still allows it
 
-    gameStore.setWornKeychain(acquisition.item.uid);
-    if (firstEver) discoverSecret('secret.keychain');
+    store.setWornKeychain(acquisition.item.uid);
+    if (firstEver) discoverSecret('secret.keychain', store);
     const { x, y, z } = keyring.root.position;
     this.view.sparkle({ x, y: y + 0.16, z });
     playSurpriseChime();
     this.view.show();
   }
 
-  private takeOff(): void {
-    gameStore.setWornKeychain(null);
+  private takeOff(by?: Actor): void {
+    storeOf(by).setWornKeychain(null);
     playOpenChime();
     this.view.show();
   }
@@ -941,4 +958,9 @@ function disposeGroup(root: Group): void {
     const mesh = object as Partial<Mesh>;
     mesh.geometry?.dispose();
   });
+}
+
+/** The store of the child a thing is done for: her own, or player one's where nobody is named. */
+function storeOf(by?: Actor): CharacterStore {
+  return by?.store ?? gameStore;
 }

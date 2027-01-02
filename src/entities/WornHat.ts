@@ -1,7 +1,7 @@
 import type { Object3D } from 'three';
 import { clamp01 } from '../core/mathUtils';
 import type { FrameContext, GameSystem } from '../core/types';
-import { gameStore, type GameState } from '../state';
+import { gameStore, type CharacterStore, type GameState } from '../state';
 import { shopItem } from '../world/building/shops/catalogue';
 import { putHatOn, type HatOn, type HatWearer } from './kidDressing';
 
@@ -41,6 +41,8 @@ export class WornHat implements GameSystem {
    * one this should be drawing on can change under it; a plain field would silently keep pointing at the disposed one.
    */
   private readonly her: () => HatWearer;
+  /** Whose things these are: her store. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
   private readonly unsubscribe: () => void;
   private readonly onWornChange: ((worn: boolean) => void) | null;
 
@@ -69,10 +71,11 @@ export class WornHat implements GameSystem {
    * with no hair opinions (a display stand, a future NPC) needs no such
    * courtesy.
    */
-  constructor(her: () => HatWearer, onWornChange?: (worn: boolean) => void) {
+  constructor(her: () => HatWearer, onWornChange?: (worn: boolean) => void, store: CharacterStore = gameStore) {
     this.her = her;
     this.onWornChange = onWornChange ?? null;
-    this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
+    this.store = store;
+    this.unsubscribe = store.subscribe((state) => this.sync(state));
   }
 
   /**
@@ -95,7 +98,7 @@ export class WornHat implements GameSystem {
     this.clear();
     this.currentUid = null;
     this.notifiedWorn = false;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
   }
 
   /**

@@ -4,6 +4,7 @@ import { disposeTree } from '../../art/style/materials';
 import { iconEl } from '../../core/icons';
 import { screens, workedBy } from '../../core/input/Screens';
 import { setDataFlag } from '../../ui/dataFlag';
+import { keepMouseOut, sayMouseOut } from '../../ui/mouseIsHers';
 import { thingIcon } from '../../ui/thingIcon';
 
 export interface FeedingHudActions {
@@ -36,7 +37,12 @@ export class FeedingHud {
   private readonly words = document.createElement('p');
   private readonly faces = new Map<string, HTMLElement>();
   private readonly unlisten: () => void;
+  private readonly letMouseIn: () => void;
   private open = false;
+  /** Where it was first put: the page's root, player one's. */
+  private readonly home: HTMLElement;
+  /** In another child's pane: hers to work with her own controls, so it is no screen of player one's. */
+  private elsewhere = false;
 
   constructor(uiRoot: HTMLElement, actions: FeedingHudActions) {
     this.root.className = 'fish-time';
@@ -71,11 +77,14 @@ export class FeedingHud {
     close.textContent = '✕';
     close.addEventListener('click', actions.leave);
     this.root.append(picture, top, close);
+    this.home = uiRoot;
     uiRoot.append(this.root);
+    // In another child's half the mouse, player one's, throws nothing and stops nothing.
+    this.letMouseIn = keepMouseOut(this.root, () => this.elsewhere);
     this.unlisten = screens.add({
       name: 'penguinFeeding',
       root: this.root,
-      isOpen: () => this.open,
+      isOpen: () => this.open && !this.elsewhere,
       back: actions.leave,
       start: () => picture,
       eager: true,
@@ -141,6 +150,14 @@ export class FeedingHud {
     setDataFlag(this.root, 'show', on ? 'true' : 'false');
   }
 
+  /** Into `pane`, a child's own half, or back to the page's root with null. `ownControls`: she works it with her own controls, not as a screen of player one's. */
+  moveTo(pane: HTMLElement | null, ownControls = pane !== null): void {
+    const to = pane ?? this.home;
+    this.elsewhere = ownControls;
+    sayMouseOut(this.root, ownControls);
+    if (this.root.parentElement !== to) to.append(this.root);
+  }
+
   get showing(): boolean {
     return this.open;
   }
@@ -156,6 +173,7 @@ export class FeedingHud {
 
   dispose(): void {
     this.unlisten();
+    this.letMouseIn();
     this.root.remove();
   }
 }

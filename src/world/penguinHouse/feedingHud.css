@@ -20,7 +20,7 @@
   inset: 0;
   touch-action: none;
   outline: none;
-  cursor: crosshair;
+  cursor: var(--cursor-aim, crosshair);
 }
 
 .fish-time[data-show='true'] :is(.fish-time-picture, .fish-time-close) {
@@ -116,4 +116,16 @@
   position: absolute;
   top: calc(1rem + env(safe-area-inset-top));
   right: calc(1rem + env(safe-area-inset-right));
+}
+
+/* Two playing, in a half with a pause button in its top right corner
+   (`data-pause`, `ui/playerPane.css`): her way out sits under it, never on it. */
+.player-pane[data-pause='true'] .fish-time-close {
+  top: calc(5rem + var(--pane-safe-top));
+}
+
+/* In the half of a child who is not player one the mouse does nothing
+   (`ui/mouseIsHers.ts`), and its pointer says so. */
+.fish-time[data-mouse='out'] :is(.fish-time-picture, .fish-time-close) {
+  cursor: var(--cursor-none, not-allowed);
 }

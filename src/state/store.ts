@@ -1,8 +1,10 @@
 import { PALETTE } from '../core/palette';
-import { DAY_START_TIME, PLAYER_DEFAULT_NAME } from '../core/constants';
+import { PLAYER_DEFAULT_NAME } from '../core/constants';
+import { ParkSession, newParkClock, parkSession, readClockInto, viewOfSession } from './parkSession';
 import type { SaveFile, SavedGame } from './save';
 import type {
   BackpackKind,
+  CharacterState,
   CuteCategory,
   CutePlacement,
   FacePaintId,
@@ -24,6 +26,7 @@ import type {
   BottomKind,
   PetOutfit,
   HatColours,
+  WorldState,
 } from './types';
 import { defaultGlassesColours, FIRST_NUMBER } from './types';
 import { DESIGN_COUNT } from './shirtDrawing';
@@ -145,7 +148,7 @@ export interface CharacterCreationChoice {
  * {@link CharacterCreationChoice} that she wears — picked out of it by name, so
  * a field added to the creator is not a clothing field until somebody says so
  * here. Her name, skin, hair, eyes and pet are not in it, so
- * {@link GameStore.changeClothes} cannot touch them.
+ * {@link CharacterStore.changeClothes} cannot touch them.
  */
 export type ClothesChoice = Pick<
   CharacterCreationChoice,
@@ -237,7 +240,7 @@ export function companionsInBackpack(state: GameState): readonly InventoryItem[]
  * A hat is also `carryable`, so both a wear and a carry are defensible answers
  * to choosing one. The Cute-o-dex picks wearing: a child who bought a crown wants
  * it on their head, and a hat still lands in the hands on purchase
- * ({@link GameStore.buy}) so nothing became unreachable. A keychain is neither
+ * ({@link CharacterStore.buy}) so nothing became unreachable. A keychain is neither
  * carryable nor paradeable (see `HANDOFF-keychain-shop.md`), so wearing is the
  * only thing choosing one on the shelf can mean (`ui/dexUse.ts`).
  */
@@ -284,7 +287,7 @@ export function isEdible(kind: InventoryKind): boolean {
  * every such kind out (`DEX_ITEMS` in `world/building/shops/catalogue.ts`).
  *
  * {@link isEdible}'s twin and here for the same reason: one question, asked
- * of the {@link InventoryKind}, answered once — by {@link GameStore.buy}, by
+ * of the {@link InventoryKind}, answered once — by {@link CharacterStore.buy}, by
  * the load of an older save that still has eggs on the shelf, and by the
  * book's list.
  */
@@ -295,7 +298,7 @@ export function opensWhenBought(kind: InventoryKind): boolean {
 /**
  * What became of a thing taken from a shop.
  *
- * {@link GameStore.buy} used to answer with `InventoryItem | null`, which had
+ * {@link CharacterStore.buy} used to answer with `InventoryItem | null`, which had
  * exactly two answers for three outcomes: since food stopped being kept, "you
  * own it now" and "you ate it" are both real successes and only one of them
  * produces an inventory entry. Callers that used to write `if (!bought)
@@ -317,8 +320,21 @@ export type Acquisition =
   | { readonly outcome: 'opened'; readonly id: string };
 
 /**
- * A tiny observable store — the single source of truth for money, the
- * collection, the clock and the game mode.
+ * Whose park a character is playing in.
+ *
+ * - `'host'`: her own. The session's clock is her save's clock: loading her
+ *   game sets it, and saving her game writes it. Player one, and every store
+ *   there was before there could be two.
+ * - `'guest'`: somebody else's. Jim, 1 Jan 2027: two children *"play in player
+ *   one's park and clock"*. She sees and lives by the host's clock, and her own
+ *   park's clock waits untouched in her save for when she next plays alone.
+ */
+export type ParkRole = 'host' | 'guest';
+
+/**
+ * A tiny observable store — the single source of truth for **one character**:
+ * her look, her money, her collection and the game mode. {@link gameStore} is
+ * player one's; a second child has one of her own.
  *
  * Why not just a module-level object? Because the HUD needs to know when a value
  * changes without polling, and later features (shops, the Cute-o-dex, mayhem
@@ -332,9 +348,36 @@ export type Acquisition =
  *
  * Mutations go through named actions rather than a generic `set`, so the intent
  * ("spend", "collect") stays readable and mode rules live in one place.
+ *
+ * ## The clock and the pause are the park's, seen through here
+ *
+ * `get().world`, `get().paused` and `get().debugOverlay` are what they always
+ * were to a reader, and {@link setPaused}, {@link setTimeOfDay} and
+ * {@link toggleDebugOverlay} still change them. But they belong to the
+ * {@link ParkSession} the store was made in, and every store made in one
+ * session shows the same ones: the state's `world` **is** the session's object
+ * and the two flags are getters onto it, so `get()` still hands back one live
+ * object and allocates nothing. A store made with no session has one of its own,
+ * which is all a single character ever needed (`stateFromSave`).
  */
-class GameStore {
-  private state: GameState = createInitialState();
+export class CharacterStore {
+  /** The park she is in: its clock and its pause. See the class comment. */
+  private readonly session: ParkSession;
+  /** Whether that park is her own — see {@link ParkRole}. */
+  private readonly role: ParkRole;
+  /**
+   * A guest's own park's clock, as her save last had it (a new park's first
+   * morning for somebody made as a guest). Only ever read back out by
+   * {@link savedGame}; `null` for a host, whose clock is the session's.
+   */
+  private homeClock: WorldState | null;
+  /**
+   * What the session calls when the clock or the pause changes: a change to
+   * what this store shows, as it was when they were this store's own fields.
+   */
+  private readonly sessionChanged = (): void => this.notify();
+  private readonly leaveSession: () => void;
+  private state: GameState;
   private readonly listeners = new Set<Listener>();
   /** Only ever counts up; it is what makes an inventory `uid` unique. */
   private purchaseCount = 0;
@@ -348,6 +391,22 @@ class GameStore {
   private readonly againListeners = new Set<(id: string) => void>();
   /** Above zero while {@link quietly} is filing things that are not a find. */
   private quietDepth = 0;
+
+  constructor(session: ParkSession = new ParkSession(), role: ParkRole = 'host') {
+    this.session = session;
+    this.role = role;
+    this.homeClock = role === 'guest' ? newParkClock() : null;
+    this.state = createInitialState(session);
+    this.leaveSession = session.watch(this.sessionChanged);
+  }
+
+  /**
+   * Stops hearing from the session — for a store whose child has gone home
+   * while the park plays on. Player one's never does.
+   */
+  dispose(): void {
+    this.leaveSession();
+  }
 
   /** Current state. Treat as read-only; use the actions below to change it. */
   get(): Readonly<GameState> {
@@ -1075,28 +1134,20 @@ class GameStore {
     this.notify();
   }
 
+  // The three below are the park's, not hers ({@link ParkSession}): they are
+  // here because this is where everything has always asked for them. Each
+  // store in the session hears of the change, this one included.
+
   setTimeOfDay(timeOfDay: number, dayCount: number, lightsOn: boolean): void {
-    const world = this.state.world;
-    // The clock ticks every frame; only wake listeners on visible changes.
-    const changed =
-      world.dayCount !== dayCount ||
-      world.lightsOn !== lightsOn ||
-      Math.abs(world.timeOfDay - timeOfDay) > 1 / 1440;
-    world.timeOfDay = timeOfDay;
-    world.dayCount = dayCount;
-    world.lightsOn = lightsOn;
-    if (changed) this.notify();
+    this.session.setTimeOfDay(timeOfDay, dayCount, lightsOn);
   }
 
   setPaused(paused: boolean): void {
-    if (this.state.paused === paused) return;
-    this.state.paused = paused;
-    this.notify();
+    this.session.setPaused(paused);
   }
 
   toggleDebugOverlay(): void {
-    this.state.debugOverlay = !this.state.debugOverlay;
-    this.notify();
+    this.session.toggleDebugOverlay();
   }
 
   /** The splash-point record, kept here so it survives a save — see `setSplashPoints`. */
@@ -1138,6 +1189,11 @@ class GameStore {
    *
    * The returned object must therefore be serialised immediately and never
    * stashed — it aliases live state.
+   *
+   * `world` is the clock of **her own park**: the session's for a host, and
+   * for a guest the one her save came in with ({@link ParkRole}). So a child's
+   * file has the same fields whoever's park she wrote it in, and an afternoon
+   * at her sister's does not move her own park's day on.
    */
   savedGame(): SavedGame {
     const s = this.state;
@@ -1148,7 +1204,7 @@ class GameStore {
       splashPoints: s.splashPoints,
       bestSplashPoints: s.bestSplashPoints,
       player: s.player,
-      world: s.world,
+      world: this.homeClock ?? s.world,
       collection: s.collection,
       inventory: s.inventory,
       carriedUid: s.carriedUid,
@@ -1173,7 +1229,7 @@ class GameStore {
    * is no path that rebuilds a live character model.
    */
   hydrate(file: SaveFile): void {
-    const next = createInitialState();
+    const next = createInitialState(this.session);
     const g = file.game;
 
     if (g.parkName !== undefined) next.parkName = g.parkName;
@@ -1224,12 +1280,12 @@ class GameStore {
       if (p.facePaint !== undefined) next.player.facePaint = p.facePaint;
     }
 
-    const w = g.world;
-    if (w) {
-      if (w.timeOfDay !== undefined) next.world.timeOfDay = w.timeOfDay;
-      if (w.dayCount !== undefined) next.world.dayCount = w.dayCount;
-      if (w.lightsOn !== undefined) next.world.lightsOn = w.lightsOn;
-    }
+    // The clock in a save is the clock of the park it was played in. A host's
+    // becomes the session's, which starts again with it: running, and with the
+    // overlay off, as a loaded game always has. A guest's is put by for her own
+    // park ({@link homeClock}); the park she is visiting keeps its own time.
+    if (this.homeClock) readClockInto(this.homeClock, g.world);
+    else this.session.restore(g.world);
 
     if (g.collection) next.collection = g.collection;
     if (g.inventory) next.inventory = g.inventory;
@@ -1318,6 +1374,9 @@ class GameStore {
     for (const id of Object.keys(next.collection)) this.refreshPlacement(id);
 
     this.notify();
+    // A host has also just moved the park's clock, which is news to a guest's
+    // store as well. Not to this one a second time: a load is one change.
+    if (this.role === 'host') this.session.tell(this.sessionChanged);
   }
 
   // ------------------------------------------------------------ internal
@@ -1363,8 +1422,13 @@ class GameStore {
   }
 }
 
-function createInitialState(): GameState {
-  return {
+/**
+ * A new character, in `session`'s park. The three things that are the park's
+ * are not copied in: the state is given a view of the session
+ * ({@link viewOfSession}), for as long as either lasts.
+ */
+function createInitialState(session: ParkSession): GameState {
+  const character: CharacterState = {
     parkName: 'Land of Good Places',
     mode: 'normal',
     money: 500,
@@ -1400,11 +1464,6 @@ function createInitialState(): GameState {
       maxHealth: 5,
       facePaint: null,
     },
-    world: {
-      timeOfDay: DAY_START_TIME,
-      dayCount: 0,
-      lightsOn: false,
-    },
     collection: {},
     inventory: [],
     carriedUid: null,
@@ -1412,25 +1471,30 @@ function createInitialState(): GameState {
     wornHatUid: null,
     wornJetpackUid: null,
     wornKeychainUid: null,
-    paused: false,
-    debugOverlay: false,
   };
+  return viewOfSession(character, session);
 }
 
-/** The one and only store instance. Import this, don't construct your own. */
-export const gameStore = new GameStore();
+/**
+ * **Player one's store**, in this page's park ({@link parkSession}), which is
+ * hers: the only store there is with one player, and what every call site
+ * written before there could be two means by "the store". Import this unless
+ * the thing you are writing is one child's of two, in which case it is handed
+ * the store of the child it is for (`PlayerProfile`, `./profile`).
+ */
+export const gameStore = new CharacterStore(parkSession);
 
 /**
  * **What a save would hydrate into, without hydrating anything** — for the
  * save-slot picker, which shows five games before any of them is played and
  * must leave `gameStore` untouched, since the one it opens may be a brand-new
- * character. Read through {@link GameStore.hydrate} itself, on a store of its
+ * character. Read through {@link CharacterStore.hydrate} itself, on a store of its
  * own, so a slot's card shows exactly the game that tapping it loads — one
  * reading of a save, not a second one beside it. The file is copied first,
  * because hydrating adopts (and tidies) the save's own objects.
  */
 export function stateFromSave(file: SaveFile): Readonly<GameState> {
-  const peek = new GameStore();
+  const peek = new CharacterStore();
   peek.hydrate(structuredClone(file));
   return peek.get();
 }

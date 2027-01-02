@@ -6,6 +6,7 @@ import { clamp01 } from '../../core/mathUtils';
 import { PALETTE } from '../../core/palette';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { Player } from '../../entities/Player';
+import type { Actor, ParkPlayers } from '../players';
 import type { NpcCharacter } from '../../entities/npc/NpcCharacter';
 import type { Physics } from '../../physics/Physics';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../interact';
@@ -24,6 +25,8 @@ import { BLUE_YELLOW_LIVERY, CAR_FLOOR_Y, LOCO_LENGTH, RED_LIVERY } from './trai
 import { ON_THE_LINE, PLATFORM_HAND, RIDER_EYE, SEATS_PER_TRAIN, STOP_OFFSET, Train, type Railway } from './Train';
 import { setTrainService, type TrainService, type TrainStop } from './service';
 import type { PlatformWait, PlatformWaitRide } from '../platformWait';
+import { PerPlayer } from '../players';
+import { Riders } from '../rides/aboard';
 
 export { DWELL_SECONDS, TRAIN_KEEPS_BACK, TRAIN_STOPS_SHORT } from './Train';
 
@@ -137,10 +140,15 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
   /** What the railway answers {@link platformWait} each frame. */
   private readonly platformRide: PlatformWaitRide = {
     onPlatform: (player) => this.stations.some((station) => standsOn(station, player)),
-    tryBoard: () => this.requestBoard(),
+    tryBoard: (by) => this.requestBoard(by),
   };
 
-  private player: Player | null = null;
+  /** Who is playing, whichever way the railway was told ({@link attachPlayers}, {@link attachPlayer}): every child may ride. */
+  readonly riders = new Riders();
+  /** A child after the first's own first-person view, made the first time she boards. */
+  private readonly otherViews = new PerPlayer(() => new RideCamera({ startPitch: -0.05 }));
+  /** Every child in the park ({@link attachPlayers}): the trains stop for each of them and for each one's line of pets. */
+  private players: ParkPlayers | null = null;
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
   /** Where she stands, for {@link lookout}. */
@@ -251,9 +259,9 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
     setTrainService(this);
   }
 
-  /** Her, once given — what a {@link Train} asks of its railway. */
+  /** Player one, once given. */
   get rider(): Player | null {
-    return this.player;
+    return this.riders.first?.player ?? null;
   }
 
   /**
@@ -377,14 +385,22 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
 
   /** Everybody the trains look out for: her, her line, and whoever else {@link keepClearOf} was given. */
   *lookout(): Iterable<OnTheLine> {
-    const player = this.player;
-    // Where she stands, not where she is drawn: mid-jump on its roof she is
-    // on its roof (`Player.feetSurfaceAt`).
-    if (player && !player.riding) {
-      const stands = player.feetSurfaceAt(this.standing);
-      yield { x: stands.x, y: stands.y, z: stands.z, radius: PLAYER_RADIUS };
+    // Every child (Jim, 1 Jan 2027: the train must stop for player two as it
+    // does for player one), and every child's pets. One turn with one player.
+    const all = this.players?.all ?? NOBODY;
+    for (let i = 0; i < all.length; i += 1) {
+      const { player } = all[i]!;
+      // Where she stands, not where she is drawn: mid-jump on its roof she is
+      // on its roof (`Player.feetSurfaceAt`).
+      if (!player.riding) {
+        const stands = player.feetSurfaceAt(this.standing);
+        yield { x: stands.x, y: stands.y, z: stands.z, radius: PLAYER_RADIUS };
+      }
+      // Player one's line is the one `attachParade` gave (a check gives one
+      // with no game round her); any other child's is her own.
+      const parade = i === 0 ? this.parade : all[i]!.parade;
+      if (parade) for (const at of parade.standing()) yield { x: at.x, y: at.y, z: at.z, radius: PARADE_MEMBER_RADIUS };
     }
-    if (this.parade) for (const at of this.parade.standing()) yield { x: at.x, y: at.y, z: at.z, radius: PARADE_MEMBER_RADIUS };
     for (const source of this.clearOf) yield* source();
   }
 
@@ -396,7 +412,9 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
   interactZones(): InteractZone[] {
     return this.stations.map((station, index) => ({
       ...station.interactZone(),
-      actions: () => this.stationActions(index),
+      actions: (by) => this.stationActions(index, by),
+      // Whoever asks is the one let off: nothing under it is player one's alone.
+      everyone: true as const,
     }));
   }
 
@@ -409,12 +427,13 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
   }
 
   /** "Get off" or nothing, for the platform at `index`. Nothing to press to get on (Jim, 17 Dec 2026). */
-  private stationActions(index: number): readonly ZoneAction[] {
+  private stationActions(index: number, by?: Actor): readonly ZoneAction[] {
+    const her = this.riders.or(by);
     for (let t = 0; t < this.trains.length; t += 1) {
       const train = this.trains[t]!;
-      if (!train.canAlightAt(index)) continue;
+      if (!train.canAlightAt(index, her)) continue;
       return this.getOffActions[t] ?? (this.getOffActions[t] = [
-        { id: PRIMARY_ACTION, label: 'Get off', glyph: 'hand', run: () => train.requestAlight() },
+        { id: PRIMARY_ACTION, label: 'Get off', glyph: 'hand', run: (who) => train.requestAlight(this.riders.or(who)) },
       ]);
     }
     return NO_ACTIONS;
@@ -425,15 +444,26 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
    * ({@link platformWait}), and true once she is aboard: whichever train is
    * standing at the platform she is on.
    */
-  requestBoard(): boolean {
-    const player = this.player;
+  requestBoard(by?: Actor): boolean {
+    const player = this.riders.or(by)?.player;
     if (!player) return false;
     return this.trains.some((train) => train.requestBoard(player, this.boardedAtElapsed, (station) => standsOn(station, player)));
   }
 
-  /** The train she is on, or `null`. */
+  /** The train player one is on, or `null`. */
   get ridden(): Train | null {
     return this.trains.find((train) => train.isRiding) ?? null;
+  }
+
+  /** The train `by` is on, or `null`. */
+  riddenBy(by: Actor): Train | null {
+    return this.trains.find((train) => train.carries(by)) ?? null;
+  }
+
+  /** A child's own first-person view ({@link Railway.viewFor}): player one's is {@link rideView}. */
+  viewFor(by: Actor): RideCamera | null {
+    if (by.index === 0) return this.rideView;
+    return this.otherViews.of(by);
   }
 
   /** True while she is aboard either train. */
@@ -462,12 +492,29 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
     if (dt <= 0) return;
 
     for (const train of this.trains) {
-      train.drive(dt, context.playerPosition);
+      train.drive(dt, this.nearestChild(train, context.playerPosition));
       train.placeCars();
     }
     this.platformWait?.update(this.platformRide);
     for (const train of this.trains) train.updateRider(context);
     this.updateEffects(context);
+  }
+
+  /** Where the child nearest `train` is: it is as loud as it is for her. Player one's place with one player. */
+  private nearestChild(train: Train, first: { readonly x: number; readonly z: number }): { readonly x: number; readonly z: number } {
+    const all = this.riders.all;
+    if (all.length < 2) return first;
+    let best = first;
+    let nearest = Infinity;
+    for (let i = 0; i < all.length; i += 1) {
+      const at = all[i]!.player.position;
+      const gap = train.distanceTo(at.x, at.z);
+      if (gap < nearest) {
+        nearest = gap;
+        best = at;
+      }
+    }
+    return best;
   }
 
   /**
@@ -581,9 +628,19 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
 
   // ------------------------------------------------------------ the player
 
-  /** Given the player once, by `World.attachPlayer`. */
+  /**
+   * The park's list of players, once, by `World.attachPlayer`: who the trains
+   * look out for ({@link lookout}). Riding is still player one's alone
+   * ({@link attachPlayer}).
+   */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+    this.riders.attach(players);
+  }
+
+  /** Given the player once, by `World.attachPlayer`: the one who rides. */
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.riders.attachFirst(player);
     // The eye rides her seat: a mount parented into each train's carriage at
     // the seat's local spot, so three.js composes the motion. One view, moved
     // into whichever train she boards.
@@ -620,6 +677,8 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
     }
   }
 }
+
+const NOBODY: readonly Actor[] = [];
 
 /** How far her feet may be off a platform's deck and still be standing on it, metres. */
 const ON_DECK = 0.5;

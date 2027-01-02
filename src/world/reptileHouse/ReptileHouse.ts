@@ -6,7 +6,8 @@ import { groundUnder } from '../building/ground';
 import { terrainHeight } from '../terrain';
 import type { InteriorControls } from '../building/Building';
 import type { ShopStand } from '../building/shops/Shops';
-import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
+import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
+import type { SpaceChangeKind, SpaceManager, SpaceTransitionControls } from '../SpaceManager';
 import { isDrawn } from '../../core/drawn';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { SPACE_REPTILE_FORECOURT, SPACE_REPTILE_HOUSE, spaceAt, type SpaceId } from '../spaces';
@@ -14,6 +15,7 @@ import type { OpenAreaPoint } from '../dismount';
 import type { WayOut } from '../wayOut';
 import type { InteractZone } from '../interact';
 import { pressZone } from '../interact';
+import { PerPlayer, type Actor, type ParkPlayers } from '../players';
 import { livePicture } from '../../ui/thingIcon';
 import { highlightObject } from '../highlight';
 import type { PlacedEntry } from '../parkLayout';
@@ -195,8 +197,10 @@ const ENTRANCE_ZONE = 'reptile-entrance';
 /** The hall's floor, and what it is built with. */
 const HALL_PARTS = allOf(REPTILE_HALL, DOOR_FRAMES_GLB, REPTILE_CREATURES_GLB, TOY_BALLOONS_GLB);
 
-export class ReptileHouse implements GameSystem {
+export class ReptileHouse implements GameSystem, VisitorHost {
   readonly name = 'reptileHouse';
+  /** Its doors open for every child, each on her own ({@link Occupancy}). */
+  readonly servesVisitors = true;
   /** The hall, at the hall origin, hidden unless she is inside. */
   readonly hallRoot = new Group();
   /** The forecourt lawn and the exterior on it, hidden unless she is there. */
@@ -213,7 +217,10 @@ export class ReptileHouse implements GameSystem {
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
   private readonly deps: ReptileHouseDeps;
-  private readonly spaces: SpaceManager;
+  /** Every child in the park, player one first: who is in the hall, and each one's own door. */
+  private readonly occupancy = new Occupancy();
+  /** Who is on the forecourt (a park with no plot for the house), by {@link Visitor.index}. */
+  private readonly forecourt: boolean[] = [];
   /**
    * The hall's floor — cases, enclosures, planting, the stall, the tortoise —
    * or `null` until she first walks in: it is a lazy chunk
@@ -228,12 +235,12 @@ export class ReptileHouse implements GameSystem {
    * through the door on the first frame, once it is.
    */
   private restoreInto: { readonly x: number; readonly z: number; readonly facing: number } | null = null;
-  /** The door just failed to open because the hall could not be fetched; it waits until she steps away (`refuseDoor`). */
-  private doorRefused = false;
   /** Everything the hall's floor is built with but the props, which it makes itself. */
   private readonly hallContext: Omit<HallContext, 'props' | 'creatures' | 'toys'>;
   /** The over-the-shoulder shot an exhibit's chip brings the camera down to. */
   readonly exhibitCamera: ExhibitCamera;
+  /** What no shot counts as in the way of an animal: the snakes' own bodies. */
+  private readonly seeThrough: readonly Object3D[];
   /** A found baby, right up close. */
   readonly babyCloseup: BabyCloseup;
   private companions: Object3D | null = null;
@@ -260,9 +267,6 @@ export class ReptileHouse implements GameSystem {
   /** Hearts over whatever was just greeted — `art/effects/spritePuffs.ts`, the reptile house's own pink at 0.35. */
   private readonly hearts: SpritePuffs;
   private readonly rng = new Rng(0x5e7a1e);
-  private player: Player | null = null;
-  private inside = false;
-  private onForecourt = false;
   private bubbleFor = 0;
   private doorBubbleFor = 0;
   private tickle = 0;
@@ -272,7 +276,6 @@ export class ReptileHouse implements GameSystem {
     this.physics = physics;
     this.controls = controls;
     this.deps = deps;
-    this.spaces = new SpaceManager(controls);
 
     // A body at the top of a jump has its feet at the apex: a wall no taller
     // than that is one she jumps into the middle of. Whether a taller one
@@ -305,17 +308,20 @@ export class ReptileHouse implements GameSystem {
       rng: this.rng,
       say: (item: string, text: string, at: LocalPoint, y: number) => this.say(item, text, at, y),
       hearts: (at: LocalPoint, y: number) => this.hearts.puff(at.x, y, at.z, this.rng),
-      greet: (id: string) => this.onGreet(id),
-      findBaby: (baby, words) => this.onBabyFound(baby, words),
-      openShop: (shopId: string) => this.controls.openShop(shopId),
+      greet: (id: string, by?: Actor) => this.onGreet(id, by),
+      findBaby: (baby, words, by) => this.onBabyFound(baby, words, by),
+      openShop: (shopId: string, by?: Actor) => this.controls.openShop(shopId, by),
+      // Asked each time: `Game` fills the controls in after the park is made.
+      shopsForEach: () => this.controls.openShop.length > 1,
       // Hat and all — `topHeight` is what the name label clears, so the
       // Noodle-o-meter answers differently in a tall hat (the spec's "she
       // tries them all"); `model.height` is the bare rig and never moves.
-      playerHeight: () => this.player?.topHeight ?? 0,
+      playerHeight: (by?: Actor) => (by?.player ?? this.player)?.topHeight ?? 0,
     };
     // The snake pools are animals, every one of them — a body is never an
     // obstacle to seeing an animal.
-    this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, physics, camera: deps.camera, seeThrough: [...adults.meshes, ...babies.meshes], room: REPTILE_HALL_ROOM });
+    this.seeThrough = [...adults.meshes, ...babies.meshes];
+    this.exhibitCamera = new ExhibitCamera({ hall: this.hallRoot, physics, camera: deps.camera, seeThrough: this.seeThrough, room: REPTILE_HALL_ROOM });
     this.babyCloseup = new BabyCloseup(this.exhibitCamera);
     // The floor, now, if its chunk is already here — in the order it was
     // always built, before the outside; otherwise on the way in.
@@ -404,6 +410,48 @@ export class ReptileHouse implements GameSystem {
   /** Inside the hall: the sky's lights go off and the hall lights itself. */
   get playerIsInside(): boolean {
     return this.inside;
+  }
+
+  /** Whether `player` is in the hall: either child. */
+  isInside(player: Player): boolean {
+    return this.occupancy.of(player)?.inside ?? false;
+  }
+
+  /** One of player one's changes of space is running (her iris). */
+  get isChanging(): boolean {
+    return this.spaces?.isChanging ?? false;
+  }
+
+  /** Player one: the exhibits' shots, the babies, the keeper's words and the tortoise are hers. */
+  private get player(): Player | null {
+    return this.occupancy.first?.player ?? null;
+  }
+
+  /** Player one is on the forecourt. */
+  private get onForecourt(): boolean {
+    return this.forecourt[0] ?? false;
+  }
+
+  /** Somebody is on the forecourt: it is drawn. */
+  private anyOnForecourt(): boolean {
+    const { forecourt } = this;
+    for (let i = 0; i < forecourt.length; i += 1) if (forecourt[i]) return true;
+    return false;
+  }
+
+  /** A child in the hall, player one before any other; null for an empty hall. */
+  private someoneInside(): Visitor | null {
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) if (visitors[i]!.inside) return visitors[i]!;
+    return null;
+  }
+
+  /** Where `visitor` is, of the hall and the forecourt: each root is drawn while any child is in it. */
+  private place(visitor: Visitor, inside: boolean, onForecourt: boolean): void {
+    visitor.inside = inside;
+    this.forecourt[visitor.index] = onForecourt;
+    this.hallRoot.visible = this.occupancy.any;
+    this.forecourtRoot.visible = this.anyOnForecourt();
   }
 
   /**
@@ -496,8 +544,23 @@ export class ReptileHouse implements GameSystem {
     return this.lastSaid;
   }
 
+  /** The park's list of players (`players/ParkPlayers.ts`): the exhibits, the babies and the tortoise are for whichever child asks. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+  private players: ParkPlayers | null = null;
+  /** Another child's own close-up of an exhibit, through her own camera: made the first time she says hello to one. */
+  private readonly shots = new PerPlayer<{ readonly actor: Actor; camera: ExhibitCamera | null; letGo: (() => void) | null }>((actor) => ({ actor, camera: null, letGo: null }));
+  /** Player one's half kept her own picture while a shot of hers runs with two playing (never one picture of both, which the shot would take from the other child). */
+  private firstLetsGo: (() => void) | null = null;
+
+  /** A child who is not player one, with her own controls: the doors open for her too, and the exhibits, the babies and the tortoise are as much hers. The stall's shop is still player one's panel. */
+  attachVisitor(player: Player, controls: SpaceTransitionControls): void {
+    this.occupancy.add(player, controls);
+  }
+
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.occupancy.setFirst(player, this.controls);
     this.hall?.ride.attachPlayer(player);
     this.babyCloseup.attach(player, this.companions);
   }
@@ -508,9 +571,9 @@ export class ReptileHouse implements GameSystem {
     this.babyCloseup.attach(this.player, group);
   }
 
-  /** Her dissolve, for the cover's warm-up into the hall (`Game.warmPasses`); only in here, under its lights. */
+  /** Her dissolve, for the cover's warm-up into the hall (`game/render/warmPasses.ts`); only in here, under its lights. */
   herFadeVariant(): WarmVariant | null {
-    return this.inside ? this.babyCloseup.herFadeVariant() : null;
+    return this.playerIsInside ? this.babyCloseup.herFadeVariant() : null;
   }
 
   /** On the tortoise's shell, mid-lap — for the checks and `Game`'s tap handler. */
@@ -534,8 +597,9 @@ export class ReptileHouse implements GameSystem {
    * which a constructor can do. A no-op for a park spawn.
    */
   adoptRestoredPlayer(): void {
-    const player = this.player;
-    if (!player) return;
+    const visitor = this.occupancy.first;
+    if (!visitor) return;
+    const { player } = visitor;
     const space = spaceAt(player.position.x, player.position.z);
     // Each place clears the other: the flags are what `interactZones` keys
     // on, and a probe adopted into the hall and then onto the forecourt (as
@@ -560,18 +624,12 @@ export class ReptileHouse implements GameSystem {
         };
         return;
       }
-      this.inside = true;
-      this.onForecourt = false;
-      this.hallRoot.visible = true;
-      this.forecourtRoot.visible = false;
-      this.spaces.holdOff();
+      this.place(visitor, true, false);
+      visitor.spaces.holdOff();
       this.warmExhibitCamera();
     } else if (space === SPACE_REPTILE_FORECOURT) {
-      this.inside = false;
-      this.onForecourt = true;
-      this.hallRoot.visible = false;
-      this.forecourtRoot.visible = true;
-      this.spaces.holdOff();
+      this.place(visitor, false, true);
+      visitor.spaces.holdOff();
     }
   }
 
@@ -588,9 +646,9 @@ export class ReptileHouse implements GameSystem {
    * arrival for the plain link — the hotel's lobby link's shape.
    */
   requestEnter(at?: { readonly x: number; readonly z: number; readonly facing?: number }): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.changeToHall(() => this.enterHall(at));
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    this.changeToHall(visitor, () => this.enterHall(visitor, at));
     return true;
   }
 
@@ -600,10 +658,10 @@ export class ReptileHouse implements GameSystem {
    * `requestEnter` returns before the change of space has happened.
    */
   requestTortoiseRide(): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.changeToHall(() => {
-      this.enterHall(TORTOISE_RIDE_STAND);
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    this.changeToHall(visitor, () => {
+      this.enterHall(visitor, TORTOISE_RIDE_STAND);
       this.hall?.ride.requestBoard();
     });
     return true;
@@ -611,9 +669,9 @@ export class ReptileHouse implements GameSystem {
 
   /** `/reptile-house-door`: outside, on the doormat, facing the door. */
   requestEnterDoor(): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => this.standAtDoor());
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    visitor.spaces.changeTo(() => this.standAtDoor(visitor));
     return true;
   }
 
@@ -622,23 +680,62 @@ export class ReptileHouse implements GameSystem {
     return [this.entryBand(), reptileExitBand()];
   }
 
-  interactZones(): InteractZone[] {
-    if (this.inside) return this.hall ? [...this.hall.exhibits.zones(), ...this.hall.stall.zones(), ...this.hall.ride.zones()] : [];
-    if (this.onForecourt || this.deps.plot) return [this.exteriorEntranceZone(), this.tailZone()];
+  /** What `by` can press: the hall's, if she is in it; the way in and Sunny's tail from outside. Player one where nobody is named. */
+  interactZones(by?: Actor): InteractZone[] {
+    const inside = by ? this.isInside(by.player) : this.playerIsInside;
+    if (inside) return this.hall ? [...this.hall.exhibits.zones(), ...this.hall.stall.zones(), ...this.hall.ride.zones()] : [];
+    const onForecourt = by ? (this.forecourt[by.index] ?? false) : this.onForecourt;
+    if (onForecourt || this.deps.plot) return [this.exteriorEntranceZone(), this.tailZone()];
     return [];
+  }
+
+  /** Each other child's own close-up, a frame on; and each child's half kept her own while a shot of hers runs. */
+  private updateShots(dt: number): void {
+    const players = this.players;
+    if (!players?.shared) return;
+    const first = players.first;
+    const busy = this.exhibitCamera.active || this.babyCloseup.active;
+    if (busy && !this.firstLetsGo && first.screen && first.camera) this.firstLetsGo = first.screen.claimCamera({ camera: first.camera.camera });
+    else if (!busy && this.firstLetsGo) {
+      this.firstLetsGo();
+      this.firstLetsGo = null;
+    }
+    for (const actor of players.all) {
+      if (actor.index === 0) continue;
+      const shot = this.shots.peek(actor);
+      const { camera: lens, controls } = actor;
+      if (!shot?.camera || !lens || !controls) continue;
+      const inside = this.isInside(actor.player);
+      if (!inside && shot.camera.active) shot.camera.cancel();
+      shot.camera.update(dt, controls, actor.player, inside, this.bubbleFor);
+      const claim = shot.camera.apply(lens);
+      if (claim) lens.setFocusOverride(claim);
+      else if (shot.letGo) lens.clearFocusOverride();
+      if (shot.camera.active && !shot.letGo && actor.screen) shot.letGo = actor.screen.claimCamera({ camera: lens.camera });
+      else if (!shot.camera.active && shot.letGo) {
+        shot.letGo();
+        shot.letGo = null;
+      }
+    }
   }
 
   update(context: FrameContext): void {
     const { dt, elapsed } = context;
-    this.spaces.update(dt);
-    const player = this.player;
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) visitors[i]!.spaces.update(dt);
+    const first = this.occupancy.first;
+    const player = first?.player ?? null;
 
-    if (this.inside) {
-      const local: LocalPoint | null = player ? { x: player.position.x - REPTILE_HOUSE_ORIGIN_X, z: player.position.z - REPTILE_HOUSE_ORIGIN_Z } : null;
+    // The hall is alive for anyone in it: its creatures mind player one while she is in, else the child who is.
+    const someone = first?.inside ? first : this.someoneInside();
+    if (someone) {
+      const near = someone.player.position;
+      const local: LocalPoint | null = { x: near.x - REPTILE_HOUSE_ORIGIN_X, z: near.z - REPTILE_HOUSE_ORIGIN_Z };
       const hall = this.hall;
       if (hall) hall.exhibits.update(dt, elapsed, local);
       const closeup = this.babyCloseup;
-      if (player) this.exhibitCamera.update(dt, context.input, player, true, closeup.active ? 0 : this.bubbleFor);
+      // An exhibit's shot is player one's camera.
+      if (player && first?.inside) this.exhibitCamera.update(dt, context.input, player, true, closeup.active ? 0 : this.bubbleFor);
       const wasClose = closeup.baby;
       closeup.update(dt);
       // Hearts over it from the park's own distance: as big as the baby is, they would hide it close up.
@@ -653,6 +750,8 @@ export class ReptileHouse implements GameSystem {
       }
       this.hearts.update(dt);
     }
+    // Whether or not anybody is left in the hall: a shot of a child who has gone is brought home and let go.
+    this.updateShots(dt);
     if (this.bubbleFor > 0) {
       this.bubbleFor -= dt;
       if (this.bubbleFor <= 0) this.bubble.setText(null);
@@ -668,7 +767,7 @@ export class ReptileHouse implements GameSystem {
     // Sunny, out in the park (or on the forecourt): only while she is drawn —
     // the head's sway and the tongue's wag are functions of the clock and the
     // tickle, so the first frame back is already right.
-    if ((this.onForecourt || this.deps.plot) && isDrawn(this.exterior.root)) {
+    if ((this.deps.plot || this.anyOnForecourt()) && isDrawn(this.exterior.root)) {
       this.exterior.setNight(this.deps.nightFactor());
       // The head is the door now, so it only ever tilts a few hundredths of
       // a radian — the lips stay on the jambs' colliders — and the tongue,
@@ -685,32 +784,41 @@ export class ReptileHouse implements GameSystem {
       }
     }
 
-    if (!player) return;
+    if (!first) return;
     // A save that restored her in the hall before its floor was here: in
     // through the door now, behind its iris, which holds until it is built.
     const restore = this.restoreInto;
-    if (restore && !this.spaces.isChanging) {
+    if (restore && !first.spaces.isChanging) {
       this.restoreInto = null;
       // Out of the empty hall at once, onto the doormat — where she stays,
       // told why, if the floor cannot be fetched (`refuseDoor`).
-      this.standAtDoor();
+      this.standAtDoor(first);
       this.controls.snapCamera();
-      this.changeToHall(() => this.enterHall(restore));
+      this.changeToHall(first, () => this.enterHall(first, restore));
     }
-    // **Fetch the hall's chunk on approach** — only fetch, not build, so
-    // walking up costs nothing; the door then builds it behind its iris
-    // without waiting on the network. Entering is still what furnishes it.
-    if (!this.hall && !this.inside && Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z) < REPTILE_PREFETCH_RADIUS) {
-      REPTILE_HALL.load().catch(() => {
-        // The door asks again, and says so if it still cannot.
-      });
-    }
-    if (!this.spaces.isChanging && !player.riding) this.checkDoorways(player);
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      const her = visitor.player;
+      // **Fetch the hall's chunk on approach** — only fetch, not build, so
+      // walking up costs nothing; the door then builds it behind its iris
+      // without waiting on the network. Entering is still what furnishes it.
+      if (!this.hall && !visitor.inside && Math.hypot(her.position.x - this.frame.x, her.position.z - this.frame.z) < REPTILE_PREFETCH_RADIUS) {
+        REPTILE_HALL.load().catch(() => {
+          // The door asks again, and says so if it still cannot.
+        });
+      }
+      // A second child standing in the hall without having come through its door (put down beside player one): it is where she is.
+      if (visitor.index > 0 && !visitor.inside && !visitor.spaces.isChanging && this.hall && spaceAt(her.position.x, her.position.z) === SPACE_REPTILE_HOUSE) {
+        this.place(visitor, true, false);
+        visitor.spaces.holdOff();
+      }
+      if (!visitor.spaces.isChanging && !her.riding) this.checkDoorways(visitor);
 
-    // Nobody falls out of the world: a slipped trigger lands her back at the arrival.
-    if (this.inside && !this.spaces.isChanging && player.position.y < -2) { // flat-ok: two metres under the hall floor; the reptile house is its own flat space at x 600, floor y 0, off the sphere
-      player.teleportTo(REPTILE_HOUSE_ORIGIN_X + REPTILE_ARRIVAL_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + REPTILE_ARRIVAL_Z, Math.PI);
-      this.controls.snapCamera();
+      // Nobody falls out of the world: a slipped trigger lands her back at the arrival.
+      if (visitor.inside && !visitor.spaces.isChanging && her.position.y < -2) { // flat-ok: two metres under the hall floor; the reptile house is its own flat space at x 600, floor y 0, off the sphere
+        her.teleportTo(REPTILE_HOUSE_ORIGIN_X + REPTILE_ARRIVAL_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + REPTILE_ARRIVAL_Z, Math.PI);
+        visitor.controls.snapCamera();
+      }
     }
   }
 
@@ -721,46 +829,43 @@ export class ReptileHouse implements GameSystem {
 
   // ------------------------------------------------------------ private
 
-  private checkDoorways(player: Player): void {
+  private checkDoorways(visitor: Visitor): void {
+    const { player, spaces } = visitor;
     // The path she took this frame, stride by stride on a dash — see
     // `tapSpacing.ts`'s `bandWalkedThrough`.
-    if (!this.inside) {
+    if (!visitor.inside) {
       // The cooldown guards the band that just fired: she is put down on the
       // doormat a stride outside the entry band, and must not be pulled
       // straight back in. Inside, the arrival is 1.6 m from the exit band, so
       // the exit is checked from the first frame — a child who arrives and
       // immediately pushes down used to walk off the plate and be popped back
       // to the arrival (the solidity review, 2 October 2026).
-      if (this.spaces.settling) return;
+      if (spaces.settling) return;
       const band = this.entryBand();
       // **A door that could not open stays shut until she has stepped away
       // from it.** Its floor failed to load (`refuseDoor`): firing again every
       // time the cooldown ran out, while she stood in the mouth or pushed into
       // it, closed and opened the iris about once a second — a flashing
       // screen, QA on #749. One clear try per approach.
-      if (this.doorRefused) {
+      if (visitor.doorRefused) {
         if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) {
-          this.doorRefused = false;
+          visitor.doorRefused = false;
         }
         return;
       }
       if (bandWalkedThrough(band, player)) {
-        this.changeToHall(() => this.enterHall(), 'door');
+        this.changeToHall(visitor, () => this.enterHall(visitor), 'door');
       }
       return;
     }
     if (bandWalkedThrough(reptileExitBand(), player)) {
-      this.spaces.throughDoor(() => this.leaveToOutside());
+      spaces.throughDoor(() => this.leaveHall(visitor));
     }
   }
 
-  private enterHall(at?: { readonly x: number; readonly z: number; readonly facing?: number }): void {
-    const player = this.player;
-    if (!player) return;
-    this.inside = true;
-    this.onForecourt = false;
-    this.hallRoot.visible = true;
-    this.forecourtRoot.visible = false;
+  private enterHall(visitor: Visitor, at?: { readonly x: number; readonly z: number; readonly facing?: number }): void {
+    const { player } = visitor;
+    this.place(visitor, true, false);
     const x = at ? at.x : REPTILE_ARRIVAL_X;
     const z = at ? at.z : REPTILE_ARRIVAL_Z;
     const facing = ((at?.facing ?? REPTILE_ARRIVAL_FACING) * Math.PI) / 180;
@@ -781,39 +886,79 @@ export class ReptileHouse implements GameSystem {
   }
 
   /**
-   * **She has been taken somewhere else, behind an iris somebody else is
-   * running** — the "Next day" button, from the hall or the forecourt. The
-   * building stops being where she is, as walking out would leave it: both
-   * rooms hidden, the exhibit shot and the keeper's words stopped. No teleport
-   * and no play bounds; the space she was taken to owns both.
+   * **She has been taken somewhere else, by something that is not this
+   * building's own door**, from the hall or the forecourt. The building stops
+   * being where she is, as walking out would leave it: both rooms hidden, the
+   * exhibit shot and the keeper's words stopped. No teleport and no play
+   * bounds; the space she was taken to owns both. `check:exits` moves her
+   * between spaces this way (its `releaseEverywhere`); nothing in the game
+   * does.
    */
   releasePlayer(): void {
-    if (!this.inside && !this.onForecourt) return;
-    this.inside = false;
-    this.onForecourt = false;
-    this.exhibitCamera.cancel();
-    this.babyCloseup.end();
-    this.hallRoot.visible = false;
-    this.forecourtRoot.visible = false;
-    this.bubble.setText(null);
+    const first = this.occupancy.first;
+    if (first) this.release(first);
+  }
+
+  /** {@link releasePlayer}, for any child: a second child put down at player one's side from in here. */
+  releaseVisitor(player: Player): void {
+    const visitor = this.occupancy.of(player);
+    if (visitor) this.release(visitor);
+  }
+
+  private release(visitor: Visitor): void {
+    if (!visitor.inside && !this.forecourt[visitor.index]) return;
+    this.place(visitor, false, false);
+    if (visitor.index === 0) this.endHerVisit();
     this.hushDoor();
   }
 
-  /** Out through the door: into the park at the plot's doormat ({@link wayOut}), or onto the forecourt. */
-  private leaveToOutside(): void {
-    const player = this.player;
-    if (!player) return;
-    this.inside = false;
+  /** What is player one's in the hall stops with her leaving it: an exhibit's shot, a baby's close-up, the words said to her. */
+  private endHerVisit(): void {
     this.exhibitCamera.cancel();
     this.babyCloseup.end();
-    this.hallRoot.visible = false;
     this.bubble.setText(null);
+  }
+
+  /**
+   * **Player one out through the door**, under the name this had when the
+   * building kept one player: `check:undrawn-still` and `check:umbrella-arm`
+   * call it by name, and `scripts/` is not typechecked. Nothing in the game
+   * calls it: a door takes out the child who walked through it ({@link leaveHall}).
+   */
+  leaveToOutside(): void {
+    const first = this.occupancy.first;
+    if (first) this.leaveHall(first);
+  }
+
+  /**
+   * Player one's own changes of space, and whether she is in the hall, under
+   * the names they had as fields: `check:deep-links` waits on
+   * `spaces.isChanging` in the page, and `scripts/physics/movers.mts` sets
+   * `inside` to read the hall's zones.
+   */
+  private get spaces(): SpaceManager | undefined {
+    return this.occupancy.first?.spaces;
+  }
+  private get inside(): boolean {
+    return this.occupancy.first?.inside ?? false;
+  }
+  private set inside(inside: boolean) {
+    const first = this.occupancy.first;
+    if (first) first.inside = inside;
+  }
+
+  /** Out through the door: into the park at the plot's doormat ({@link wayOut}), or onto the forecourt. */
+  private leaveHall(visitor: Visitor): void {
+    visitor.inside = false;
+    if (visitor.index === 0) this.endHerVisit();
+    // Still drawn for a child who is still in it.
+    this.hallRoot.visible = this.occupancy.any;
     const out = this.wayOut();
     if (out) {
-      player.teleportTo(out.x, out.y, out.z, out.facing);
+      visitor.player.teleportTo(out.x, out.y, out.z, out.facing);
       return;
     }
-    this.standAtDoor(this.frame.yaw);
+    this.standAtDoor(visitor, this.frame.yaw);
   }
 
   /**
@@ -838,25 +983,25 @@ export class ReptileHouse implements GameSystem {
    * opened on her outside — the iris's own `opened`. False with no plot: the
    * door then opens onto the forecourt, which is not the park.
    */
-  leaveNow(then: () => void): boolean {
-    const player = this.player;
-    if (!player || player.riding || !this.inside || this.spaces.isChanging || !this.wayOut()) return false;
-    this.spaces.changeTo(() => this.leaveToOutside(), undefined, then);
+  leaveNow(then: () => void, player?: Player): boolean {
+    const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
+    if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging || !this.wayOut()) return false;
+    visitor.spaces.changeTo(() => this.leaveHall(visitor), undefined, then);
     return true;
   }
 
   /** On the doormat outside the door — the park plot's, or the forecourt's — facing the door. */
-  private standAtDoor(facing = this.frame.yaw + Math.PI): void {
-    const player = this.player;
-    if (!player) return;
-    this.inside = false;
-    this.hallRoot.visible = false;
+  private standAtDoor(visitor: Visitor, facing = this.frame.yaw + Math.PI): void {
+    const { player } = visitor;
+    visitor.inside = false;
+    // Still drawn for a child who is still in it.
+    this.hallRoot.visible = this.occupancy.any;
     const mat = this.doormat;
     if (this.deps.plot) {
       player.teleportTo(mat.x, this.outsideGround(mat.x, mat.z), mat.z, facing);
       return;
     }
-    this.onForecourt = true;
+    this.forecourt[visitor.index] = true;
     this.forecourtRoot.visible = true;
     player.teleportTo(mat.x, REPTILE_HOUSE_FLOOR_Y, mat.z, facing);
   }
@@ -921,6 +1066,8 @@ export class ReptileHouse implements GameSystem {
       pickRadius,
       standX: band.centreX,
       standZ: band.centreZ,
+      // Nothing is pressed: a tap on it walks whoever tapped to the door.
+      everyone: true,
     };
   }
 
@@ -940,6 +1087,8 @@ export class ReptileHouse implements GameSystem {
         standZ: stand.z,
         verb: 'Tickle tail',
         highlight: highlightObject(this.exterior.tail),
+        // Sunny is tickled by whoever is at her tail.
+        everyone: true,
       },
       () => {
         this.tickle = 2;
@@ -960,17 +1109,29 @@ export class ReptileHouse implements GameSystem {
     this.bubbleFor = 1.6 + text.length * 0.07;
   }
 
-  private onGreet(id: string): void {
-    const player = this.player;
-    if (player && this.inside) this.exhibitCamera.start(id, this.exhibitSubjects(id), this.exhibitCast(id), player);
-    if (this.exhibitsGreeted >= 15) discoverSecret('secret.metTheReptiles');
+  private onGreet(id: string, by?: Actor): void {
+    const other = by && by.index > 0 ? by : null;
+    if (other) {
+      // Her own close-up, through her own camera, in her own half.
+      const shot = this.shots.of(other);
+      if (other.camera) shot.camera ??= new ExhibitCamera({ hall: this.hallRoot, physics: this.physics, camera: other.camera, seeThrough: this.seeThrough, room: REPTILE_HALL_ROOM });
+      if (shot.camera && this.isInside(other.player)) shot.camera.start(id, this.exhibitSubjects(id), this.exhibitCast(id), other.player);
+    } else {
+      const player = this.player;
+      if (player && this.playerIsInside) this.exhibitCamera.start(id, this.exhibitSubjects(id), this.exhibitCast(id), player);
+    }
+    // The secret is the child's who said the fifteenth hello.
+    if (this.exhibitsGreeted >= 15) discoverSecret('secret.metTheReptiles', by?.store);
   }
 
-  private onBabyFound(baby: HiddenBaby, words: string): void {
+  private onBabyFound(baby: HiddenBaby, words: string, by?: Actor): void {
     const at = wordsOver(baby, this.hallRoot);
     this.say(baby.item, words, at, at.y);
-    if (this.inside && this.babyCloseup.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
-    if (this.babiesFound >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter');
+    // The close-up is player one's camera; another child sees it come out from where she stands.
+    const hers = !by || by.index === 0;
+    if (hers && this.playerIsInside && this.babyCloseup.start(baby)) this.bubbleFor = Math.max(this.bubbleFor, BABY_CLOSEUP_SECONDS);
+    else if (!hers) this.hearts.puff(at.x, at.y + 0.3, at.z, this.rng);
+    if (this.babiesFound >= HIDDEN_BABY_COUNT) discoverSecret('secret.snakeSpotter', by?.store);
   }
 
   /** Builds the hall's floor if its chunk is here and nobody has yet. */
@@ -986,12 +1147,12 @@ export class ReptileHouse implements GameSystem {
   }
 
   /** Into the hall, fetching and building its floor behind the iris first if it is not here yet. */
-  private changeToHall(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
+  private changeToHall(visitor: Visitor, midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
     const inside = (): void => {
       this.hushDoor();
       midpoint();
     };
-    this.spaces.changeToFurnished(() => this.hall !== null, () => this.furnish(), inside, () => this.refuseDoor(), kind);
+    visitor.spaces.changeToFurnished(() => this.hall !== null, () => this.furnish(), inside, () => this.refuseDoor(visitor), kind);
   }
 
   /**
@@ -1001,8 +1162,8 @@ export class ReptileHouse implements GameSystem {
    * from it (`checkDoorways`). The next approach tries again — `LazyPart`
    * fetches it afresh once its short back-off has passed.
    */
-  private refuseDoor(): void {
-    this.doorRefused = true;
+  private refuseDoor(visitor: Visitor): void {
+    visitor.doorRefused = true;
     const door = facadeToWorld(this.frame, REPTILE_DOOR_BAND_OUTER + REPTILE_DOORMAT_STANDOFF, 0);
     const root = this.deps.plot ? this.parkRoot : this.forecourtRoot;
     if (this.doorBubble.sprite.parent !== root) root.add(this.doorBubble.sprite);

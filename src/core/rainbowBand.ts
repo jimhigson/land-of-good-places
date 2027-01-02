@@ -8,6 +8,7 @@ import { rainbowStripTexture } from '../art/effects/rainbowOutline';
 import { BATCHED_AWAY_LAYER, isStaticBatch } from '../world/staticBatch';
 import type { HighlightTarget } from '../world/highlight';
 import { INK_WEIGHT, inkMetres, laidOf, noInkOf } from './inkLook';
+import { drawing } from './pictureView';
 
 /**
  * **The rainbow round what is about to be used** (GAME_DESIGN.md's HIGHLIGHT
@@ -46,15 +47,18 @@ const GRID = 128;
 /** Frames with nothing lit before the pictures are let go. */
 const KEEP_FRAMES = 120;
 
-interface Lit { readonly targets: readonly HighlightTarget[]; readonly swell: number }
+interface Lit { readonly targets: readonly HighlightTarget[]; readonly swell: number; /** The one picture of the screen it is lit in (`pictureView.ts`), or every picture when absent. */ readonly view?: number }
 const lit = new Map<string, Lit>();
 /** Where a lit instance stands in its mesh. Read while its mesh is whole: during a frame the culler packs it, and instance `i` is not at `i`. */
 const places = new WeakMap<HighlightTarget, Matrix4>();
 
-/** Lights `targets` for `owner`, instead of whatever it had lit; every frame, for an instance that moves. `swell` widens the band: 1 is its own width. */
-export function lightUp(owner: string, targets: readonly HighlightTarget[], swell = 1): void {
+/**
+ * Lights `targets` for `owner`, instead of whatever it had lit; every frame, for an instance that moves. `swell` widens the band: 1 is its own width.
+ * `view`: lit in that one picture of the screen only: what one of two players has selected is not ringed in the other's half.
+ */
+export function lightUp(owner: string, targets: readonly HighlightTarget[], swell = 1, view?: number): void {
   if (targets.length === 0) { lit.delete(owner); return; }
-  lit.set(owner, { targets, swell });
+  lit.set(owner, view === undefined ? { targets, swell } : { targets, swell, view });
   for (const target of targets) {
     if (target.instanceId === undefined || !(target.object as InstancedMesh).isInstancedMesh) continue;
     const place = places.get(target) ?? new Matrix4();
@@ -66,7 +70,7 @@ export function lightUp(owner: string, targets: readonly HighlightTarget[], swel
 /** Whether the rainbow is round `object` (of many of a thing, round that `instance` of it), or round something it is part of. */
 export function isLit(object: Object3D, instance?: number): boolean {
   if (lit.size === 0) return false;
-  for (let at: Object3D | null = object; at; at = at.parent) for (const { targets } of lit.values()) for (const target of targets) if (target.object === at && (instance === undefined || target.instanceId === undefined || target.instanceId === instance)) return true;
+  for (let at: Object3D | null = object; at; at = at.parent) for (const { targets, view } of lit.values()) if (view === undefined || view === drawing.view) for (const target of targets) if (target.object === at && (instance === undefined || target.instanceId === undefined || target.instanceId === instance)) return true;
   return false;
 }
 
@@ -111,8 +115,9 @@ export class RainbowBand {
   private readonly unseen = notToon('unseen', new ShaderMaterial({ visible: false }));
   /** One of an instanced mesh, by itself. */
   private readonly single: Mesh = new Mesh(this.quad, this.unseen);
-  private shape: WebGLRenderTarget | null = null;
-  private near: WebGLRenderTarget | null = null;
+  /** The lit thing's shape and its neighbourhood, one of each for each view of the screen (`pictureView.ts`): each is the size of its view. */
+  private readonly shapes: (WebGLRenderTarget | null)[] = [null];
+  private readonly nears: (WebGLRenderTarget | null)[] = [null];
   private readonly root: Group;
   private idle = 0;
   /** What the colours are fitted to, and how many metres of it a rainbow runs over: settled when it is lit, so that it does not shimmer as the thing moves. */
@@ -142,10 +147,10 @@ export class RainbowBand {
   /** What is drawn into a picture of its own, in order: to be compiled as such. */
   get passes(): readonly Mesh[] { return [this.spread, ...this.grids]; }
 
-  /** Before the scene is walked: whether anything in it is lit. */
-  prepare(scene: Scene): void {
+  /** Before the scene is walked: whether anything in it is lit, in picture `slot` of the screen. */
+  prepare(scene: Scene, slot = 0): void {
     let any = false;
-    for (const { targets } of lit.values()) for (const { object } of targets) {
+    for (const { targets, view } of lit.values()) if (view === undefined || view === slot) for (const { object } of targets) {
       if (!shownIn(object, scene)) continue;
       any = true;
       this.batchOf(object);
@@ -156,8 +161,8 @@ export class RainbowBand {
     if (this.idle === KEEP_FRAMES) this.letGo();
   }
 
-  /** Draws the lit things' shape. Between the hidden picture and the screen; `hidden` is what the pass draws that with, and `point` a point of the screen in pixels. */
-  picture(renderer: WebGLRenderer, scene: Scene, camera: Camera, size: Vector2, point: number, deep: Texture, hidden: HiddenMaterial): void {
+  /** Draws the lit things' shape. Between the hidden picture and the screen; `hidden` is what the pass draws that with, `point` a point of the screen in pixels, and `slot` which of the screen's views this is. */
+  picture(renderer: WebGLRenderer, scene: Scene, camera: Camera, size: Vector2, point: number, deep: Texture, hidden: HiddenMaterial, slot = 0): void {
     this.drawn = 0;
     this.triangles = 0;
     if (!this.mesh.visible) return;
@@ -168,7 +173,7 @@ export class RainbowBand {
     const parts: Part[] = [];
     let swell = 0;
     let first: HighlightTarget | null = null;
-    for (const each of lit.values()) for (const target of each.targets) {
+    for (const each of lit.values()) if (each.view === undefined || each.view === slot) for (const target of each.targets) {
       if (!shownIn(target.object, scene)) continue;
       first ??= target;
       swell = Math.max(swell, each.swell);
@@ -205,7 +210,7 @@ export class RainbowBand {
     );
     if (!first || parts.length === 0 || box.z <= box.x || box.w <= box.y) { box.set(0, 0, 0, 0); return; }
 
-    const [shape, near] = this.sized(size);
+    const [shape, near] = this.sized(size, slot);
     for (const target of [shape, near]) {
       target.scissorTest = true;
       target.scissor.set(box.x, box.y, box.z - box.x, box.w - box.y);
@@ -335,20 +340,24 @@ export class RainbowBand {
     batch?.matrixWorld.copy(object.matrixWorld);
   }
 
-  private sized(size: Vector2): readonly [WebGLRenderTarget, WebGLRenderTarget] {
+  private sized(size: Vector2, slot: number): readonly [WebGLRenderTarget, WebGLRenderTarget] {
     const plain = { magFilter: NearestFilter, generateMipmaps: false, depthBuffer: false } as const;
-    this.shape ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RedFormat });
-    this.near ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RGFormat });
-    for (const target of [this.shape, this.near]) if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
+    const shape = (this.shapes[slot] ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RedFormat }));
+    const near = (this.nears[slot] ??= new WebGLRenderTarget(size.x, size.y, { ...plain, minFilter: NearestFilter, format: RGFormat }));
+    for (const target of [shape, near]) if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
     this.squares ??= [0, 1].map(() => new WebGLRenderTarget(GRID, GRID, { ...plain, minFilter: NearestFilter, format: RGFormat })) as [WebGLRenderTarget, WebGLRenderTarget];
-    return [this.shape, this.near];
+    return [shape, near];
   }
 
   letGo(): void {
-    this.shape?.dispose();
-    this.near?.dispose();
+    for (const targets of [this.shapes, this.nears]) {
+      for (let slot = 0; slot < targets.length; slot += 1) {
+        targets[slot]?.dispose();
+        targets[slot] = null;
+      }
+    }
     for (const target of this.squares ?? []) target.dispose();
-    this.shape = this.near = this.squares = null;
+    this.squares = null;
     this.showing = null;
   }
 

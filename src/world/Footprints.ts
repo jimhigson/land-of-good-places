@@ -61,6 +61,8 @@ const _ahead = /* @__PURE__ */ new Vector3();
 const _right = /* @__PURE__ */ new Vector3();
 const _matrix = /* @__PURE__ */ new Matrix4();
 
+const NO_PARADES: readonly Parade[] = [];
+
 export class Footprints {
   readonly group = new Group();
   private readonly mesh: InstancedMesh<BufferGeometry, MeshToonMaterial>;
@@ -92,10 +94,14 @@ export class Footprints {
     this.mesh.frustumCulled = false;
   }
 
-  update(player: Readonly<Vector3>): void {
+  update(player: Readonly<Vector3>, players: readonly { readonly position: Readonly<Vector3> }[] | null = null, otherParades: readonly Parade[] = NO_PARADES): void {
     if (!this.settle()) return;
     this.follow(player, HERS);
+    // Every other child on foot leaves her own.
+    if (players) for (let i = 1; i < players.length; i += 1) this.follow(players[i]!.position, HERS);
     if (this.parade) for (const pet of this.parade.standing()) this.follow(pet, A_PETS);
+    // The lines of the children after her (`World.attachVisitorParade`): their pets leave prints too.
+    for (let i = 0; i < otherParades.length; i += 1) for (const pet of otherParades[i]!.standing()) this.follow(pet, A_PETS);
   }
 
   /** Every frame, before anybody is followed: whether there is enough lying for a new print. */

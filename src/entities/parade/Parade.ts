@@ -2,7 +2,7 @@ import { Box3, Group, Object3D, Quaternion, Raycaster, Vector2, Vector3 } from '
 import { PARADE_MEMBER_RADIUS } from '../../core/constants';
 import type { FrameContext, GameSystem } from '../../core/types';
 import type { IsoCamera } from '../../core/IsoCamera';
-import type { TapPoint } from '../../core/input/PointerControls';
+import type { ScreenPoint, TapPoint } from '../../core/input/PointerControls';
 import type { BodyShape, Physics } from '../../physics/Physics';
 import { DEFAULT_RULES } from '../../physics/CharacterBody';
 import type { PetBedSpot, PetParadeLink } from '../../world/hotel/Hotel';
@@ -16,7 +16,7 @@ const _join = new Vector3();
 const SLIDE_BODY_BOX = new Box3();
 import { shopItem, type ShopItem } from '../../world/building/shops/catalogue';
 import type { LazyPart } from '../../world/LazyPart';
-import { gameStore, walksInParade, type GameState, type InventoryItem } from '../../state';
+import { gameStore, walksInParade, type CharacterStore, type GameState, type InventoryItem } from '../../state';
 import type { PetOutfit } from '../../state/types';
 import type { CompanionRide, CompanionSeat, Player, RideHolder } from '../Player';
 import { BUILDING_STEP_UP, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../../core/constants';
@@ -336,6 +336,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
   /** Whatever holds the physics world she walks in (`World`, or a harness's collision world). */
   private readonly world: { readonly physics: Physics };
   private readonly camera: IsoCamera;
+  /** Whose line this is: her store. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
   private readonly peek: BackpackPeek;
 
   private readonly trail = new PlayerTrail();
@@ -474,10 +476,11 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     return false;
   };
 
-  constructor(player: Player, world: { readonly physics: Physics }, camera: IsoCamera) {
+  constructor(player: Player, world: { readonly physics: Physics }, camera: IsoCamera, store: CharacterStore = gameStore) {
     this.player = player;
     this.world = world;
     this.camera = camera;
+    this.store = store;
     this.group.name = 'parade';
     this.her = { id: 'her', kind: 'her', at: player.position, radius: PLAYER_RADIUS };
     this.around = { herself: this.her, her: player.position, way: this.herWay, stillFor: 0, walked: 0, nearby: this.nearby, keepOff: null, keepClear: null, onStage: null, journeying: false, fallenIn: 0, turn: false };
@@ -490,7 +493,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     this.peek = new BackpackPeek(() => player.model.backpackAnchor);
 
     this.trail.reset(player.position.x, player.position.y, player.position.z);
-    this.unsubscribe = gameStore.subscribe((state) => this.sync(state));
+    this.unsubscribe = store.subscribe((state) => this.sync(state));
     // **Every ride she boards, the moment she boards it** — `Player.beginRide`
     // and `endRide` tell this, the one choke point every ride goes through.
     // And one she is on already: the cat bus has her before `Game` builds
@@ -528,7 +531,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
       // ({@link carryUnderChutes}).
       this.aboard = { holder, ride, companion: null, stays: true };
       this.signature = null;
-      this.sync(gameStore.get());
+      this.sync(this.store.get());
       return;
     }
     if (ride === 'not a ride' || ride === 'each after her, by the ride') {
@@ -542,7 +545,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     const rides = ride !== null && ride !== 'drawn by the ride' && ride !== 'in her backpack';
     this.aboard = { holder, ride, companion: rides ? (this.members[0]?.uid ?? null) : null, stays: false };
     this.signature = null;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
   }
 
   /**
@@ -568,7 +571,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     if (rode) this.stepOffSeat(rode);
     else this.formUpBehind();
     this.signature = null;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
   }
 
   /**
@@ -604,7 +607,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     }
     this.formUpBehind();
     this.signature = null;
-    this.sync(gameStore.get());
+    this.sync(this.store.get());
     this.rippleHop();
   }
 
@@ -703,9 +706,6 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * of the bed"*: every one of those is what two bodies for one animal looks
    * like from the sofa.
    *
-   * `asleep` puts it straight to sleep in it — `ParadeMember.goToBed`'s own
-   * last phase, for the "Next day" morning.
-   *
    * Returns `false`, and starts nothing, when this uid is not a live member of
    * the line right now — on her shelf, carried in her hands, or a bed built before
    * she owned a matching companion at all. That bed simply stays empty
@@ -718,10 +718,10 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * narrower, disagreeing copy of it, and was: it silently refused every
    * fresh save's own starter companion, RiPika, who is catalogued `'toy'`.
    */
-  sendPetToBed(uid: string, bed: PetBedSpot, asleep = false): boolean {
+  sendPetToBed(uid: string, bed: PetBedSpot): boolean {
     const member = this.members.find((candidate) => candidate.uid === uid);
     if (!member) return false;
-    member.goToBed(bed, asleep);
+    member.goToBed(bed);
     return true;
   }
 
@@ -1142,7 +1142,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
         this.rotateTimer = 0;
         this.rotation += 1;
         this.signature = null;
-        this.sync(gameStore.get());
+        this.sync(this.store.get());
       }
     }
 
@@ -1429,18 +1429,22 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * walk order to the same spot.
    */
   handleTap(point: TapPoint): boolean {
-    if (this.members.length === 0) return false;
+    const uid = this.memberAt(point);
+    if (uid === null) return false;
+    this.putInBackpack(uid);
+    return true;
+  }
+
+  /** Which of her line a tap at `point` would land on, by its `uid`, or null. Changes nothing. */
+  memberAt(point: ScreenPoint): string | null {
+    if (this.members.length === 0) return null;
 
     this.ndc.set(point.ndcX, point.ndcY);
     this.raycaster.setFromCamera(this.ndc, this.camera.camera);
     const hits = this.raycaster.intersectObject(this.group, true);
-    if (hits.length === 0) return false;
+    if (hits.length === 0) return null;
 
-    const member = this.memberOf(hits[0]!.object);
-    if (!member) return false;
-
-    this.putInBackpack(member.uid);
-    return true;
+    return this.memberOf(hits[0]!.object)?.uid ?? null;
   }
 
   /**
@@ -1451,13 +1455,13 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
   putInBackpack(uid: string): void {
     // Remembered, because the store tells {@link sync} a moment later.
     this.hopsIntoBag.add(uid);
-    gameStore.setFollowing(uid, false);
+    this.store.setFollowing(uid, false);
   }
 
   /** **Brings one companion out** of her backpack, hopping up out of it to its place in her line. */
   bringOut(uid: string): void {
     this.hopsOutOfBag.add(uid);
-    gameStore.setFollowing(uid, true);
+    this.store.setFollowing(uid, true);
   }
 
   private readonly hopsOutOfBag = new Set<string>();
@@ -1577,7 +1581,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     // and the trail a metre long, after a nap, a ride, a teleport. The trail
     // answers every such place with its oldest crumb, so every companion that
     // far back aimed at the one point and they jammed there, shoving each
-    // other off it (#891: "Next day" in the suite, Keeb-Kerb 7.7 m behind
+    // other off it (#891: up from her bed in the suite, Keeb-Kerb 7.7 m behind
     // her). The line goes on past its end instead, toward where each one
     // stands: it waits its own spacing back from the end (no more than
     // `LINE_END_WAIT`), and comes on as she walks the line out.
@@ -1811,8 +1815,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     // **Its place is past the end of the line formed up behind her** — a
     // cramped spot, a run a metre long: into her backpack, to pop out at its
     // place once she has walked it out, rather than put down round her with
-    // every other such companion (#891: by her bed on a Next day morning,
-    // seven of them walled her in and then jammed each other).
+    // every other such companion (#891: by her bed as she got up, seven of
+    // them walled her in and then jammed each other).
     if (member.offset > this.trail.length) member.waitForItsPlace();
   }
 
@@ -1945,8 +1949,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
   welcome(uid: string, at: Readonly<Vector3>, facing: number): void {
     // The newest is the front of a line too long to be all out at once.
     this.rotation = 0;
-    gameStore.petArrived();
-    this.sync(gameStore.get());
+    this.store.petArrived();
+    this.sync(this.store.get());
     this.members.find((member) => member.uid === uid)?.welcomeAt(at.x, at.y, at.z, facing);
   }
 
@@ -1957,7 +1961,8 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
    * not changed — buying an ice cream must not rebuild eight models.
    */
   private sync(state: GameState): void {
-    const out = state.inventory.filter((item) => isOut(item, state.carriedUid) && item.uid !== gameStore.arriving);
+    const arriving = this.store.arriving;
+    const out = state.inventory.filter((item) => isOut(item, state.carriedUid) && item.uid !== arriving);
     // Newest first: the thing you just bought walks right behind you, which is
     // how a six-year-old finds out that buying it worked.
     out.reverse();
@@ -1973,7 +1978,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     if (signature === this.signature) {
       this.hopsOutOfBag.clear();
       this.dress(visible);
-      this.peek.setCandidates(restingIds(state, visible), restingOutfits(state, visible));
+      this.peek.setCandidates(restingIds(state, visible, this.store.arriving), restingOutfits(state, visible));
       return;
     }
     this.signature = signature;
@@ -2045,7 +2050,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
     }
     this.hopsOutOfBag.clear();
     this.dress(visible);
-    this.peek.setCandidates(restingIds(state, visible), restingOutfits(state, visible));
+    this.peek.setCandidates(restingIds(state, visible, this.store.arriving), restingOutfits(state, visible));
   }
 
   /**
@@ -2077,7 +2082,7 @@ export class Parade implements GameSystem, PetParadeLink, PetSlideLink, SlidingL
         this.reportedFailures.delete(body);
         if (this.disposed) return;
         this.signature = '';
-        this.sync(gameStore.get());
+        this.sync(this.store.get());
       },
       (error: unknown) => {
         this.awaitedBodies.delete(body);
@@ -2199,13 +2204,13 @@ function restingOutfits(state: GameState, visible: readonly InventoryItem[]): Ma
   return outfits;
 }
 
-function restingIds(state: GameState, visible: readonly InventoryItem[]): string[] {
+function restingIds(state: GameState, visible: readonly InventoryItem[], arriving: string | null): string[] {
   const outside = new Set(visible.map((item) => item.uid));
   const ids = new Set<string>();
   for (const item of state.inventory) {
     if (outside.has(item.uid)) continue;
     // Still being asked to join her (`world/petInvite/`): it is not in her bag.
-    if (item.uid === state.carriedUid || item.uid === gameStore.arriving) continue;
+    if (item.uid === state.carriedUid || item.uid === arriving) continue;
     // A hat on your head, a flower in your hair and a keychain on your bag are
     // at rest. Without this the same thing is drawn twice — once where it is
     // worn, once peeking out of the backpack behind it — which is easy to hit

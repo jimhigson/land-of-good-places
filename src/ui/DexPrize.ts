@@ -1,5 +1,5 @@
 import './dexPrize.css';
-import { gameStore } from '../state';
+import { OverlayPause } from '../core/overlayPause';
 import { thingIcon, type IconThing } from './thingIcon';
 import type { IconName } from '../core/icons';
 
@@ -99,15 +99,19 @@ export class DexPrize {
   private readonly onClosed: (() => void) | null;
 
   private open = false;
-  /** True when we are the reason the park is paused — see `CuteODex.pausedByUs`. */
-  private pausedByUs = false;
+  /** The park stands still while this is up, and whether that pause is ours (`core/overlayPause.ts`). */
+  private readonly pause = new OverlayPause();
 
   /**
    * `onClosed` runs after every close, however it was closed (its own OK
    * button, Escape, the Cute-o-dex) — so a second celebration waiting for the
    * screen can follow without depending on the close un-pausing the park.
    */
-  constructor(container: HTMLElement, copy: PrizeCopy = DEX_PRIZE_COPY, onClosed?: () => void) {
+  /** False for one in a child's own half with two players: the other child plays on (`CuteODex.inHalf`). */
+  private readonly stops: boolean;
+
+  constructor(container: HTMLElement, copy: PrizeCopy = DEX_PRIZE_COPY, onClosed?: () => void, stops = true) {
+    this.stops = stops;
     this.copy = copy;
     this.onClosed = onClosed ?? null;
     this.root = document.createElement('div');
@@ -187,10 +191,7 @@ export class DexPrize {
     if (this.open) return;
     this.open = true;
     this.root.dataset.open = 'true';
-    if (!gameStore.get().paused) {
-      this.pausedByUs = true;
-      gameStore.setPaused(true);
-    }
+    if (this.stops) this.pause.sync(true);
     // A child (or a grown-up) can press Enter/Space the instant it appears.
     this.okButton.focus();
   }
@@ -199,10 +200,7 @@ export class DexPrize {
     if (!this.open) return;
     this.open = false;
     this.root.dataset.open = 'false';
-    if (this.pausedByUs) {
-      this.pausedByUs = false;
-      gameStore.setPaused(false);
-    }
+    this.pause.sync(false);
     this.onClosed?.();
   }
 

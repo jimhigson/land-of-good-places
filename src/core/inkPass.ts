@@ -7,6 +7,7 @@ import { notToon } from '../art/style/notToon';
 import { INK_COLOUR, INK_FAINTEST, INK_FOLD, INK_WEIGHT, INK_WIDTH_GLSL, LAID, COPIES_TOO_SMALL_FOR_INK, inkCopies, inkMetres, inkPartOf, inkShownOf, inkSmallest, inkView, laidOf, outlineStaysOn, isShadedOnly, noInkOf } from './inkLook';
 import { CULLS_ITSELF } from '../world/cullSquares';
 import { BEND_NORMAL, BEND_PARS, BEND_POSITION, bendUniforms, TUFT_LEAN } from './bladeBend';
+import { pictureOrigin, pictureSize, pictureSlot } from './pictureView';
 import { RainbowBand } from './rainbowBand';
 
 /**
@@ -44,6 +45,7 @@ type Kind = (typeof Kind)[keyof typeof Kind];
 
 const _sphere = /* @__PURE__ */ new Sphere();
 const _size = /* @__PURE__ */ new Vector2();
+const _origin = /* @__PURE__ */ new Vector2();
 const _clear = /* @__PURE__ */ new Color();
 
 export class InkPass {
@@ -51,13 +53,21 @@ export class InkPass {
   drawn = 0;
   /** Set by an effect that reads {@link depth}: far things are then kept in it, though their lines have faded. */
   keepFar = false;
-  private target: WebGLRenderTarget | null = null;
+  /**
+   * The hidden pictures: one for each view of the screen (`pictureView.ts`),
+   * each the size of its own view, so two of different sizes are not resized
+   * twice a frame. One view, or a picture drawn into a target, has only the
+   * first. The shaders are shared by them all.
+   */
+  private readonly targets: (WebGLRenderTarget | null)[] = [null];
+  /** Which of {@link targets} the picture being drawn is. */
+  private slot = 0;
   private readonly hidden = new Map<number, ShaderMaterial>();
   private readonly first: Mesh;
   private readonly lines: Mesh;
   private readonly composite = inkMaterial();
-  /** The same again for what is drawn as its outline alone. */
-  private ghosts: WebGLRenderTarget | null = null;
+  /** The same again for what is drawn as its outline alone: one for each view, as {@link targets}, made when a view first has such a thing. */
+  private readonly ghosts: (WebGLRenderTarget | null)[] = [null];
   private readonly ghostComposite = inkMaterial(true);
   private readonly ghostLines: Mesh;
   private readonly ghostItems: Item[] = [];
@@ -104,10 +114,14 @@ export class InkPass {
   }
 
   /** How far away every solid thing is, as the hidden picture has it: a depth buffer, `1` where there is only sky. Null before the first frame. */
-  get depth(): DepthTexture | null { return this.target?.depthTexture ?? null; }
+  get depth(): DepthTexture | null { return this.targets[this.slot]?.depthTexture ?? null; }
 
   /** The bytes the hidden picture holds. */
-  get bytes(): number { return [this.target, this.ghosts].reduce((sum, target) => sum + (target ? target.width * target.height * 8 : 0), 0); }
+  get bytes(): number {
+    let bytes = 0;
+    for (const target of [...this.targets, ...this.ghosts]) if (target) bytes += target.width * target.height * 8;
+    return bytes;
+  }
 
   /**
    * Draws `scene` with its lines. `backdrop` clears the screen for it, once the
@@ -117,11 +131,12 @@ export class InkPass {
    */
   render(renderer: WebGLRenderer, scene: Scene, camera: Camera, backdrop: () => void = () => undefined, behind: () => void = () => undefined): void {
     this.armed = camera;
+    this.slot = pictureSlot(renderer);
     this.backdrop = backdrop;
     this.behind = behind;
     if (this.root.parent !== scene) scene.add(this.root);
     this.root.visible = true;
-    this.rainbow.prepare(scene);
+    this.rainbow.prepare(scene, this.slot);
     try { renderer.render(scene, camera); } finally { this.armed = null; this.root.visible = false; }
   }
 
@@ -146,7 +161,7 @@ export class InkPass {
       for (const material of renderer.compile(list, camera, scene) ?? []) used.add(material);
     };
     // Compiled as they are drawn: into a target, which is another program from the screen's.
-    renderer.setRenderTarget(this.target ?? this.sized(1, 1));
+    renderer.setRenderTarget(this.targets[0] ?? this.sized(0, 1, 1));
     try {
       compile(this.rainbow.passes);
       for (const [mesh, hidden] of wanted.values()) {
@@ -175,9 +190,11 @@ export class InkPass {
     const reach = Math.min((metres * tall) / (INK_WEIGHT.least * INK_FAINTEST), fog?.far ?? 1e9);
     const smallest = inkSmallest(tall);
     const before = renderer.getRenderTarget();
-    if (before) _size.set(before.width, before.height);
-    else renderer.getDrawingBufferSize(_size);
-    const target = this.sized(_size.x, _size.y);
+    // As big as the picture: the target's, or this view's part of the screen.
+    pictureSize(renderer, _size);
+    pictureOrigin(renderer, _origin);
+    const slot = pictureSlot(renderer);
+    const target = this.sized(slot, _size.x, _size.y);
     const lists = renderer.renderLists.get(scene, 0);
     this.ghostItems.length = 0;
     for (const item of lists.transparent as unknown as Item[]) if (outlineStaysOn(item.material) && (item.object as Mesh).isMesh) this.ghostItems.push(item);
@@ -187,15 +204,24 @@ export class InkPass {
     renderer.setRenderTarget(target);
     renderer.setClearColor(0, 0);
     renderer.clear(true, true, false);
-    // Only part of the screen is being drawn on: only that part of this, and as much round it as a line looks across.
-    const part = !before && renderer.getScissorTest();
-    if (part) {
+    // Only part of the picture is being drawn on: only that part of this, and as much round it as a line looks across.
+    // The screen's scissor is in the canvas's pixels and this picture starts at its view's own corner.
+    if (!before && renderer.getScissorTest()) {
       renderer.getScissor(target.scissor).multiplyScalar(renderer.getPixelRatio());
-      const { x, y, z, w } = target.scissor;
-      const [left, foot] = [Math.max(0, Math.floor(x) - LINE_LOOKS), Math.max(0, Math.floor(y) - LINE_LOOKS)];
-      target.scissor.set(left, foot, Math.ceil(x + z) + LINE_LOOKS - left, Math.ceil(y + w) + LINE_LOOKS - foot);
-      target.scissorTest = true;
-      renderer.setRenderTarget(target);
+      const x = target.scissor.x - _origin.x;
+      // flat-ok: a scissor's corner in the canvas's pixels, not a height in the park.
+      const y = target.scissor.y - _origin.y;
+      const { z, w } = target.scissor;
+      const left = Math.max(0, Math.floor(x) - LINE_LOOKS);
+      const foot = Math.max(0, Math.floor(y) - LINE_LOOKS);
+      const right = Math.ceil(x + z) + LINE_LOOKS;
+      const top = Math.ceil(y + w) + LINE_LOOKS;
+      // A view among others is scissored to the whole of itself: all of this picture, then.
+      if (left > 0 || foot > 0 || right < _size.x || top < _size.y) {
+        target.scissor.set(left, foot, right - left, top - foot);
+        target.scissorTest = true;
+        renderer.setRenderTarget(target);
+      }
     }
     const view: View = { renderer, scene, camera, tall, reach, smallest };
     inkCopies.smallest = this.keepFar ? 0 : smallest;
@@ -207,14 +233,15 @@ export class InkPass {
     }
     inkCopies.smallest = 0;
     this.drawn = drawn;
-    this.rainbow.picture(renderer, scene, camera, _size, before ? 0 : renderer.getPixelRatio(), target.depthTexture!, (object, geometry, side) => this.material(object, geometry, side));
+    this.rainbow.picture(renderer, scene, camera, _size, before ? 0 : renderer.getPixelRatio(), target.depthTexture!, (object, geometry, side) => this.material(object, geometry, side), slot);
     const ghosts = this.ghostItems.length > 0;
+    // This view's own, as the first is: what hides her in one half is not in the other's.
+    let outlines = this.ghosts[slot] ?? null;
     if (ghosts) {
-      this.ghosts ??= hiddenTarget(_size.x, _size.y);
-      if (this.ghosts.width !== _size.x || this.ghosts.height !== _size.y) this.ghosts.setSize(_size.x, _size.y);
-      this.ghosts.scissor.copy(target.scissor);
-      this.ghosts.scissorTest = target.scissorTest;
-      renderer.setRenderTarget(this.ghosts);
+      outlines = this.sized(slot, _size.x, _size.y, this.ghosts);
+      outlines.scissor.copy(target.scissor);
+      outlines.scissorTest = target.scissorTest;
+      renderer.setRenderTarget(outlines);
       renderer.clear(true, true, false);
       for (const item of this.ghostItems) this.hide(item, view);
     }
@@ -223,7 +250,7 @@ export class InkPass {
     renderer.setClearColor(_clear, alpha);
     renderer.setRenderTarget(before);
 
-    for (const [{ uniforms: u }, of] of [[this.composite, target], [this.ghostComposite, this.ghosts ?? target]] as const) {
+    for (const [{ uniforms: u }, of] of [[this.composite, target], [this.ghostComposite, outlines ?? target]] as const) {
       u['hidden']!.value = of.texture;
       u['deep']!.value = of.depthTexture;
       (u['size']!.value as Vector2).copy(_size);
@@ -270,11 +297,13 @@ export class InkPass {
     return true;
   }
 
-  private sized(width: number, height: number): WebGLRenderTarget {
-    if (!this.target) {
-      this.target = hiddenTarget(width, height);
-    } else if (this.target.width !== width || this.target.height !== height) this.target.setSize(width, height);
-    return this.target;
+  private sized(slot: number, width: number, height: number, kept: (WebGLRenderTarget | null)[] = this.targets): WebGLRenderTarget {
+    let target = kept[slot] ?? null;
+    if (!target) {
+      target = hiddenTarget(width, height);
+      kept[slot] = target;
+    } else if (target.width !== width || target.height !== height) target.setSize(width, height);
+    return target;
   }
 
   /**
@@ -297,12 +326,14 @@ export class InkPass {
   rest(): void {
     this.rainbow.letGo();
     this.root.removeFromParent();
-    this.target?.depthTexture?.dispose();
-    this.target?.dispose();
-    this.target = null;
-    this.ghosts?.depthTexture?.dispose();
-    this.ghosts?.dispose();
-    this.ghosts = null;
+    for (const kept of [this.targets, this.ghosts]) {
+      for (let slot = 0; slot < kept.length; slot += 1) {
+        const target = kept[slot];
+        target?.depthTexture?.dispose();
+        target?.dispose();
+        kept[slot] = null;
+      }
+    }
   }
 
   dispose(): void {

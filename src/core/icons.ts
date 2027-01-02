@@ -135,6 +135,13 @@ const DRAWINGS = {
     line('M7.500 10v4M5.500 12h4', INK, 1.500) +
     dot(16, 10.800, 1.100) +
     dot(18.300, 12.800, 1.100),
+  keyboard:
+    box(2, 6, 20, 12.500, 2.500, SHINE) +
+    `<g stroke-width="1.100">${box(4.600, 8.600, 3, 2.600, 0.700, SKY)}${box(8.600, 8.600, 3, 2.600, 0.700, PINK)}${box(12.600, 8.600, 3, 2.600, 0.700, LEMON)}${box(16.600, 8.600, 3, 2.600, 0.700, MINT)}${box(6.500, 13, 11, 2.600, 0.900, LILAC)}</g>`,
+  mouse:
+    shape('M12 2.500c4 0 6.500 3 6.500 7v5c0 4-2.500 7-6.500 7s-6.500-3-6.500-7v-5c0-4 2.500-7 6.500-7z', SHINE) +
+    shape('M12 2.500c-4 0-6.500 3-6.500 7v1.500H12z', SKY) +
+    line('M5.500 11h13M12 2.500V11', INK, 1.300),
   retry: line('M19.500 12a7.500 7.500 0 1 1-2.300-5.400', INK, 2.800) + line('M19.500 12a7.500 7.500 0 1 1-2.300-5.400', SKY, 1.400) + shape('M20.500 2.500v6.300h-6.300z', SKY),
   bin:
     shape('M6 8.500h12l-1 12H7z', BLUE) +
@@ -563,6 +570,9 @@ export const CANVAS_ICON_PX = 128;
 export const drawingSvg = (drawing: string): string =>
   `<svg class="lgp-icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false" ` +
   `stroke="${INK}" stroke-width="${LINE}" stroke-linejoin="round" stroke-linecap="round">${drawing}</svg>`;
+
+/** One of the drawings as it is written, on the 24-unit grid, for a caller that frames it itself: a mouse cursor (`game/pointer/cursors.ts`). */
+export const iconDrawing = (name: IconName): string => DRAWINGS[name];
 
 const svgCache = new Map<IconName, string>();
 

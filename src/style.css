@@ -155,13 +155,41 @@ body {
 
 /* in the page: end */
 
+/* ============================================================ THE CURSORS
+   Jim, 1 January 2027: "We should never use the standard browser pointers,
+   but stylised ones ... drawn in our standard art style." Every cursor is a
+   drawing of `game/pointer/cursors.ts`, which gives each to the page as a
+   custom property: `--cursor-arrow`, `--cursor-press` (anything that can be
+   pressed), `--cursor-text`, `--cursor-grab`, `--cursor-grabbing`,
+   `--cursor-aim`, `--cursor-none`, and the park's own. A rule that wants one
+   writes `cursor: var(--cursor-press, pointer)`: the keyword is what shows in
+   a browser that will not take the picture, and nowhere else.
+
+   The arrow is the page's, and inherited. These are the elements a browser
+   gives a cursor of its own. */
+html {
+  cursor: var(--cursor-arrow, default);
+}
+
+:where(button, select, option, label, summary, input, [role='button']) {
+  cursor: inherit;
+}
+
+:where(a[href]) {
+  cursor: var(--cursor-press, pointer);
+}
+
+:where(input:not([type]), input[type='text'], input[type='search'], input[type='number'], textarea, [contenteditable='true']) {
+  cursor: var(--cursor-text, text);
+}
+
 /* The mouse is over something in the park you can use. Set by
    `world/Highlights.ts` at the exact moment it decides to draw the rainbow
    outline, so the cursor and the outline are one decision with two effects and
    cannot disagree. Never set for the keyboard/E-primed case — there is no
    cursor involved in that. */
 #game-canvas[data-hover='true'] {
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 /* ======================================================== THE HIGHLIGHT RULE
@@ -207,7 +235,7 @@ body {
     [aria-disabled='true'],
     [data-show='false']
   ):hover {
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 /* `[data-jumpscare-active='true']` is the Spooky House's jump-scare reflex
@@ -547,7 +575,7 @@ kbd {
   -webkit-tap-highlight-color: transparent;
   touch-action: none;
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -742,10 +770,12 @@ kbd {
 /* Somebody is talking to her: a press anywhere is for the next thing they say. */
 .keeper-talk {
   position: absolute;
-  inset: 0;
+  /* `--own-part-*`: with two players in a picture each, player one's own part of the screen (`game/hud/ownPart.ts`):
+     the other child's half, and her buttons in it, stay hers. */
+  inset: var(--own-part-top, 0px) var(--own-part-right, 0px) var(--own-part-bottom, 0px) var(--own-part-left, 0px);
   z-index: 20;
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .keeper-talk-next {
@@ -804,8 +834,10 @@ kbd {
 
 .park-pause {
   position: absolute;
-  top: calc(0.875rem + env(safe-area-inset-top));
-  right: calc(0.875rem + env(safe-area-inset-right));
+  /* `--own-corner-*`: with two players, the corner of player one's own part of the screen (`game/hud/PlayerHalves.ts`). */
+  top: calc(0.875rem + env(safe-area-inset-top) + var(--own-corner-top, 0px));
+  right: calc(0.875rem + env(safe-area-inset-right) + var(--own-corner-right, 0px));
+  border-color: var(--own-corner-colour, #fff);
   width: 3.5rem;
   height: 3.5rem;
 }
@@ -937,7 +969,7 @@ kbd {
 
 .shop-close {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   flex: none;
   width: 2.75rem;
   height: 2.75rem;
@@ -963,7 +995,7 @@ kbd {
 
 .shop-row {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   align-items: center;
   gap: 0.625rem;
@@ -993,7 +1025,7 @@ kbd {
 
 .shop-row[data-available='false'] {
   opacity: 0.5;
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
 }
 
 .shop-row:active {
@@ -1189,7 +1221,7 @@ kbd {
 /* in the page */
 .shop-buy {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1214,7 +1246,7 @@ kbd {
 
 .shop-buy:disabled {
   opacity: 0.55;
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
 }
 /* in the page: end */
 
@@ -1428,7 +1460,7 @@ kbd {
 .facepaint-close,
 .facepaint-washoff {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   flex: none;
   display: grid;
   place-items: center;
@@ -1458,7 +1490,7 @@ kbd {
 
 .facepaint-washoff:disabled {
   opacity: 0.45;
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
 }
 
 /* Held upright: the tray is a strip along the bottom — the designs in as few
@@ -1594,7 +1626,7 @@ kbd {
 
 .claw-touch[data-show='true'] {
   pointer-events: auto;
-  cursor: crosshair;
+  cursor: var(--cursor-aim, crosshair);
 }
 
 .claw-hud {
@@ -1714,6 +1746,27 @@ kbd {
   pointer-events: auto;
 }
 
+/* Two playing, in a half with a pause button in its top right corner
+   (`data-pause`: player one's always, another child's with the glass; see
+   `ui/playerPane.css`): her own way out of her claw game or her star show
+   sits under it, never on it. (Feeding time's is in `feedingHud.css`.) */
+.player-pane[data-pause='true'] :is(.claw-close, .star-show-close) {
+  top: calc(5rem + var(--pane-safe-top));
+}
+
+/* And the pause itself is the whole screen's, over each child's half and
+   over whatever she has open in it: the one rule for that is in
+   `ui/playerPane.css` (`:has(> .player-pane) > .park-pause`), which also
+   clears a curtain game's layer. */
+
+/* In the half of a child who is not player one the mouse does nothing to
+   her claw or her show's card (`ui/mouseIsHers.ts`), and its pointer says so. */
+.claw-touch[data-show='true'][data-mouse='out'],
+.claw-hud[data-mouse='out'] .claw-close .shop-close,
+.star-show[data-mouse='out'] :is(.star-show-btn, .shop-close) {
+  cursor: var(--cursor-none, not-allowed);
+}
+
 /* The planetarium's show (`world/planetarium/showHud.ts`): its words and
    buttons along the bottom, clear of the stars above them. */
 .star-show {
@@ -1768,7 +1821,7 @@ kbd {
 
 .star-show-btn {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   min-width: 6.5rem;
   min-height: 2.75rem;
   border-radius: 999px;
@@ -2201,7 +2254,7 @@ kbd {
    control in the game a child presses while watching the character, not it. */
 .stair-btn {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -2229,7 +2282,7 @@ kbd {
 
 .stair-btn[data-available='false'] {
   opacity: 0.38;
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
   box-shadow: none;
 }
 
@@ -2681,7 +2734,7 @@ kbd {
 
 .pill--dex {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   appearance: none;
   font-family: inherit;
   color: var(--lgp-ink);
@@ -3123,7 +3176,7 @@ kbd {
    celebration again without hunting for it. */
 .dex-star {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   flex: none;
   width: 2.75rem;
   height: 2.75rem;
@@ -3165,7 +3218,7 @@ kbd {
 .pill--pets {
   position: relative;
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   appearance: none;
   font-family: inherit;
   color: var(--lgp-ink);
@@ -3254,7 +3307,7 @@ kbd {
   min-height: 3rem;
   padding: 0.25rem 1rem 0.25rem 0.5rem;
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   font-family: inherit;
   font-size: var(--lgp-text-min);
   font-weight: 800;
@@ -3274,7 +3327,7 @@ kbd {
 
 .pill--map {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   appearance: none;
   font-family: inherit;
   color: var(--lgp-ink);
@@ -3364,8 +3417,15 @@ kbd {
     bottom var(--lgp-map-slide) var(--lgp-map-slide-curve);
 }
 
-body:has(.parkmap[data-open='true']) #app {
+body:has(.parkmap[data-open='true']:not([data-pane])) #app {
   inset: 0 50% 0 0;
+}
+
+/* Two players: each child's map is in her own half, divided again, where
+   `ParkMap.inPane` writes it; the game keeps the whole window, and the
+   pictures are laid out again round the map (`game/views/ViewLayout.ts`). */
+.parkmap[data-pane] {
+  transition: none;
 }
 
 @media (orientation: portrait) {
@@ -3381,7 +3441,7 @@ body:has(.parkmap[data-open='true']) #app {
     left: 0;
   }
 
-  body:has(.parkmap[data-open='true']) #app {
+  body:has(.parkmap[data-open='true']:not([data-pane])) #app {
     inset: 0 0 50% 0;
   }
 }
@@ -3402,7 +3462,7 @@ body:has(.parkmap[data-open='true']) #app {
 }
 
 .parkmap[data-open='true'][data-outlined='true'][data-focus='map'] .focus-ring,
-body:has(.parkmap[data-open='true'][data-outlined='true'][data-focus='game']) #app > .focus-ring {
+body:has(.parkmap[data-open='true'][data-outlined='true'][data-focus='game']:not([data-pane])) #app > .focus-ring {
   display: block;
 }
 
@@ -3468,7 +3528,7 @@ body:has(.parkmap[data-open='true'][data-outlined='true'][data-focus='game']) #a
 
 /* The use button is the map's while the map has the controls, so no chip in
    the game's half may claim it. */
-body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
+body:has(.parkmap[data-open='true'][data-focus='map']:not([data-pane])) .action-chip .use-key {
   display: none;
 }
 
@@ -3502,7 +3562,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   width: 100%;
   height: 100%;
   touch-action: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 /* The ✕, in the map's own top-right corner, clear of a notch. `.shop-close`
@@ -3554,9 +3614,12 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   container-type: inline-size;
 }
 
-/* Over a mini-game's own layer (z-index 40). */
+/* Over a mini-game's own layer (z-index 40). With two players, in the corner
+   of player one's own part of the screen (`game/hud/PlayerHalves.ts`). */
 .leave-x {
   z-index: 45;
+  top: calc(0.75rem + env(safe-area-inset-top) + var(--own-corner-top, 0px));
+  right: calc(0.75rem + env(safe-area-inset-right) + var(--own-corner-right, 0px));
 }
 
 /* A thumb need not hit the ✕ itself: the whole corner of the screen is it. */
@@ -3714,7 +3777,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .action-chip {
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   appearance: none;
   font-family: inherit;
   font-size: var(--lgp-text-min);
@@ -3752,6 +3815,12 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 }
 .action-chip-words > [data-unseen] {
   visibility: hidden;
+}
+
+/* Another child has it (`world/players/Busy.ts`): it only says so. */
+.action-chip[data-taken='true'] {
+  opacity: 0.6;
+  filter: grayscale(0.6);
 }
 
 .action-chip:active {
@@ -4000,7 +4069,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   color: var(--lgp-ink);
   font: inherit;
   font-weight: 800;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .charcreate-draw {
@@ -4018,7 +4087,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   color: var(--lgp-ink);
   font: inherit;
   font-weight: 800;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .charcreate-draw[hidden] {
@@ -4040,7 +4109,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .charcreate-swatch {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   width: 2.875rem;
   height: 2.875rem;
   border-radius: 999px;
@@ -4103,7 +4172,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   font: inherit;
   font-size: 1.375rem;
   font-weight: 800;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .charcreate-digit[aria-disabled='true'] {
@@ -4194,7 +4263,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   width: 8.5rem;
   height: 8.5rem;
   border-radius: 50%;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   touch-action: none;
   background-image:
     radial-gradient(circle, #fff 0%, rgba(255, 255, 255, 0) 100%),
@@ -4253,7 +4322,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   max-width: 14rem;
   height: 1.75rem;
   border-radius: 999px;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   touch-action: none;
   background: linear-gradient(to right, #000, var(--colourwheel-rich, #fff));
   border: 0.1875rem solid #fff;
@@ -4282,7 +4351,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .colourwheel-done {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   padding: 0.5rem 1.75rem;
   font-family: inherit;
   font-size: var(--lgp-text-min);
@@ -4334,7 +4403,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 
 .charcreate-style-btn {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4572,19 +4641,19 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
-  cursor: grab;
+  cursor: var(--cursor-grab, grab);
   -webkit-mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
   mask-image: linear-gradient(to right, transparent 0, #000 2rem, #000 calc(100% - 2rem), transparent 100%);
 }
 
 .option-carousel--dragging {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing, grabbing);
 }
 
 /* Every choice fits: a plain row, each once, centred — nothing goes on past
    the ends, so nothing fades there. */
 .option-carousel--fits {
-  cursor: default;
+  cursor: var(--cursor-arrow, default);
   -webkit-mask-image: none;
   mask-image: none;
 }
@@ -5160,6 +5229,28 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   }
 }
 
+/* Two players, side by side: a child's own half is taller than it is wide
+   whatever the page is, so her running order is the row along the top, as on
+   a phone held upright, and not a column over her own cart. */
+.player-pane[data-tall='true'] .mg-portrait-strip[data-layout='row'] {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  padding: calc(4.6rem + env(safe-area-inset-top)) 0.5rem 0;
+}
+
+.player-pane[data-tall='true'] .mg-portrait-strip[data-layout='row'] .mg-portrait-bank {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.4rem;
+}
+
+.player-pane[data-tall='true'] .mg-portrait-strip[data-layout='row'] .mg-portrait-item {
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
 /* ---------------------------------------------- water fight: wet portraits
    The bluish tint pouring down from the top of the head, plus a few drips
    clinging to the bottom rim — water fight's own reaction, appended to a
@@ -5719,13 +5810,26 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   color: var(--lgp-ink);
   font-family: var(--lgp-font);
   text-align: center;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   transition: transform 120ms ease;
 }
 
 .racehud-level:hover,
 .racehud-level:focus-visible {
   transform: scale(1.03);
+}
+
+/* Two players: the level a child's own stick or keys are on. Her use button
+   picks it, and its keycap sits on the button (hidden for a mouse, as every
+   keycap is). */
+.racehud-level[data-chosen='true'] {
+  transform: scale(1.06);
+  outline: 0.3rem solid var(--lgp-rainbow-5);
+  outline-offset: 0.1rem;
+}
+
+.racehud-level-key {
+  margin-left: 0.6rem;
 }
 
 .racehud-level strong {
@@ -6204,7 +6308,7 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
   border-radius: 999px;
   padding: 0.7rem 1.5rem;
   box-shadow: 0 0.35rem 0 rgba(120, 70, 40, 0.28), 0 0.7rem 1.4rem rgba(0, 0, 0, 0.25);
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
 }
 
 .journey-skip__button:active {
@@ -6743,16 +6847,46 @@ body:has(.parkmap[data-open='true'][data-focus='map']) .action-chip .use-key {
 }
 
 
-/* The "use it" keycap: E on a keyboard, a circled yellow Y on a controller
-   (`ui/useKey.ts`; `Game` keeps `<html data-input>` current). */
+/* The use-it keycap: E on a keyboard, a circled yellow Y on a controller,
+   and nothing for a mouse (`ui/useKey.ts`).
+
+   Which shows is said by the nearest thing above the keycap that has
+   `data-input`: the page for player one (`Game` keeps `<html data-input>`
+   current), and each player's own pane with two, so each half names its own
+   child's buttons. The answer comes down as custom properties, which are
+   inherited from the nearest ancestor that sets them: a selector on
+   `html[data-input]` could not tell a pane's keycaps from the page's. */
+[data-input='keyboard'] {
+  --hint-key: inline;
+  --hint-kb: inline;
+  --hint-pad: none;
+  --hint-cap-bg: initial;
+  --hint-cap-border: initial;
+  --hint-cap-padding: initial;
+}
+[data-input='gamepad'] {
+  --hint-key: inline;
+  --hint-kb: none;
+  --hint-pad: inline-flex;
+  --hint-cap-bg: transparent;
+  --hint-cap-border: 0;
+  --hint-cap-padding: 0;
+}
+/* A mouse: clicking is obvious enough, so no key is named at all. */
+[data-input='none'] {
+  --hint-key: none;
+}
+kbd.use-key {
+  display: var(--hint-key, inline);
+  background: var(--hint-cap-bg, #fff);
+  border-width: var(--hint-cap-border, 0.125rem 0.125rem 0.1875rem);
+  padding: var(--hint-cap-padding, 0.0625rem 0.375rem 0.125rem);
+}
+.use-key__kb {
+  display: var(--hint-kb, inline);
+}
 .use-key__pad {
-  display: none;
-}
-html[data-input='gamepad'] .use-key__kb {
-  display: none;
-}
-html[data-input='gamepad'] .use-key__pad {
-  display: inline-flex;
+  display: var(--hint-pad, none);
   align-items: center;
   justify-content: center;
   width: 1.5em;
@@ -6765,24 +6899,19 @@ html[data-input='gamepad'] .use-key__pad {
   line-height: 1;
 }
 /* Standard pad colours: Y yellow (above), X blue. */
-html[data-input='gamepad'] .use-key__pad--x {
+.use-key__pad--x {
   background: #4f8fe8;
   color: #fff;
   border-color: #2f64b4;
 }
 /* Start is a word, not a letter: a pill rather than a circle. */
-html[data-input='gamepad'] .use-key__pad--start {
+.use-key__pad--start {
   width: auto;
   padding: 0 0.6em;
   border-radius: 999px;
   background: #8a7a9a;
   color: #fff;
   border-color: #5e4f70;
-}
-html[data-input='gamepad'] kbd.use-key {
-  background: transparent;
-  border: 0;
-  padding: 0;
 }
 
 /* ---------------------------------------------------------------- a selfie
@@ -6853,7 +6982,7 @@ html[data-input='gamepad'] kbd.use-key {
 
 .selfie-button {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6949,7 +7078,7 @@ html[data-input='gamepad'] kbd.use-key {
   border-radius: 999px;
   background: #000;
   box-shadow: 0 0 0 0.125rem rgba(0, 0, 0, 0.55);
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   pointer-events: auto;
   touch-action: none;
 }

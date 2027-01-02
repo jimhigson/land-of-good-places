@@ -1,7 +1,8 @@
 import { Group, PerspectiveCamera, Vector3, type Object3D } from 'three';
 import type { ClothesChoice } from '../state';
 import type { CompanionSeat, Player, RideHolder } from '../entities/Player';
-import { CharacterCreation } from './CharacterCreation';
+import type { ActorScreen } from '../world/players';
+import { CharacterCreation, type WardrobeOwner } from './CharacterCreation';
 import { PreviewStage } from './characterCreationPreview';
 import { COMPANION_SIDE } from './StepOut';
 
@@ -23,6 +24,16 @@ export interface DressingSpot {
 export interface DressUpOptions {
   /** Where the buttons go: the game's UI layer. */
   readonly uiRoot: HTMLElement;
+  /**
+   * Her own part of a shared screen, with two players; not given with one.
+   * Given, the buttons go in her pane and {@link DressUpScene.camera} has her
+   * picture through her own screen's claim for as long as she is dressed
+   * ({@link DressUpScene.inHerHalf}): the caller sweeps nothing, and the other
+   * child is drawn and plays on. It took the whole screen (watched, 1 Jan 2027).
+   */
+  readonly screen?: ActorScreen | null;
+  /** A child who is not player one: her own saved character and her own buttons (`CharacterCreation`'s `hers`). */
+  readonly hers?: WardrobeOwner;
   /** What she is stood in: the scene the park is drawn from. */
   readonly world: Object3D;
   readonly player: Player;
@@ -94,6 +105,10 @@ export class DressUpScene {
   private released = false;
   private taken = false;
   private disposed = false;
+  /** Where the buttons are: the page, or her own pane of a shared screen. */
+  private readonly within: HTMLElement;
+  /** Gives her picture back, while this has it through her own screen (two players). */
+  private letGoCamera: (() => void) | null = null;
 
   private readonly options: DressUpOptions;
 
@@ -109,7 +124,7 @@ export class DressUpScene {
     // Held, like the keychain rack's picker holds her: not walking, and the
     // park's buttons, the joystick and the menu put away while she chooses
     // (`Game.uiOwnsTheScreen` reads `riding`). Anything that must have her
-    // back — the next-day button, `check:exits` — lets go through "All done!".
+    // back (`Player.letGo`: `check:exits`) lets go through "All done!".
     this.holder = {
       holding: 'her wardrobe',
       letGo: () => {
@@ -129,9 +144,12 @@ export class DressUpScene {
     player.model.root.visible = false;
     player.label.sprite.removeFromParent();
 
-    this.creation = new CharacterCreation(options.uiRoot, {
+    this.within = options.screen ? options.screen.overlay() : options.uiRoot;
+    if (options.screen) this.letGoCamera = options.screen.claimCamera({ camera: this.camera });
+    this.creation = new CharacterCreation(this.within, {
       mode: 'wardrobe',
       stage: this.stage,
+      ...(options.hers ? { hers: options.hers } : {}),
       onComplete: (choice) => options.onDone(choice, this.taken),
     });
   }
@@ -143,8 +161,9 @@ export class DressUpScene {
   update(dt: number): void {
     if (this.disposed) return;
     this.stage.tick(dt);
-    const width = Math.max(1, window.innerWidth);
-    const height = Math.max(1, window.innerHeight);
+    // The picture's own size: her half, when it is in one.
+    const width = Math.max(1, this.letGoCamera ? this.within.clientWidth : window.innerWidth);
+    const height = Math.max(1, this.letGoCamera ? this.within.clientHeight : window.innerHeight);
     const aspect = width / height;
     if (this.camera.aspect !== aspect) {
       this.camera.aspect = aspect;
@@ -169,6 +188,11 @@ export class DressUpScene {
     seat.facing = this.options.spot.facing;
     this.anchor.getWorldQuaternion(seat.turn);
     return true;
+  }
+
+  /** True when her picture is this one's through her own screen ({@link DressUpOptions.screen}): nothing is swept in or out. */
+  get inHerHalf(): boolean {
+    return this.options.screen != null;
   }
 
   /** "All done!", from a key: Escape, or a pad's B. */
@@ -197,6 +221,8 @@ export class DressUpScene {
     if (this.disposed) return;
     this.release();
     this.disposed = true;
+    this.letGoCamera?.();
+    this.letGoCamera = null;
     this.stage.dispose();
     this.anchor.removeFromParent();
   }

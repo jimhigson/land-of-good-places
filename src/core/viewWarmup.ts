@@ -344,7 +344,7 @@ export class ViewWarmup {
    * the GPU process builds them side by side while this thread carries on,
    * and {@link step} asks — without blocking — whether they are done.
    *
-   * Called once per pass the frame draws (`Game.warmPasses`): the park's,
+   * Called once per pass the frame draws (`game/render/warmPasses.ts`): the park's,
    * and the ferris car's second pass on its own layer, whose lights differ.
    */
   add(scene: Scene, camera: Camera, reach?: WarmReach | 'whole'): void {

@@ -16,6 +16,8 @@ import type { Glow } from '../BulbLight';
 import { SpeechBubble } from '../../ui/SpeechBubble';
 import { KEEB_HOUSE_ARCH_FRONT_Z, KEEB_HOUSE_HALL_Z, KEEB_HOUSE_WINDOW_LIGHT } from './dimensions';
 import { keebKerbShaders } from './standIn';
+import type { ParkPlayers } from '../players';
+import { KEEB_KERB_PET } from '../building/shops/keebKerbPet';
 
 /**
  * **Keeb-Kerb at his own front door** (Jim, 26 Dec 2026: *"On finding it,
@@ -82,6 +84,7 @@ export class KeebHouseHost {
   private readonly bubble = new SpeechBubble({ id: 'keeb-house-asks', item: 'keeb-kerb', kind: 'speech' }, PALETTE.markerPink, { overScenery: true });
   private readonly local = new Vector3();
   private her: Player | null = null;
+  private players: ParkPlayers | null = null;
   private pet: Host | null = null;
   private solid: Mover | null = null;
   private readonly physics: Physics;
@@ -126,6 +129,25 @@ export class KeebHouseHost {
     this.her = player;
   }
 
+  /** The park's list of players: he comes out for whichever child is nearest his door, and any child's own Keeb-Kerb asks her in. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+  }
+
+  /**
+   * A child after player one's own Keeb-Kerb, out behind her, if she has one:
+   * player one's is {@link hers}, which the game sets. No turn with one player.
+   */
+  private anothers(): Readonly<Vector3> | null {
+    const all = this.players?.all;
+    if (!all) return null;
+    for (let i = 1; i < all.length; i += 1) {
+      const pet = all[i]!.parade?.companions.find((one) => one.itemId === KEEB_KERB_PET.id && one.placed && !one.waiting);
+      if (pet) return pet.root.position;
+    }
+    return null;
+  }
+
   /** `/keeb-house`: on the doormat, looking at the door. */
   requestStand(): boolean {
     const player = this.her;
@@ -135,12 +157,15 @@ export class KeebHouseHost {
     return true;
   }
 
-  update({ dt, elapsed, playerPosition }: FrameContext): void {
+  update(context: FrameContext): void {
+    const { dt, elapsed } = context;
     this.follow();
+    // Whichever child playing is nearest his door; player one, with one player.
+    const playerPosition = (this.players?.shared ? this.players.nearest(this.root.position.x, this.root.position.z)?.player.position : null) ?? context.playerPosition;
     const away = this.root.position.distanceTo(playerPosition);
     if (away < FETCH_WITHIN) this.fetch();
     this.near = away < (this.near ? GO_IN_BEYOND : COME_OUT_WITHIN);
-    const hers = this.hers();
+    const hers = this.hers() ?? this.anothers();
 
     const pet = this.pet;
     // The door waits for him, and shuts once he is back in.

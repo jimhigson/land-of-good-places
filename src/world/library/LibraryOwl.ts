@@ -5,6 +5,9 @@ import { PALETTE } from '../../core/palette';
 import { BUILDING_STEP_UP } from '../../core/constants';
 import type { IsoCamera } from '../../core/IsoCamera';
 import { gameStore } from '../../state';
+
+/** The store of a child the owl talks to: her card and what she has read. */
+type OwlsReader = Pick<typeof gameStore, 'get' | 'grantKeepsakeOnce'>;
 import type { Player } from '../../entities/Player';
 import type { Mover, Physics } from '../../physics/Physics';
 import type { InteriorControls } from '../building/Building';
@@ -888,10 +891,19 @@ export class LibraryOwl {
    * her bubble then anyway (the label manager's rule 1), so no chip she is
    * showing ever lies.
    */
-  talk(player: Player): void {
+  talk(player: Player, store: OwlsReader = gameStore): void {
     if (this.midScript) return;
-    if (hasLibraryCard(gameStore.get())) this.hello();
+    // Her own card and her own reading: the child at the desk.
+    this.reader = store;
+    if (hasLibraryCard(store.get())) this.hello();
     else this.giveCard(player);
+  }
+  /** Whose reading the recommendation is for: the store of the child who last talked to her. Player one's until another does. */
+  private reader: OwlsReader = gameStore;
+
+  /** The book she is recommending to player one, or null: the one her camera glances at (`bookGlance.ts`). Another child's is not player one's to be shown. */
+  get glanceBookId(): string | null {
+    return this.reader === gameStore ? this.recommendedId : null;
   }
 
   /**
@@ -903,7 +915,7 @@ export class LibraryOwl {
    * hotel's check-in is the precedent.
    */
   private giveCard(player: Player): void {
-    giveLibraryCard();
+    giveLibraryCard(this.reader);
     player.model.setExpression('happy');
     this.say(LIBRARY_LINES.owl.card, LIBRARY_LINES.owl.cardCheerAt, false);
   }
@@ -931,7 +943,7 @@ export class LibraryOwl {
    * and points her at story time instead.
    */
   private hello(): void {
-    const pick = recommendFor(gameStore.get());
+    const pick = recommendFor(this.reader.get());
     if (!pick) {
       this.say(LIBRARY_LINES.owl.allRead, -1, false);
       return;
@@ -1089,7 +1101,7 @@ export class LibraryOwl {
    * means "selected" and nothing else.
    */
   private glow(dt: number, elapsed: number): void {
-    if (this.recommendedId !== null && isBookRead(gameStore.get(), this.recommendedId)) this.recommendedId = null;
+    if (this.recommendedId !== null && isBookRead(this.reader.get(), this.recommendedId)) this.recommendedId = null;
     const wanted = this.recommendedId;
     if (this.glowingId !== wanted) {
       const was = this.shelfBooks.find((placed) => placed.book.id === this.glowingId);

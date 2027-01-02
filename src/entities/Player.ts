@@ -50,7 +50,7 @@ import { NameLabel } from '../ui/NameLabel';
 import type { LabelView, ScreenRect } from '../ui/LabelManager';
 import { minTextPx, safeTopPx } from '../core/uiScale';
 import { CharacterBody } from '../physics/CharacterBody';
-import { gameStore, type PlayerState } from '../state';
+import { gameStore, type CharacterStore, type PlayerState } from '../state';
 import { BARE_SPACE, putDown, type PutDown, type PutDownSpace, type RideExit } from '../world/dismount';
 import type { WornHat } from './WornHat';
 import type { WornJetpack } from './WornJetpack';
@@ -453,8 +453,8 @@ const _restVertex = /* @__PURE__ */ new Vector3();
  * Required by {@link Player.beginRide}, for the reason {@link RideExit} is
  * required by {@link Player.endRide}: a ride that can take a child must be able
  * to say how she gets off, and say it to anybody who asks, not only to its own
- * finish line. The "Next day" button asks — from a ride, a seat, a nap, a
- * cinematic — and so does `check:exits`, which enters and leaves every one.
+ * finish line. `check:exits` asks — of a ride, a seat, a nap, a cinematic —
+ * entering and leaving every one; nothing a child can press does.
  */
 export interface RideHolder {
   /** What has her, in a few words, for a failure message: "the train", "a breakfast chair". */
@@ -953,10 +953,13 @@ export class Player implements GameSystem {
   private readonly body: CharacterBody;
   /** Where the body last put her: anything else that moved her since is a teleport the body is told of. */
   private readonly bodyAt = new Vector3(Number.NaN, 0, 0);
+  /** Whose character this is: the store her look and her name are read from. Player one's unless another child's is handed in. */
+  private readonly store: CharacterStore;
 
-  constructor(physics: Physics, camera: IsoCamera, spawn: Vector3) {
+  constructor(physics: Physics, camera: IsoCamera, spawn: Vector3, store: CharacterStore = gameStore) {
     this.physics = physics;
     this.camera = camera;
+    this.store = store;
     this.body = new CharacterBody(physics, { radius: PLAYER_RADIUS, height: KID_HEIGHT }, 'player');
     // A thumb steers her: what she walks into, she slides along.
     this.body.slideAssist = true;
@@ -966,7 +969,7 @@ export class Player implements GameSystem {
     };
     this.group.name = 'player';
 
-    const playerState = gameStore.get().player;
+    const playerState = store.get().player;
     this.model = this.buildModel(playerState);
     // One blink clock, shared with every other face in the game.
     this.eating = new Eating(() => this.model);
@@ -1120,6 +1123,28 @@ export class Player implements GameSystem {
   /** The iris is held shut over her: `Game` says, every frame. */
   behindCover = false;
   private justCarried = false;
+
+  /**
+   * **She has gone inside something the park cannot see into**: a booth's
+   * curtain game with two players, where the park goes on for the other
+   * child (`game/stalls/booths.ts`). She is not drawn, not solid and not
+   * moved, and comes out where she went in. Anything that counts who is
+   * standing in the park (the crowd) may ask this as it asks `riding`.
+   * Never set with one player: the park stands still for her game.
+   */
+  get away(): boolean {
+    return this.awayFlag;
+  }
+
+  setAway(away: boolean): void {
+    if (away === this.awayFlag) return;
+    this.awayFlag = away;
+    this.group.visible = !away;
+    // Out of everybody's way; stood again where she is by her next update (`syncBody`).
+    if (away) this.body.setEnabled(false);
+  }
+
+  private awayFlag = false;
 
   /**
    * **Into another space without breaking her stride** — over the castle's
@@ -1685,8 +1710,9 @@ export class Player implements GameSystem {
   }
 
   /**
-   * **Give her back from whatever has her, now** — the "Next day" button's
-   * first step, and `check:exits`' way off every ride. Asks the holder to let
+   * **Give her back from whatever has her, now** — `check:exits`' way off
+   * every ride, and the other checks' and tests' way to start from her own two
+   * feet; the game itself never calls it. Asks the holder to let
    * go through its own exit; a holder that leaves her riding is a bug, said out
    * loud, and she is put down where she is through {@link endRide}'s own rule
    * rather than left a statue.
@@ -1888,6 +1914,7 @@ export class Player implements GameSystem {
     // the spot she was carried to, not from wherever she got to in the dark.
     if (!this.behindCover) this.justCarried = false;
     if (this.justCarried && !this.ridingFlag) return;
+    if (this.awayFlag) return;
 
     const { dt } = context;
     this.advanceGettingUp(dt);
@@ -2149,9 +2176,9 @@ export class Player implements GameSystem {
 
   /** Renames the character and rebuilds the floating label. */
   setName(name: string): void {
-    gameStore.setPlayerName(name);
-    this.label.setName(gameStore.get().player.name);
-    this.model.setShirtName(gameStore.get().player.name);
+    this.store.setPlayerName(name);
+    this.label.setName(this.store.get().player.name);
+    this.model.setShirtName(this.store.get().player.name);
   }
 
   /**

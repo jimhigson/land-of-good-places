@@ -2,12 +2,16 @@ import type { Camera, WebGLRenderer } from 'three';
 import { renderInked } from '../core/inkPass';
 import type { Engine } from '../core/Engine';
 import type { ViewWarmup } from '../core/viewWarmup';
-import type { InputSystem } from '../core/input';
+import type { PlayerControls } from '../core/input';
 import { PALETTE } from '../core/palette';
 import { Transition } from './Transition';
 import { MiniGameOverlay } from './overlay';
 import type { StallInstance } from './stalls';
+import { HOLD_TO_GO, hintWords } from './hintWords';
 import type { MiniGame, MiniGameInput, MiniGameResult, StallDefinition } from './types';
+import type { PlayerHands } from '../core/input/heldStick';
+import type { Screens } from '../core/input/Screens';
+import type { CharacterStore } from '../state/store';
 
 /**
  * All the host needs to run a game: its id, its curtain colour and its
@@ -68,7 +72,7 @@ type Phase =
 
 export interface MiniGameHostOptions {
   readonly engine: Engine;
-  readonly input: InputSystem;
+  readonly input: PlayerControls;
   /** Where the mini-game's DOM layer is appended. The park's `#ui-root`. */
   readonly uiRoot: HTMLElement;
   readonly stalls: readonly StallInstance[];
@@ -76,16 +80,47 @@ export interface MiniGameHostOptions {
   readonly touch: boolean;
   /** Called when a game closes, with what happened. */
   readonly onResult?: (result: MiniGameResult) => void;
+  /**
+   * **Whose games these are and where on the screen they go**, with two
+   * players: each child has a host of her own, in her own half, from her own
+   * controls, while the other plays on. Not given with one player: the whole
+   * screen, the page, and player one's saved character, as ever.
+   */
+  readonly place?: HostPlace;
+}
+
+/** One child's part of the screen and her own things, as her mini-games find them ({@link MiniGameHostOptions.place}). */
+export interface HostPlace {
+  /** Her picture's size, CSS pixels: her half while the screen is shared out, all of it otherwise. Asked every frame. */
+  size(): { readonly width: number; readonly height: number };
+  /** Where her game's DOM layer goes: her own pane. */
+  overlay(): HTMLElement;
+  /** What the park's HUD is put away on while she plays: her own pane, or the page's body for a child whose HUD is the page's. */
+  hud(): HTMLElement;
+  /** Her own saved character: how she looks in a game, what she wins, her best score. */
+  store(): CharacterStore;
+  /** What moves about a game's own buttons from her controls (`ActorScreen.buttons`). */
+  buttons(): Screens;
+  /** What she plays with, for the words on the hold pad: a key is named only to a child at the keyboard. */
+  hint(): 'keyboard' | 'gamepad' | 'none';
+  /** Which of the machine's controls are hers, for a game that reads them itself. */
+  hands(): PlayerHands;
+  /** The real pause is on: the only thing that stops both children, and her game with them. */
+  paused?(): boolean;
 }
 
 export class MiniGameHost {
   readonly name = 'miniGames';
 
   private readonly engine: Engine;
-  private readonly input: InputSystem;
+  private readonly input: PlayerControls;
   private readonly stalls: readonly StallInstance[];
   private readonly touch: boolean;
   private readonly onResult: ((result: MiniGameResult) => void) | undefined;
+  /** {@link MiniGameHostOptions.place}. Player one's host is given hers when a second child joins (`game/stalls/booths.ts`). */
+  place: HostPlace | undefined;
+  /** The size the game and its curtain were last laid out for, as `width x height`: a half changes shape without the window doing so. */
+  private sizedFor = '';
 
   private readonly overlay: MiniGameOverlay;
   private readonly transition = new Transition();
@@ -123,15 +158,33 @@ export class MiniGameHost {
     this.stalls = options.stalls;
     this.touch = options.touch;
     this.onResult = options.onResult;
+    this.place = options.place;
 
     this.overlay = new MiniGameOverlay(options.uiRoot);
     this.overlay.setHoldLabel(this.touch ? 'HOLD anywhere to go!' : 'HOLD Space to go!');
     this.transition.snap('opening');
 
-    this.detachResize = this.engine.onResize((width, height) => {
-      this.transition.setAspect(width / Math.max(1, height));
-      this.game?.resize(width, height);
-    });
+    this.detachResize = this.engine.onResize(() => this.fit(true));
+  }
+
+  /** How big her picture is: the whole canvas, or her own part of it ({@link HostPlace.size}). */
+  private get size(): { readonly width: number; readonly height: number } {
+    return this.place?.size() ?? this.engine;
+  }
+
+  /** The curtain and the game laid out for her picture as it is now: when the window changes, and when her half does. */
+  private fit(always = false): void {
+    const { width, height } = this.size;
+    const key = `${width}x${height}`;
+    if (!always && key === this.sizedFor) return;
+    this.sizedFor = key;
+    this.transition.setAspect(width / Math.max(1, height));
+    this.game?.resize(width, height);
+  }
+
+  /** The stall whose game she is in, from the curtain closing to its opening on the park again; null while she is in none. */
+  get playing(): string | null {
+    return this.phase === 'idle' || this.phase === 'back' ? null : (this.pending?.definition.id ?? null);
   }
 
   /**
@@ -157,6 +210,11 @@ export class MiniGameHost {
   warm(warmup: ViewWarmup): void {
     const game = this.game;
     if (game) warmup.add(game.scene, game.camera, 'whole');
+  }
+
+  /** She is behind the curtain: from its shutting over the park to its opening on the park again. */
+  get inside(): boolean {
+    return this.phase === 'loading' || this.phase === 'play' || this.phase === 'out';
   }
 
   /** True while the mini-game is what the screen is showing, not the park. */
@@ -220,25 +278,6 @@ export class MiniGameHost {
   }
 
   /**
-   * **Put the game away now** — no curtain, no result — for the "Next day"
-   * button, which takes her somewhere else behind its own iris. A no-op when
-   * nothing is open. The park is unfrozen from the next frame.
-   */
-  abandon(): void {
-    if (this.phase === 'idle') return;
-    this.revealing = false;
-    this.game?.dispose();
-    this.game = null;
-    this.forgetLoad();
-    this.overlay.setShown(false);
-    this.overlay.clearContent();
-    this.pending = null;
-    this.pendingResult = null;
-    this.phase = 'idle';
-    this.transition.snap('opening');
-  }
-
-  /**
    * Advances the framework.
    *
    * Takes the loop's real `dt` rather than the frame context's, because the
@@ -251,6 +290,10 @@ export class MiniGameHost {
    * there is nothing left here that needs to know where the player is standing.
    */
   update(dt: number): void {
+    // Two players, and the real pause is on: her game stands still with the park and the other child.
+    if (this.place?.paused?.()) return;
+    // Her half is not the window: it changes shape as the screen is shared out, with no resize to say so.
+    if (this.place && this.phase !== 'idle') this.fit();
     switch (this.phase) {
       case 'idle':
         return;
@@ -373,8 +416,14 @@ export class MiniGameHost {
     this.pendingResult = null;
     this.forgetLoad();
     const factory = stall.definition.create;
+    const { place } = this;
+    if (place) {
+      // Into her own part of the screen, with the words for what she plays with.
+      this.overlay.mount(place.overlay(), place.hud());
+      this.overlay.setHoldLabel(hintWords({ touch: this.touch, hint: place.hint }, HOLD_TO_GO));
+    }
     if (factory) {
-      const load = Promise.resolve().then(factory);
+      const load = Promise.resolve().then(() => factory(place?.store()));
       this.loadingGame = load;
       load.then(
         (game) => {
@@ -392,7 +441,7 @@ export class MiniGameHost {
       );
     }
     this.phase = 'in';
-    this.transition.setAspect(this.engine.aspect);
+    this.fit(true);
     this.transition.play('closing', stall.definition.accent);
   }
 
@@ -430,8 +479,9 @@ export class MiniGameHost {
         // as the player also quits, say) must not fire two exits.
         if (!this.pendingResult) this.pendingResult = result;
       },
+      ...(this.place && { store: this.place.store(), buttons: this.place.buttons(), hands: this.place.hands(), hint: this.place.hint }),
     });
-    game.resize(this.engine.width, this.engine.height);
+    game.resize(this.size.width, this.size.height);
 
     this.game = game;
     this.gameElapsed = 0;

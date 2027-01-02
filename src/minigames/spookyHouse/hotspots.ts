@@ -62,7 +62,7 @@ export function createHotspot(
   el.style.pointerEvents = 'auto';
   el.style.touchAction = 'none';
   el.style.setProperty('-webkit-tap-highlight-color', 'transparent');
-  el.style.cursor = 'pointer';
+  el.style.cursor = 'var(--cursor-press, pointer)';
   // A soft flash on press — just enough feedback that a tap "landed" without
   // drawing a permanent target reticle over the face.
   el.style.transition = 'background 90ms ease, transform 90ms ease';

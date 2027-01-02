@@ -5,15 +5,17 @@ import {
   SELFIES,
   gameStore,
   secretProgressLabel,
+  type CharacterStore,
   type CuteCategory,
   type FlowerColour,
   type GameState,
 } from '../state';
 import { DEX_ITEMS } from '../world/building/shops/catalogue';
 import { isTouchDevice } from '../core/device';
+import { OverlayPause } from '../core/overlayPause';
 import { dexKeyHtml, useKeyHtml } from './useKey';
 import { ART } from '../art/style/artPalette';
-import { saveFlags } from '../state/flags';
+import { saveFlags, type SaveFlags } from '../state/flags';
 import { BOOKS, PICTURE_BOOKS, bookCollectionId } from '../world/library/books';
 import { everyPictureBookRead } from '../world/library/readBooks';
 import type { DexShelfView, ShelfCubbySpec, ShelfProbe, ShelfSectionSpec } from './DexShelfView';
@@ -184,6 +186,18 @@ interface Cubby {
   readonly entry: ShelfEntry;
 }
 
+/** Whose Cute-o-dex: a second child's own. Everything absent is player one's. */
+export interface DexOwner {
+  /** Her saved character's store: what she has found, wears and holds. */
+  readonly store?: CharacterStore;
+  /** Her own prizes' once-only flags. */
+  readonly flags?: SaveFlags;
+  /** It has her own half and never stops the park ({@link CuteODex.inHalf}). */
+  readonly half?: boolean;
+  /** The keyboard is hers, so its own keys for the book are. */
+  readonly keys?: boolean;
+}
+
 export class CuteODex {
   /** The menu's Cute-o-dex pill. `Hud.mountDexPill` puts it where the backpack used to be. */
   readonly pill: HTMLButtonElement;
@@ -210,18 +224,25 @@ export class CuteODex {
   private readonly prizes = new Map<PrizeCopy, DexPrize>();
   /** One is being fetched, and has the screen already. */
   private prizeComes = false;
-  private readonly prizeContainer: HTMLElement;
+  private prizeContainer: HTMLElement;
   private readonly unsubscribe: () => void;
   /** The library's reader, once `Game` has built it. */
   private reader: DexBookReader | null = null;
 
   private open = false;
-  /** True when we are the reason the park is paused — see `Shopping.setPaused`. */
-  private pausedByUs = false;
+  /** The park stands still while the book is open, and whether that pause is ours (`core/overlayPause.ts`). */
+  private readonly pause = new OverlayPause();
   /** Guards the automatic celebration so it only ever fires once per browser. */
-  private prizeAutoShown = saveFlags.dexPrizeSeen;
+  private prizeAutoShown: boolean;
   /** The same guard for the book prize. */
-  private bookPrizeAutoShown = saveFlags.bookPrizeSeen;
+  private bookPrizeAutoShown: boolean;
+  /** Whose book it is: player one's, unless a second child's own is given ({@link DexOwner}). */
+  private readonly store: CharacterStore;
+  private readonly flags: SaveFlags;
+  /** The keyboard's own keys for it (C, the page keys, any key while a thing is up front) are this child's: false where the keyboard is the other child's. */
+  private keys = true;
+  /** It has one child's half and not the screen ({@link inHalf}): the park plays on for the other child. */
+  private half = false;
 
   /** The cubbies as last drawn, in shelf order. */
   private cubbies: Cubby[] = [];
@@ -243,7 +264,16 @@ export class CuteODex {
   private nextFlightAt = 0;
   private readonly stopListening: () => void;
 
-  constructor(container: HTMLElement) {
+  /**
+   * `owner`: whose book, for a second child's own (`game/menus/PlayerMenus.ts`):
+   * her store, her prizes' flags, in her own half. Player one's without it.
+   */
+  constructor(container: HTMLElement, owner: DexOwner = {}) {
+    this.store = owner.store ?? gameStore;
+    this.flags = owner.flags ?? saveFlags;
+    this.prizeAutoShown = this.flags.dexPrizeSeen;
+    this.bookPrizeAutoShown = this.flags.bookPrizeSeen;
+    if (owner.half) this.inHalf(null, owner.keys ?? false);
     // The headings' and secrets' drawings, decoded now, behind the loading cover, so the shelf has them the moment it paints.
     warmIcons([...SECTIONS.map((section) => section.glyph), KEEPSAKES.glyph, 'star', ...[...SECRETS, ...SELFIES].map(({ icon }) => icon)], CANVAS_ICON_PX);
     // --- the menu pill ----------------------------------------------------
@@ -297,7 +327,7 @@ export class CuteODex {
     this.starButton.innerHTML = iconSvg('star');
     this.starButton.addEventListener('click', () => {
       this.starButton.blur();
-      this.burst('dex', this.paradeItems(gameStore.get()));
+      this.burst('dex', this.paradeItems(this.store.get()));
     });
 
     const close = document.createElement('button');
@@ -340,17 +370,32 @@ export class CuteODex {
     this.prizeContainer = container;
 
     window.addEventListener('keydown', this.onKeyDown);
-    this.unsubscribe = gameStore.subscribe((state) => this.render(state));
-    const stopFinds = gameStore.onCollect((id) => {
+    this.unsubscribe = this.store.subscribe((state) => this.render(state));
+    const stopFinds = this.store.onCollect((id) => {
       this.flights.push({ id, fresh: true });
     });
-    const stopAgains = gameStore.onAgain((id) => {
+    const stopAgains = this.store.onAgain((id) => {
       this.flights.push({ id, fresh: false });
     });
     this.stopListening = () => {
       stopFinds();
       stopAgains();
     };
+  }
+
+  /**
+   * **With two players it has its own child's half, not the screen**, and
+   * never stops the park: a menu one child opens never stops the other (Jim,
+   * 1 Jan 2027). `container`: her pane, for player one's book, which was
+   * made before she had one; null to leave it where it was built. `keys`:
+   * the keyboard is hers.
+   */
+  inHalf(container: HTMLElement | null, keys: boolean): void {
+    this.half = true;
+    this.keys = keys;
+    if (!container) return;
+    container.append(this.root);
+    this.prizeContainer = container;
   }
 
   /** Something is waiting to fly to the button. */
@@ -411,7 +456,7 @@ export class CuteODex {
       this.sparkle(layer, x + dx, y + dy, to.width);
       this.airborne -= 1;
       // Counted now, and the book may be full.
-      this.render(gameStore.get());
+      this.render(this.store.get());
     };
   }
 
@@ -470,8 +515,8 @@ export class CuteODex {
         if (this.disposed) return;
         const copy = which === 'dex' ? DEX_PRIZE_COPY : which === 'book' ? BOOK_PRIZE_COPY : which;
         let prize = this.prizes.get(copy);
-        if (!prize) this.prizes.set(copy, (prize = new DexPrize(this.prizeContainer, copy, () => this.refresh())));
-        prize.show(items, gameStore.get().player.name);
+        if (!prize) this.prizes.set(copy, (prize = new DexPrize(this.prizeContainer, copy, () => this.refresh(), !this.half)));
+        prize.show(items, this.store.get().player.name);
       },
       (error: unknown) => {
         this.prizeComes = false;
@@ -496,7 +541,7 @@ export class CuteODex {
    * paused when the book opened).
    */
   refresh(): void {
-    this.render(gameStore.get());
+    this.render(this.store.get());
   }
 
   /** Opens the book with one thing up front — `/cute-o-dex?show=`. False if it has no space. */
@@ -528,7 +573,7 @@ export class CuteODex {
     if (this.reader?.isOpen()) return;
     // Never open on top of a shop or a surprise egg: those paused the park,
     // and closing this would un-pause it out from under them.
-    if (gameStore.get().paused && !this.pausedByUs) return;
+    if (this.store.get().paused && !this.pause.holdingPause) return;
     this.openShelf();
   }
 
@@ -536,15 +581,12 @@ export class CuteODex {
     this.open = true;
     this.root.dataset.open = 'true';
     this.pill.dataset.active = 'true';
-    if (!gameStore.get().paused) {
-      this.pausedByUs = true;
-      gameStore.setPaused(true);
-    }
+    if (!this.half) this.pause.sync(true);
     // Whatever had not flown to it yet is seen in it now.
     this.flights.length = 0;
-    this.render(gameStore.get());
+    this.render(this.store.get());
     // At what is new, if anything is.
-    const { collection } = gameStore.get();
+    const { collection } = this.store.get();
     const fresh = this.cubbies.find(({ entry }) => collection[entry.id]?.fresh)?.entry.id;
     if (fresh !== undefined) {
       this.choose(fresh);
@@ -577,15 +619,12 @@ export class CuteODex {
     this.root.dataset.open = 'false';
     this.pill.dataset.active = 'false';
     this.shelf?.setRunning(false);
-    if (this.pausedByUs) {
-      this.pausedByUs = false;
-      gameStore.setPaused(false);
-    }
+    this.pause.sync(false);
     // What she has had on the screen, and what she had chosen, is not new next time.
     const looked = this.shelf?.looked;
     if (looked) {
       if (this.selectedId !== null) looked.add(this.selectedId);
-      gameStore.seenInBook(looked);
+      this.store.seenInBook(looked);
       looked.clear();
     }
   }
@@ -689,7 +728,7 @@ export class CuteODex {
         shelf.setRunning(this.open);
         this.reveal.warm();
         // Said without its words until now.
-        this.applyChoice(gameStore.get());
+        this.applyChoice(this.store.get());
         const up = this.wantUp;
         this.wantUp = null;
         if (up !== null && this.open) this.view(up);
@@ -733,6 +772,8 @@ export class CuteODex {
     if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
     // The screen's buttons are off while a pet is being asked (`Game.tick`), and so is this one's key.
     if (this.root.closest('[inert]')) return;
+    // The keyboard is the other child's: her own controls work it (`PlayerMenus`).
+    if (!this.keys) return;
     // Up front for a look: the use keys use it; any other key puts it back.
     if (this.reveal?.active) {
       event.preventDefault();
@@ -785,7 +826,7 @@ export class CuteODex {
     this.starButton.hidden = !complete;
     if (complete && !this.prizeAutoShown && !bookOpen && !waits) {
       this.prizeAutoShown = true;
-      saveFlags.markDexPrizeSeen();
+      this.flags.markDexPrizeSeen();
       this.burst('dex', this.paradeItems(state));
     }
 
@@ -793,7 +834,7 @@ export class CuteODex {
     // way and under the same two waits.
     if (pictureBooksAllRead && !this.bookPrizeAutoShown && !bookOpen && !this.prizeShowing() && !waits) {
       this.bookPrizeAutoShown = true;
-      saveFlags.markBookPrizeSeen();
+      this.flags.markBookPrizeSeen();
       this.burst('book', bookParade());
     }
 
@@ -889,7 +930,7 @@ export class CuteODex {
         },
       ];
     }
-    return dexUses(entry.id, state);
+    return dexUses(entry.id, state, this.store);
   }
 
   /**
@@ -909,7 +950,7 @@ export class CuteODex {
     const cubby = this.cubbies.find((candidate) => candidate.entry.id === id);
     if (!cubby) return;
     const { entry } = cubby;
-    const use = this.usesFor(cubby, gameStore.get())[0] ?? null;
+    const use = this.usesFor(cubby, this.store.get())[0] ?? null;
     this.heldId = id;
     this.shelf?.hold(id);
     this.bringIntoView(id, 'center', false);
@@ -933,7 +974,7 @@ export class CuteODex {
    */
   private choose(id: string, tapped = false): void {
     this.selectedId = id;
-    this.applyChoice(gameStore.get());
+    this.applyChoice(this.store.get());
     if (!this.cubbies.some((candidate) => candidate.entry.id === id)) return;
     this.shelf?.celebrate(id, tapped);
     this.bringIntoView(id, 'nearest', true);

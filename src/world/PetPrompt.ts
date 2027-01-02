@@ -1,7 +1,7 @@
 import { Vector3, type Object3D } from 'three';
 import { ACTION_PRIORITY, type InteractZone, type ZoneAction } from './interact';
 import { catalogueThing, type IconThing } from '../ui/thingIcon';
-import { gameStore, walksInParade } from '../state';
+import { gameStore, walksInParade, type CharacterStore } from '../state';
 
 /**
  * **"RiPika return!", on the action button** (Jim, 25 Dec 2026:
@@ -181,10 +181,12 @@ export class PetPrompt {
 /**
  * The pictures of every companion she owns — whole for the chip, its head for
  * `ui/PetMenu.ts` — made behind a cover, as `chipThings` are, never mid-walk.
+ * Player one's, where no store is given; a child after her asks for her own
+ * (`game/menus/PlayerMenus.ts`).
  */
-export function companionThings(): IconThing[] {
+export function companionThings(store: CharacterStore = gameStore): IconThing[] {
   const things: IconThing[] = [];
-  for (const item of gameStore.get().inventory) {
+  for (const item of store.get().inventory) {
     const thing = walksInParade(item.kind) ? catalogueThing(item.id) : null;
     if (thing) things.push(thing);
     if (thing?.kind === 'item') things.push({ kind: 'petHead', item: thing.item });

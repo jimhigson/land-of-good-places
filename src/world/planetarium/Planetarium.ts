@@ -15,10 +15,12 @@ import type { OpenAreaPoint } from '../dismount';
 import { segmentAlongGround } from '../geo/segmentAlongGround';
 import { highlightObject } from '../highlight';
 import { pressAction, type InteractZone } from '../interact';
+import { ParkPlayers, PerPlayer, type Actor } from '../players';
 import { PLANETARIUM_ROOM } from '../interiors';
 import type { PlacedEntry } from '../parkLayout';
 import { SPACE_PLANETARIUM, spaceAt } from '../spaces';
-import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
+import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
+import type { SpaceChangeKind, SpaceTransitionControls } from '../SpaceManager';
 import { STAR_DATA } from '../stars/catalogue';
 import { bandWalkedThrough, type PortalBand } from '../tapSpacing';
 import { terrainHeight } from '../terrain';
@@ -75,6 +77,24 @@ const TURN_SECONDS = 0.7;
 /** Seconds for the house lights to go down, or come up. */
 const LIGHTS_SECONDS = 1.4;
 
+/** One child and the show: her place in the rows, her walk to it, and her view of the dome. */
+interface Watcher {
+  readonly actor: Actor;
+  /** The place she is in, watching: a chair, or the space her wheelchair is in. */
+  seat: PlanetariumSeat | null;
+  /** The place she is on her way to, having asked for the show. */
+  going: PlanetariumSeat | null;
+  /** Where she last got on, for how long she has not, and how often she has set off again. */
+  held: { x: number; z: number; for: number; tries: number };
+  /** Turning round in her space, before the show: 0 to 1, from where she stopped. */
+  turn: { readonly x: number; readonly z: number; readonly yaw: number; done: number } | null;
+  /** Her view has reached the dome. */
+  arrived: boolean;
+  /** Her own half's camera given back (two players); null while `Game` has her view, or she is not watching. */
+  letGo: (() => void) | null;
+  readonly holder: RideHolder;
+}
+
 /**
  * **The planetarium** (Jim, 26 December 2026): a domed building whose door leads
  * to a round dark room, its own space, where one press on the star
@@ -83,8 +103,10 @@ const LIGHTS_SECONDS = 1.4;
  * (`arcade/Arcade.ts`): the outside in its plot, the inside a lazy chunk built
  * behind the door's iris.
  */
-export class Planetarium implements GameSystem {
+export class Planetarium implements GameSystem, VisitorHost {
   readonly name = 'planetarium';
+  /** Its doors open for every child, each on her own ({@link Occupancy}). */
+  readonly servesVisitors = true;
   readonly roomRoot = new Group();
   readonly parkRoot = new Group();
   readonly frame: BuildingFrame;
@@ -94,28 +116,36 @@ export class Planetarium implements GameSystem {
   private readonly physics: Physics;
   private readonly controls: InteriorControls;
   private readonly deps: PlanetariumDeps;
-  private readonly spaces: SpaceManager;
+  /** Every child in the park, player one first: who is in the room, and each one's own door. */
+  private readonly occupancy = new Occupancy();
   private readonly nameLabel: NameLabel;
   private readonly from = new Vector3();
-  private readonly seatHolder: RideHolder = { holding: 'the star show', letGo: () => this.leaveShow(), companion: 'not a ride' };
-  private player: Player | null = null;
+  /** Each child's own place in the rows, her walk to it and her view of the dome. */
+  private readonly watchers = new PerPlayer<Watcher>((actor) => ({
+    actor,
+    seat: null,
+    going: null,
+    held: { x: 0, z: 0, for: 0, tries: 0 },
+    turn: null,
+    arrived: false,
+    letGo: null,
+    holder: { holding: 'the star show', letGo: () => this.leaveShow(actor), companion: 'not a ride' },
+  }));
+  /** The park's list of players; a planetarium with no park round it (a check's) has its own, of player one. */
+  private players = new ParkPlayers();
+  private ownList = true;
+  /**
+   * The child whose show it is: the card's Next and Back are hers. Player one
+   * whenever she is watching, else the first to have sat down.
+   */
+  private host: Actor | null = null;
+  /** The host's buttons given back, when she is not player one. */
+  private hostGives: (() => void) | null = null;
   private uiRoot: HTMLElement | null = null;
   private room: { readonly content: PlanetariumRoomContent; readonly show: StarShow; readonly audience: Audience; readonly hud: { readonly words: ShowHud; readonly from: WhereFrom } | null } | null = null;
-  private inside = false;
-  private doorRefused = false;
   private restoreInto: PlanetariumPlace | null = null;
-  /** The place she is in, watching: a chair, or the space her wheelchair is in. */
-  private seat: PlanetariumSeat | null = null;
-  /** The place she is on her way to, having asked for the show. */
-  private going: PlanetariumSeat | null = null;
-  /** Where she last got on, for how long she has not, and how often she has set off again. */
-  private held = { x: 0, z: 0, for: 0, tries: 0 };
-  /** Turning round in her space, before the show: 0 to 1, from where she stopped. */
-  private turn: { readonly x: number; readonly z: number; readonly yaw: number; done: number } | null = null;
-  /** Who walks her to her place: `Game`'s tap navigator. Without one (a check) she is there at once. */
+  /** Who walks player one to her place: `Game`'s tap navigator. Without one (a check) she is there at once. Another child is walked by her own (`Actor.walkTo`). */
   walker: LiftWalker | null = null;
-  /** The view has reached the dome, so the show runs. */
-  private arrived = false;
   /** She is choosing whose sky to see, so the show waits. */
   private asking = false;
   private lights = 1;
@@ -124,7 +154,6 @@ export class Planetarium implements GameSystem {
     this.physics = physics;
     this.controls = controls;
     this.deps = deps;
-    this.spaces = new SpaceManager(controls);
     this.roomRoot.name = 'the-planetarium-inside';
     this.roomRoot.position.set(PLANETARIUM_ORIGIN_X, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z);
     this.roomRoot.visible = false;
@@ -205,13 +234,13 @@ export class Planetarium implements GameSystem {
     return this.room?.show ?? null;
   }
 
-  private changeToRoom(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
-    this.spaces.changeToFurnished(
+  private changeToRoom(visitor: Visitor, midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
+    visitor.spaces.changeToFurnished(
       () => this.room !== null,
       () => this.furnish(),
       midpoint,
       () => {
-        this.doorRefused = true;
+        visitor.doorRefused = true;
       },
       kind,
     );
@@ -219,17 +248,36 @@ export class Planetarium implements GameSystem {
 
   // --------------------------------------------------------------- state
 
+  /** Player one is in the room. */
   get playerIsInside(): boolean {
-    return this.inside;
+    return this.occupancy.first?.inside ?? false;
   }
 
+  /** Whether `player` is in the room: either child. */
+  isInside(player: Player): boolean {
+    return this.occupancy.of(player)?.inside ?? false;
+  }
+
+  /** One of player one's changes of space is running (her iris). */
   get isChanging(): boolean {
-    return this.spaces.isChanging;
+    return this.occupancy.first?.spaces.isChanging ?? false;
   }
 
-  /** She is in her place, watching. */
+  /** `by`, or player one where nobody is named (a check, calling it bare); null before anybody is in the park. */
+  private who(by?: Actor | null): Actor | null {
+    return by ?? (this.players.any ? this.players.first : null);
+  }
+
+  /** Player one is in her place, watching: what `Game` asks, for her keys and her pointer. */
   get watching(): boolean {
-    return this.seat !== null;
+    const first = this.who();
+    return first !== null && this.watchers.peek(first)?.seat != null;
+  }
+
+  /** Whether `player` is in her place, watching: either child. */
+  isWatching(player: Player): boolean {
+    const actor = this.players.of(player);
+    return actor !== null && this.watchers.peek(actor)?.seat != null;
   }
 
   /** Where the paths come to the door. */
@@ -238,33 +286,54 @@ export class Planetarium implements GameSystem {
   }
 
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.occupancy.setFirst(player, this.controls);
+    if (this.ownList) this.players.setFirst(player);
+  }
+
+  /** The park's list of players (`players/ParkPlayers.ts`): the show is for every child in the room, each in her own place. */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+    this.ownList = false;
+  }
+
+  /** A child who is not player one, with her own controls: the doors open for her too, and the projector and a place in the rows are as much hers. */
+  attachVisitor(player: Player, controls: SpaceTransitionControls): void {
+    this.occupancy.add(player, controls);
   }
 
   /** A save restored into the room: it is switched on round her, or she waits at the door for it (`Arcade`'s rule). */
   adoptRestoredPlayer(): void {
-    const player = this.player;
-    if (!player || spaceAt(player.position.x, player.position.z) !== SPACE_PLANETARIUM) return;
+    const visitor = this.occupancy.first;
+    if (!visitor) return;
+    const { player } = visitor;
+    if (spaceAt(player.position.x, player.position.z) !== SPACE_PLANETARIUM) return;
     if (!this.room) {
       console.error('Land of Good Places: restored into the planetarium before its room was loaded. She waits at the door.');
       this.restoreInto = { x: player.position.x - PLANETARIUM_ORIGIN_X, z: player.position.z - PLANETARIUM_ORIGIN_Z, facing: (player.facing * 180) / Math.PI };
       return;
     }
-    this.inside = true;
+    this.adopt(visitor);
+  }
+
+  /** `visitor` is standing in the room, put there by something that is not its door: it is where she is. */
+  private adopt(visitor: Visitor): void {
+    visitor.inside = true;
     this.roomRoot.visible = true;
-    this.spaces.holdOff();
+    visitor.spaces.holdOff();
   }
 
   // --------------------------------------------------------------- doors
 
   /** `/planetarium`, and `?at=x,z&facing=deg` in the room's own metres; with `seat`, in her place and asked whose sky to see, or shown `from`'s. */
   requestEnter(at?: PlanetariumPlace, seat = false, from?: string): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.changeToRoom(() => {
-      this.enterRoom(at);
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    this.changeToRoom(visitor, () => {
+      this.enterRoom(visitor, at);
       if (!seat) return;
-      this.watchFromPlace(this.placeForHer(), true);
+      const first = this.who();
+      if (!first) return;
+      this.watchFromPlace(first, this.placeFor(first), true);
       if (from) this.watchFrom(from);
     });
     return true;
@@ -272,9 +341,9 @@ export class Planetarium implements GameSystem {
 
   /** `/planetarium-door`: on the doormat, facing the door. */
   requestEnterDoor(): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => this.standOutside(this.frame.yaw + Math.PI));
+    const visitor = this.occupancy.first;
+    if (!visitor || visitor.player.riding || visitor.spaces.isChanging) return false;
+    visitor.spaces.changeTo(() => this.putOutside(visitor, this.frame.yaw + Math.PI));
     return true;
   }
 
@@ -283,10 +352,11 @@ export class Planetarium implements GameSystem {
     return { x: mat.x, y: groundUnder(this.physics, mat.x, mat.z, terrainHeight(mat.x, mat.z) + DOORMAT_LOOK), z: mat.z, facing: this.frame.yaw };
   }
 
-  leaveNow(then: () => void): boolean {
-    const player = this.player;
-    if (!player || player.riding || !this.inside || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => this.standOutside(), undefined, then);
+  /** Out through the door now. Player one, unless `player` says which child. */
+  leaveNow(then: () => void, player?: Player): boolean {
+    const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
+    if (!visitor || visitor.player.riding || !visitor.inside || visitor.spaces.isChanging) return false;
+    visitor.spaces.changeTo(() => this.putOutside(visitor), undefined, then);
     return true;
   }
 
@@ -294,12 +364,15 @@ export class Planetarium implements GameSystem {
     return [planetariumEntryBand(this.frame), planetariumExitBand()];
   }
 
-  interactZones(): InteractZone[] {
+  /** What `by` can press: the projector, if she is in the room; the way in from outside. Player one where nobody is named. */
+  interactZones(by?: Actor): InteractZone[] {
     const room = this.room;
-    if (!this.inside || !room) return [this.entranceZone()];
+    const asks = this.who(by);
+    const inside = by ? this.isInside(by.player) : this.playerIsInside;
+    if (!inside || !room || !asks) return [this.entranceZone()];
     // One press for everybody, from anywhere in the room. It stands where she
     // is to watch from, so her pets keep that place clear.
-    const place = this.going ?? this.placeForHer();
+    const place = this.watchers.of(asks).going ?? this.placeFor(asks);
     return [{
       id: 'planetarium-projector',
       label: 'the star projector',
@@ -314,7 +387,12 @@ export class Planetarium implements GameSystem {
       standRadius: PLANETARIUM_ROOM_RADIUS,
       verb: 'Watch',
       highlight: highlightObject(room.content.projector),
-      actions: () => (this.player?.riding || this.going ? [] : pressAction('Watch the stars!', () => this.goAndWatch(), 'star')),
+      // Whoever presses it goes to a place of her own; the show is everybody's who sits down.
+      everyone: true,
+      actions: (by) => {
+        const her = this.who(by) ?? asks;
+        return her.player.riding || this.watchers.of(her).going ? [] : pressAction('Watch the stars!', (by) => this.goAndWatch(this.who(by) ?? her), 'star');
+      },
     }];
   }
 
@@ -322,110 +400,207 @@ export class Planetarium implements GameSystem {
     return planetariumStandSpots().map((spot) => ({ x: PLANETARIUM_ORIGIN_X + spot.x, z: PLANETARIUM_ORIGIN_Z + spot.z }));
   }
 
-  /** Taken somewhere else behind another's iris ("Next day"). */
+  /** Taken somewhere else, not by this room's own door: `check:exits`' move between spaces (its `releaseEverywhere`); nothing in the game does it. */
   releasePlayer(): void {
-    if (!this.inside) return;
-    this.inside = false;
-    this.going = null;
-    this.roomRoot.visible = false;
+    const first = this.occupancy.first;
+    if (first) this.release(first);
+  }
+
+  /** {@link releasePlayer}, for any child: a second child put down at player one's side from in here. */
+  releaseVisitor(player: Player): void {
+    const visitor = this.occupancy.of(player);
+    if (visitor) this.release(visitor);
+  }
+
+  private release(visitor: Visitor): void {
+    if (!visitor.inside) return;
+    this.goneOut(visitor);
+  }
+
+  /** `visitor` is out of the room. Player one's walk to her place is over when it is she who goes; the room stays drawn for a child still in it. */
+  private goneOut(visitor: Visitor): void {
+    visitor.inside = false;
+    const actor = this.players.of(visitor.player);
+    const watcher = actor && this.watchers.peek(actor);
+    if (actor && watcher) {
+      watcher.going = null;
+      // Taken out of her place by something that is not the show's end.
+      if (watcher.seat) this.leaveShow(actor);
+    }
+    this.roomRoot.visible = this.occupancy.any;
   }
 
   // ------------------------------------------------------ taking her place
 
-  /** The nearest free chair, or for her in her wheelchair the free space. */
-  private placeForHer(): PlanetariumSeat {
-    const { player } = this;
-    const at = player?.position ?? { x: PLANETARIUM_ORIGIN_X, z: PLANETARIUM_ORIGIN_Z };
-    return freePlaceNear(player?.usesWheelchair ? 'space' : 'chair', at.x - PLANETARIUM_ORIGIN_X, at.z - PLANETARIUM_ORIGIN_Z, this.room?.audience.walking.filter(({ doing }) => doing !== 'sat'));
+  /** The nearest free chair to `by`, or for her in her wheelchair the free space: not one another child has, or is on her way to. */
+  private placeFor(by: Actor): PlanetariumSeat {
+    const { player } = by;
+    const taken: { x: number; z: number }[] = this.room?.audience.walking.filter(({ doing }) => doing !== 'sat') ?? [];
+    for (const other of this.players.all) {
+      const place = other === by ? null : (this.watchers.peek(other)?.seat ?? this.watchers.peek(other)?.going);
+      if (place) taken.push({ x: place.standX, z: place.standZ });
+    }
+    return freePlaceNear(player.usesWheelchair ? 'space' : 'chair', player.position.x - PLANETARIUM_ORIGIN_X, player.position.z - PLANETARIUM_ORIGIN_Z, taken);
   }
 
-  /** The projector pressed: off to her place, and the show begins when she is there. */
-  private goAndWatch(): void {
-    if (!this.inside || this.player?.riding || this.spaces.isChanging) return;
-    const place = this.placeForHer();
-    if (!this.walker) {
-      this.watchFromPlace(place, true);
+  /** Player one's walk is `Game`'s navigator ({@link walker}); another child's is her own. Null: nobody to walk her (a check), so she is there at once. */
+  private walks(by: Actor): ((x: number, y: number, z: number) => void) | null {
+    if (by.index === 0) return this.walker ? (x, y, z) => this.walker!.walkTo(x, y, z) : null;
+    return by.screen ? (x, y, z) => void by.walkTo(x, y, z) : null;
+  }
+
+  /** The projector pressed: off to her place, and the show begins (or is joined) when she is there. */
+  private goAndWatch(by: Actor): void {
+    const visitor = this.occupancy.of(by.player);
+    if (!visitor?.inside || by.player.riding || visitor.spaces.isChanging) return;
+    const place = this.placeFor(by);
+    const watcher = this.watchers.of(by);
+    if (!this.walks(by)) {
+      this.watchFromPlace(by, place, true);
       return;
     }
-    this.going = place;
-    this.held = { x: Infinity, z: Infinity, for: 0, tries: 0 };
-    this.walkToPlace(place);
+    watcher.going = place;
+    watcher.held = { x: Infinity, z: Infinity, for: 0, tries: 0 };
+    this.walkToPlace(by, place);
   }
 
-  private walkToPlace(place: PlanetariumSeat): void {
-    this.walker?.walkTo(PLANETARIUM_ORIGIN_X + place.standX, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + place.standZ);
+  private walkToPlace(by: Actor, place: PlanetariumSeat): void {
+    this.walks(by)?.(PLANETARIUM_ORIGIN_X + place.standX, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + place.standZ);
   }
 
   /** On her way: there, or gone off somewhere else of her own accord. */
-  private updateGoing(player: Player, dt: number): void {
-    const place = this.going;
+  private updateGoing(watcher: Watcher, changing: boolean, dt: number): void {
+    const place = watcher.going;
     if (!place) return;
-    const { held } = this;
+    const { held, actor } = watcher;
+    const { player } = actor;
+    // Another child walking off with her own stick or keys has changed her mind (player one's navigator says so itself).
+    if (actor.index > 0 && actor.controls?.manualMoveActive) {
+      watcher.going = null;
+      return;
+    }
     if (Math.hypot(player.position.x - held.x, player.position.z - held.z) > 0.1) Object.assign(held, { x: player.position.x, z: player.position.z, for: 0 });
     else held.for += dt;
     const off = Math.hypot(player.position.x - PLANETARIUM_ORIGIN_X - place.standX, player.position.z - PLANETARIUM_ORIGIN_Z - place.standZ);
     const near = off < THERE || (held.for > HELD_UP && off < NEARLY_THERE);
-    if (this.walker?.walking() && !(near && off >= THERE)) return;
-    this.going = null;
-    if (player.riding || this.spaces.isChanging) return;
-    if (near) this.watchFromPlace(place);
+    // Player one's navigator says whether she is still walking; another child is while she has not stood still.
+    const walking = actor.index === 0 ? (this.walker?.walking() ?? false) : held.for <= HELD_UP;
+    if (walking && !(near && off >= THERE)) return;
+    watcher.going = null;
+    if (player.riding || changing) return;
+    if (near) this.watchFromPlace(actor, place);
     else if (held.for > HELD_UP && held.tries < 4) {
       // Not of her own accord: somebody was in her way, and is stepping out of it.
       held.tries += 1;
       held.for = 0;
-      this.going = place;
-      this.walkToPlace(place);
+      watcher.going = place;
+      this.walkToPlace(actor, place);
     }
   }
 
-  private watchFromPlace(place: PlanetariumSeat, atOnce = false): void {
-    const { player, room } = this;
-    if (!player || !room) return;
+  private watchFromPlace(by: Actor, place: PlanetariumSeat, atOnce = false): void {
+    const { room } = this;
+    const { player } = by;
+    if (!room) return;
+    const watcher = this.watchers.of(by);
     const from = { x: player.position.x, z: player.position.z, yaw: player.facing };
-    player.beginRide(this.seatHolder);
+    player.beginRide(watcher.holder);
     player.ridesInChair = place.kind === 'space';
     player.ridePosture = 'listening';
-    this.seat = place;
-    this.arrived = false;
+    watcher.seat = place;
+    watcher.arrived = false;
     if (place.kind === 'space' && !atOnce) {
-      this.turn = { ...from, done: 0 };
-      this.updateTurn(player, place, 0);
+      watcher.turn = { ...from, done: 0 };
+      this.updateTurn(watcher, place, 0);
       return;
     }
     player.setRidePose(PLANETARIUM_ORIGIN_X + place.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + place.z, place.yaw);
-    this.raiseCurtain(room);
+    this.raiseCurtain(room, watcher);
   }
 
   /** Round to face the projector, square in her space, and then the show. */
-  private updateTurn(player: Player, place: PlanetariumSeat, dt: number): void {
-    const { turn, room } = this;
+  private updateTurn(watcher: Watcher, place: PlanetariumSeat, dt: number): void {
+    const { room } = this;
+    const { turn } = watcher;
     if (!turn || !room) return;
     turn.done = Math.min(1, turn.done + dt / TURN_SECONDS);
     const eased = smoothstep(0, 1, turn.done);
-    player.setRidePose(
+    watcher.actor.player.setRidePose(
       lerp(turn.x, PLANETARIUM_ORIGIN_X + place.x, eased),
       PLANETARIUM_FLOOR_Y,
       lerp(turn.z, PLANETARIUM_ORIGIN_Z + place.z, eased),
       turn.yaw + angleDelta(turn.yaw, place.yaw) * eased,
     );
     if (turn.done < 1) return;
-    this.turn = null;
-    this.raiseCurtain(room);
+    watcher.turn = null;
+    this.raiseCurtain(room, watcher);
   }
 
-  private raiseCurtain(room: NonNullable<Planetarium['room']>): void {
-    this.askWhereFrom();
-    this.onWatch(room.show.camera);
+  /**
+   * She is in her place: her view goes up into the dome. With one player it is
+   * `Game`'s to take there ({@link onWatch}). With two, each child's own half
+   * is drawn through the show's camera (`ActorScreen.claimCamera`), and both
+   * watching are in the one show: one picture of it, full screen.
+   */
+  private raiseCurtain(room: NonNullable<Planetarium['room']>, watcher: Watcher): void {
+    const { actor } = watcher;
+    // A show already running for the other child is joined as it is, not begun again.
+    const running = this.host !== null && this.host !== actor;
+    const screen = this.players.shared ? actor.screen : null;
+    if (screen) {
+      const letGo = screen.claimCamera({ camera: room.show.camera, vehicle: room.show });
+      actor.player.group.visible = false;
+      watcher.letGo = () => {
+        letGo();
+        actor.player.group.visible = true;
+      };
+      watcher.arrived = true;
+    } else if (actor.index === 0) this.onWatch(room.show.camera);
+    else watcher.arrived = true;
+    this.chooseHost();
+    if (running) return;
+    if (this.host === actor && actor.index === 0) this.askWhereFrom();
+    else room.show.start();
   }
 
-  /** Whose sky it is to be: the dark dome behind the question, and nothing moving on. */
+  /** Whose the card's buttons are: player one's while she watches, else the first child who is watching. */
+  private chooseHost(): void {
+    let host: Actor | null = null;
+    for (const actor of this.players.all) {
+      if (this.watchers.peek(actor)?.seat) {
+        host = actor;
+        break;
+      }
+    }
+    // The card is in the half of the child whose it is while she alone watches; on the whole screen when both do, or one plays.
+    let watching = 0;
+    for (const actor of this.players.all) if (this.watchers.peek(actor)?.seat) watching += 1;
+    const pane = host && this.players.shared && watching === 1 ? (host.screen?.overlay() ?? null) : null;
+    this.room?.hud?.words.moveTo(pane, host !== null && host.index > 0);
+    if (host === this.host) return;
+    this.hostGives?.();
+    this.hostGives = null;
+    this.host = host;
+    // Player one works the card as she works every screen; another child with her own use button (Next) and second button (Back).
+    const screen = host && host.index > 0 ? host.screen : null;
+    if (screen) {
+      this.hostGives = screen.takeControls({
+        press: () => {
+          if (!this.room?.show.next()) this.leaveShow(host!);
+        },
+        second: () => void this.room?.show.back(),
+      });
+    }
+  }
+
+  /** Whose sky it is to be: the dark dome behind the question, and nothing moving on. Player one's question: it is asked on her screen. */
   private askWhereFrom(): void {
     const { room } = this;
     if (!room) return;
     room.show.start();
-    // No screen to ask on (a check): the show, over Britain.
-    this.asking = room.hud !== null;
-    room.hud?.from.ask('where');
+    // No screen to ask on (a check), or the card is another child's: the show, over Britain.
+    this.asking = room.hud !== null && this.host?.index === 0;
+    if (this.asking) room.hud?.from.ask('where');
   }
 
   /** The place is settled: curtain up. */
@@ -437,11 +612,12 @@ export class Planetarium implements GameSystem {
 
   /** The browser is asked, on her press and at no other time; the show goes on whatever it says. */
   private showWhereSheIs(module: PlanetariumRoomModule): void {
-    const { seat } = this;
+    const first = this.who();
+    const seat = first && this.watchers.peek(first)?.seat;
     this.room?.hud?.from.ask('finding');
     void module.whereSheIs().then((place) => {
       // She may have left and gone meanwhile.
-      if (!seat || this.seat !== seat || !this.asking) return;
+      if (!seat || !first || this.watchers.peek(first)?.seat !== seat || !this.asking) return;
       this.room?.show.seenFrom(place);
       this.begin();
     });
@@ -455,30 +631,72 @@ export class Planetarium implements GameSystem {
     this.begin();
   }
 
-  /** The show is over, or she has had enough: out of her place, free to go, with the lights coming back. */
-  leaveShow(): void {
-    const { seat, player } = this;
-    if (!seat) return;
-    this.seat = null;
-    this.turn = null;
-    this.asking = false;
-    this.room?.hud?.words.show(false);
-    this.room?.hud?.from.ask(null);
-    if (player?.riding) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });
-    this.onWatch(null);
+  /**
+   * The show is over, or `by` has had enough: out of her place, free to go.
+   * The lights come back when nobody is left watching. Player one where
+   * nobody is named; everybody watching with `everyone` (the show has ended).
+   */
+  leaveShow(by: Actor | null = this.who(), everyone = false): void {
+    if (everyone) {
+      for (const actor of this.players.all) this.leaveShow(actor);
+      return;
+    }
+    const watcher = by && this.watchers.peek(by);
+    const seat = watcher?.seat;
+    if (!by || !watcher || !seat) return;
+    const { player } = by;
+    watcher.seat = null;
+    watcher.turn = null;
+    watcher.arrived = false;
+    if (by === this.host && this.asking) {
+      this.asking = false;
+      this.room?.hud?.from.ask(null);
+    }
+    if (player.riding && player.rideHolder === watcher.holder) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });
+    if (watcher.letGo) {
+      watcher.letGo();
+      watcher.letGo = null;
+    } else if (by.index === 0) this.onWatch(null);
+    this.chooseHost();
+    if (!this.host) this.room?.hud?.words.show(false);
   }
 
-  /** `Game`, every frame she watches: is the view at the dome yet? */
+  /** `Game`, every frame player one watches with the screen to herself: is the view at the dome yet? */
   viewArrived(arrived: boolean): void {
-    this.arrived = arrived;
+    const first = this.who();
+    const watcher = first && this.watchers.peek(first);
+    // With two players her half is through the show's camera at once (`raiseCurtain`): `Game`'s own view is not asked.
+    if (watcher && !watcher.letGo) watcher.arrived = arrived && watcher.seat !== null;
   }
 
-  private updateShow(room: NonNullable<Planetarium['room']>, dt: number): void {
-    const { seat, player } = this;
-    // Something else ended the ride.
-    if (seat && !player?.riding) this.leaveShow();
-    if (player && this.seat) this.updateTurn(player, this.seat, dt);
-    const on = this.seat !== null && !this.turn;
+  private updateShow(room: NonNullable<Planetarium['room']>, context: FrameContext): void {
+    const { dt } = context;
+    let on = false;
+    let arrived = false;
+    let lone: Watcher | null = null;
+    let count = 0;
+    for (const actor of this.players.all) {
+      const watcher = this.watchers.peek(actor);
+      if (!watcher) continue;
+      const { player } = actor;
+      // Something else ended the ride.
+      if (watcher.seat && player.rideHolder !== watcher.holder) this.leaveShow(actor);
+      if (watcher.seat) this.updateTurn(watcher, watcher.seat, dt);
+      if (!watcher.seat) continue;
+      // Her own way out, where the card is not hers to press: her hop or her way-out keys. (Player one with the card has the screen's own Back.)
+      if (actor !== this.host || actor.index > 0) {
+        const controls = actor.controls ?? (actor.index === 0 ? context.input : null);
+        if (controls && !watcher.turn && (controls.justPressed('cancel') || controls.justPressed('menu') || controls.justPressed('jump'))) {
+          this.leaveShow(actor);
+          continue;
+        }
+      }
+      if (watcher.turn) continue;
+      on = true;
+      arrived ||= watcher.arrived;
+      count += 1;
+      lone = watcher;
+    }
     this.lights = Math.min(1, Math.max(0, this.lights + (on ? -dt : dt) / LIGHTS_SECONDS));
     room.content.setLights(this.lights);
     const { show, hud } = room;
@@ -488,54 +706,122 @@ export class Planetarium implements GameSystem {
       if (this.lights === 1 && show.root.visible) show.stop();
       return;
     }
-    const aspect = typeof window === 'undefined' ? 1 : window.innerWidth / Math.max(1, window.innerHeight);
+    // The picture's shape: the whole screen's, or her own half's when she alone watches with two playing.
+    const pane = count === 1 && lone?.letGo ? (lone.actor.screen?.overlay() ?? null) : null;
+    const aspect = pane && pane.clientHeight > 0 ? pane.clientWidth / pane.clientHeight : typeof window === 'undefined' ? 1 : window.innerWidth / Math.max(1, window.innerHeight);
     if (hud) show.aside = hud.words.aside;
-    if (!show.update(dt, this.arrived && !this.asking, aspect)) {
-      this.leaveShow();
+    if (!show.update(dt, arrived && !this.asking, aspect)) {
+      this.leaveShow(null, true);
       return;
     }
     room.content.raiseSkyline(show.level);
     hud?.words.say(show.card, show.at === show.parts - 1);
-    hud?.words.show(this.arrived && !this.asking);
+    hud?.words.show(arrived && !this.asking);
   }
 
-  /** Behind her once she looks up at the dome, and then not drawn or moved. */
-  private updateAudience(audience: Audience, player: Player, dt: number): void {
-    const seen = !(this.watching && this.arrived);
+  /**
+   * **The lights go down only in the watching child's half.** Before picture
+   * `index` is drawn (`game/views/worldScope.ts`; with two pictures only), a
+   * child who is in the room and not watching has the house lights up and no
+   * night on the dome; `null`, after the last picture, puts back what the
+   * frame left. With nobody watching, or every picture's child watching,
+   * nothing is touched.
+   */
+  lightsInPicture(index: number | null): void {
+    const { room } = this;
+    if (!room) return;
+    if (this.litForPicture) {
+      this.litForPicture = false;
+      room.content.setLights(this.lights);
+      room.show.dim(1 - this.lights);
+      room.show.root.visible = true;
+      room.content.raiseSkyline(room.show.level);
+    }
+    if (index === null || this.lights === 1) return;
+    const actor = this.players.at(index);
+    const watcher = actor && this.watchers.peek(actor);
+    if (watcher?.seat && !watcher.turn) return;
+    // Only a show that is up is taken down for her picture, and put back after the last one.
+    if (!room.show.root.visible) return;
+    this.litForPicture = true;
+    room.content.setLights(1);
+    room.show.dim(0);
+    room.show.root.visible = false;
+    room.content.raiseSkyline(1);
+  }
+  private litForPicture = false;
+
+  /** Behind a child once she looks up at the dome: not drawn or moved while every child in the room does. */
+  private updateAudience(audience: Audience, dt: number): void {
+    // The child the audience minds its manners round: the first in the room who is on her feet.
+    let minded: Watcher | null = null;
+    let seen = false;
+    for (const actor of this.players.all) {
+      if (!this.isInside(actor.player)) continue;
+      const watcher = this.watchers.of(actor);
+      if (watcher.seat && watcher.arrived) continue;
+      seen = true;
+      if (!watcher.seat) minded ??= watcher;
+    }
     audience.root.visible = seen;
     if (!seen) return;
+    if (!minded) {
+      audience.update(dt, null);
+      return;
+    }
+    const { player } = minded.actor;
     const [x, z] = [player.position.x - PLANETARIUM_ORIGIN_X, player.position.z - PLANETARIUM_ORIGIN_Z];
-    audience.update(dt, this.watching ? null : { x, z, heading: this.going ? Math.atan2(this.going.standX - x, this.going.standZ - z) : null });
+    audience.update(dt, { x, z, heading: minded.going ? Math.atan2(minded.going.standX - x, minded.going.standZ - z) : null });
   }
 
   // --------------------------------------------------------------- a frame
 
   update(context: FrameContext): void {
-    this.spaces.update(context.dt);
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) visitors[i]!.spaces.update(context.dt);
     this.updateNameLabel();
-    const player = this.player;
-    if (!player) return;
+    const first = this.occupancy.first;
+    if (!first) return;
     const restore = this.restoreInto;
-    if (restore && !this.spaces.isChanging) {
+    if (restore && !first.spaces.isChanging) {
       this.restoreInto = null;
       this.standOutside(this.frame.yaw);
       this.controls.snapCamera();
-      this.changeToRoom(() => this.enterRoom(restore));
+      this.changeToRoom(first, () => this.enterRoom(first, restore));
     }
-    if (!this.room && !this.inside && Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z) < PREFETCH_RADIUS) {
-      PLANETARIUM_ROOM.load().catch(() => {
-        // The door asks again.
-      });
+    // Whoever is in the room, player one before any other.
+    let someone: Visitor | null = null;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      const { player } = visitor;
+      if (!this.room && !visitor.inside && Math.hypot(player.position.x - this.frame.x, player.position.z - this.frame.z) < PREFETCH_RADIUS) {
+        PLANETARIUM_ROOM.load().catch(() => {
+          // The door asks again.
+        });
+      }
+      if (visitor.inside && !someone) someone = visitor;
     }
-    if (this.inside && this.room) {
-      this.updateGoing(player, context.dt);
-      this.updateShow(this.room, context.dt);
-      this.updateAudience(this.room.audience, player, context.dt);
+    // The room is alive for anyone in it, and each child in it walks to her own place.
+    if (someone && this.room) {
+      for (let i = 0; i < visitors.length; i += 1) {
+        const visitor = visitors[i]!;
+        const actor = visitor.inside ? this.players.of(visitor.player) : null;
+        const watcher = actor && this.watchers.peek(actor);
+        if (watcher) this.updateGoing(watcher, visitor.spaces.isChanging, context.dt);
+      }
+      this.updateShow(this.room, context);
+      this.updateAudience(this.room.audience, context.dt);
     }
-    if (!this.spaces.isChanging && !player.riding) this.checkDoorways(player);
-    if (this.inside && !this.spaces.isChanging && player.position.y < PLANETARIUM_FLOOR_Y - 2) { // flat-ok: two metres under the planetarium's floor; the room is its own flat space, off the sphere
-      this.enterRoom();
-      this.controls.snapCamera();
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      const { player, spaces } = visitor;
+      // A second child standing in the room without having come through its door (put down beside player one): it is where she is.
+      if (visitor.index > 0 && !visitor.inside && !spaces.isChanging && this.room && spaceAt(player.position.x, player.position.z) === SPACE_PLANETARIUM) this.adopt(visitor);
+      if (!spaces.isChanging && !player.riding) this.checkDoorways(visitor);
+      if (visitor.inside && !spaces.isChanging && player.position.y < PLANETARIUM_FLOOR_Y - 2) { // flat-ok: two metres under the planetarium's floor; the room is its own flat space, off the sphere
+        this.enterRoom(visitor);
+        visitor.controls.snapCamera();
+      }
     }
   }
 
@@ -547,7 +833,7 @@ export class Planetarium implements GameSystem {
   }
 
   private updateNameLabel(): void {
-    if (this.inside) {
+    if (this.playerIsInside) {
       this.nameLabel.withhold();
       return;
     }
@@ -556,37 +842,44 @@ export class Planetarium implements GameSystem {
     this.nameLabel.updateScreenSize(camera.worldUnitsPerPixel, at.distanceTo(camera.focusPoint));
   }
 
-  private checkDoorways(player: Player): void {
-    if (this.inside) {
-      if (bandWalkedThrough(planetariumExitBand(), player)) this.spaces.throughDoor(() => this.standOutside());
+  private checkDoorways(visitor: Visitor): void {
+    const { player, spaces } = visitor;
+    if (visitor.inside) {
+      if (bandWalkedThrough(planetariumExitBand(), player)) spaces.throughDoor(() => this.putOutside(visitor));
       return;
     }
-    if (this.spaces.settling) return;
+    if (spaces.settling) return;
     const band = planetariumEntryBand(this.frame);
-    if (this.doorRefused) {
-      if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) this.doorRefused = false;
+    if (visitor.doorRefused) {
+      if (Math.hypot(player.position.x - band.centreX, player.position.z - band.centreZ) > band.halfAlong + DOOR_STEP_AWAY) visitor.doorRefused = false;
       return;
     }
-    if (bandWalkedThrough(band, player)) this.changeToRoom(() => this.enterRoom(), 'door');
+    if (bandWalkedThrough(band, player)) this.changeToRoom(visitor, () => this.enterRoom(visitor), 'door');
   }
 
-  private enterRoom(at: PlanetariumPlace = PLANETARIUM_ARRIVAL): void {
-    const player = this.player;
-    if (!player) return;
-    this.inside = true;
+  private enterRoom(visitor: Visitor, at: PlanetariumPlace = PLANETARIUM_ARRIVAL): void {
+    // The audience goes to its places for a child coming into an empty room, or put down in it again; not under a child already in it.
+    const fresh = visitor.inside || !this.occupancy.any;
+    visitor.inside = true;
     this.roomRoot.visible = true;
-    this.room?.audience.settle();
-    player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);
+    if (fresh) this.room?.audience.settle();
+    visitor.player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);
   }
 
-  private standOutside(facing = this.frame.yaw): void {
-    const player = this.player;
-    if (!player) return;
-    this.inside = false;
-    this.going = null;
-    this.roomRoot.visible = false;
+  /**
+   * **Player one out on the doormat**, under the name and with the argument
+   * this had when the building kept one player: `check:undrawn-still` and
+   * `check:umbrella-arm` call it by name, and `scripts/` is not typechecked.
+   */
+  private standOutside(facing?: number): void {
+    const first = this.occupancy.first;
+    if (first) this.putOutside(first, facing);
+  }
+
+  private putOutside(visitor: Visitor, facing = this.frame.yaw): void {
+    this.goneOut(visitor);
     const out = this.wayOut();
-    player.teleportTo(out.x, out.y, out.z, facing);
+    visitor.player.teleportTo(out.x, out.y, out.z, facing);
   }
 
   /** The building from outside: walking in through the door is what enters. */
@@ -602,6 +895,8 @@ export class Planetarium implements GameSystem {
       pickRadius: Math.hypot(plot.entranceX - plot.x, plot.entranceZ - plot.z) + 0.5,
       standX: band.centreX,
       standZ: band.centreZ,
+      // Nothing is pressed: a tap on it walks whoever tapped to the door.
+      everyone: true,
     };
   }
 }

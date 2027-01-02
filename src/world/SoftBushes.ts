@@ -111,6 +111,16 @@ function leafGeometry(): BufferGeometry {
   return leaf;
 }
 
+const NO_PLAYERS: readonly { readonly player: Player }[] = [];
+
+/** One child's way through the leaves, from frame to frame: see `SoftBushes.rustle`. */
+interface Rustle {
+  readonly last: Vector3;
+  /** Metres gone in leaves since her last rustle. */
+  since: number;
+  wasIn: boolean;
+}
+
 export class SoftBushes implements BushesNear {
   private readonly scenery: Scenery;
   private table: Map<number, number[]> | null = null;
@@ -126,9 +136,8 @@ export class SoftBushes implements BushesNear {
   private bushes: Bush[] | null = null;
   private readonly stirred: { readonly feet: Vector3; hard: number }[] = [];
   private depth = 0;
-  private readonly herLast = new Vector3();
-  private sinceRustle = 0;
-  private wasIn = false;
+  /** What is remembered of each child's way through the leaves, player one's first: each rustles for herself. */
+  private readonly rustles: Rustle[] = [{ last: new Vector3(), since: 0, wasIn: false }];
   /** The ball she is deepest in, and the greens it throws. */
   private herBall = -1;
   private deepestBall = -1;
@@ -169,8 +178,14 @@ export class SoftBushes implements BushesNear {
     this.stirred.push({ feet: _from.copy(feet).clone(), hard });
   }
 
-  /** One frame, after everybody has walked. `others`: the feet of anybody else who may be in the leaves. */
-  update(dt: number, her: Player | null, others: Iterable<Readonly<Vector3>>): void {
+  /**
+   * One frame, after everybody has walked. `others`: the feet of anybody else
+   * who may be in the leaves. `players`: every child in the park, player one
+   * (who is `her`) first: the leaves give way to each of them and slow each
+   * of them, wherever the others are, and each of them rustles and throws up
+   * leaves of her own.
+   */
+  update(dt: number, her: Player | null, others: Iterable<Readonly<Vector3>>, players: readonly { readonly player: Player }[] = NO_PLAYERS): void {
     if (dt <= 0) return;
     this.table ??= this.lay();
     for (const one of this.moving.values()) {
@@ -185,26 +200,37 @@ export class SoftBushes implements BushesNear {
       this.herBall = depth > 0 ? this.deepestBall : -1;
       this.depth = depth;
       her.leafDrag = damp(her.leafDrag, 1 - DRAG * depth, DRAG_EASE, dt);
-      this.rustle(at, depth, her.isAirborne ? -her.verticalSpeed : 0, dt);
+      this.rustle(at, depth, her.isAirborne ? -her.verticalSpeed : 0, dt, this.rustles[0]!, this.herBall);
       for (const { feet, hard } of this.stirred) {
         if (this.push(feet, PET_THUMP * hard) === 0) continue;
         this.throwLeaves(feet, Math.ceil(FLY_PET * hard), false, this.deepestBall);
-        playRustle(PET_LOUD * hard * clamp01(1 - feet.distanceTo(at) / PET_HEARD_M));
+        // As loud as the nearest child playing hears it.
+        let away = feet.distanceTo(at);
+        for (let i = 1; i < players.length; i += 1) away = Math.min(away, feet.distanceTo(players[i]!.player.position));
+        playRustle(PET_LOUD * hard * clamp01(1 - away / PET_HEARD_M));
       }
       this.stirred.length = 0;
       for (const other of others) {
         if (other !== at && Math.abs(other.x - at.x) < SEEN_WITHIN_M && Math.abs(other.z - at.z) < SEEN_WITHIN_M) this.push(other, 0);
       }
     }
+    for (let i = 1; i < players.length; i += 1) {
+      const { player } = players[i]!;
+      const falling = player.isAirborne ? -player.verticalSpeed : 0;
+      const depth = player.riding ? 0 : this.push(player.position, falling);
+      player.leafDrag = damp(player.leafDrag, 1 - DRAG * depth, DRAG_EASE, dt);
+      this.rustle(player.position, depth, falling, dt, (this.rustles[i] ??= { last: player.position.clone(), since: 0, wasIn: false }), depth > 0 ? this.deepestBall : -1);
+    }
     if (this.moving.size > 0) this.spring(dt);
     this.flying.update(dt);
   }
 
   /** She is somewhere the park is not drawn: no leaves there. */
-  notHere(her: Player | null): void {
+  notHere(her: Player | null, players: readonly { readonly player: Player }[] = NO_PLAYERS): void {
     this.stirred.length = 0;
     this.depth = 0;
     if (her) her.leafDrag = 1;
+    for (let i = 1; i < players.length; i += 1) players[i]!.player.leafDrag = 1;
   }
 
   /** Somebody's feet are at `feet`, falling at `falling` metres a second: pushes every ball they are in, and says how deep in the deepest they are. */
@@ -319,21 +345,22 @@ export class SoftBushes implements BushesNear {
     }
   }
 
-  private rustle(at: Readonly<Vector3>, depth: number, falling: number, dt: number): void {
-    const went = Math.min(at.distanceTo(this.herLast), 1);
-    this.herLast.copy(at);
+  /** One child's way through the leaves this frame: `state` is what is remembered of hers, `ball` the one she is deepest in. */
+  private rustle(at: Readonly<Vector3>, depth: number, falling: number, dt: number, state: Rustle, ball: number): void {
+    const went = Math.min(at.distanceTo(state.last), 1);
+    state.last.copy(at);
     const isIn = depth > 0.12;
     if (isIn) {
-      this.sinceRustle += went;
-      const thump = !this.wasIn && falling > 2;
-      if (!this.wasIn || this.sinceRustle > RUSTLE_EVERY_M) {
-        this.sinceRustle = 0;
+      state.since += went;
+      const thump = !state.wasIn && falling > 2;
+      if (!state.wasIn || state.since > RUSTLE_EVERY_M) {
+        state.since = 0;
         // As loud as she is quick: a run through is twice a walk.
-        if (went > 0.005 || thump) this.throwLeaves(at, thump ? FLY_JUMP : went / dt > 9 ? FLY_RUN : FLY_WALK, thump);
+        if (went > 0.005 || thump) this.throwLeaves(at, thump ? FLY_JUMP : went / dt > 9 ? FLY_RUN : FLY_WALK, thump, ball);
         if (went > 0.005) playRustle(thump ? 1 : (0.35 + 0.65 * clamp01(went / dt / 14)) * (0.5 + 0.5 * depth));
       }
     }
-    this.wasIn = isIn;
+    state.wasIn = isIn;
   }
 
   private throwLeaves(at: Readonly<Vector3>, count: number, jumped: boolean, ball = this.herBall): void {

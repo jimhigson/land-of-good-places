@@ -60,16 +60,12 @@
  *    it has one, by `Player.letGo` otherwise, then asked: did the put-down rule
  *    place her, and can she walk out? The booths' world rides and the cat bus are
  *    boarded the way the game boards them. Every placement the game makes on
- *    the way — a door, a lift, a space's arrival — is asked the same.
- * 5. **"Next day", from everywhere.** From every space, never checked in,
- *    mid-ride and mid-flight, the ☰ menu's "Next day" must end with her laid in
- *    the middle bedroom's bed with her pets asleep in theirs — a real parade,
- *    built and wired as `Game` builds it — and then awake in her suite, not
- *    riding, not flying, on tomorrow morning's clock, able to walk to the
- *    suite's door, her pets up and at her heels. For the child who never
- *    checked in, the key it gives her must do its one job: she walks out to
- *    the corridor and back into her suite. The `/hotel-cafe` link is driven
- *    too: sat at `lobby-a-1`, then left by its own "Leave breakfast".
+ *    the way — a door, a lift, a space's arrival — is asked the same. The
+ *    suite's door is met both ways: first by a child who never checked in,
+ *    whom it refuses by a step back; then she checks in at reception by its
+ *    own "Check in here!" chip, and every door walk after that is a guest's.
+ *    The `/hotel-cafe` link is driven too: sat at `lobby-a-1`, then left by
+ *    its own "Leave breakfast".
  * 4c. **Her companions on every ride** (Jim, 19 Oct 2026: *"all the pets except
  *    one jump into her backpack on getting on any ride, then one rides on the
  *    seat alongside the player"*). Three pets out; on every holder she is
@@ -83,8 +79,8 @@
  *    ferris wheel to their own finish, the cat bus to the gate, and the train
  *    a whole lap and off at a stop by its own chip — the blocker it was: with a
  *    pet out, the train once never left the platform and she could not get off.
- * 6. **Coverage.** Every call site found in (3) must have been driven by (4) or
- *    (5), or be named in {@link NOT_DRIVEN} with the reason; one that is neither
+ * 6. **Coverage.** Every call site found in (3) must have been driven by (4),
+ *    or be named in {@link NOT_DRIVEN} with the reason; one that is neither
  *    fails. Coverage notes go to stderr, so a passing run says what it covered.
  *
  * Red on the old breakfast: with the rule bypassed (`putDownSpot`, as it was
@@ -109,8 +105,6 @@
  * - `bus-lets-go-early`: the cat bus lets her companion out of its seat as she
  *   starts walking, as it did before PR #742's QA, while she is still outside
  *   the park's bounds — 4c's stepping off must find it flung.
- * - `pet-stays-choosing`: a pet sent to the pets' wardrobe is never called
- *   back — "Next day" (5) must find it still away from her.
  * - `host-in-doorway`: Keeb-Kerb stood in his own doorway instead of beside it.
  * - `bus-in-backpack`: the cat bus with no seat for her companion, as it was
  *   before PR #722's follow-up — 4c must find a ride with nobody beside her.
@@ -126,11 +120,6 @@
  *   `EXITS_STOP_AFTER=sweep` once the off-the-lattice sweep (2c) has, with the
  *   longest walk frame so far — whose message names the walk's start as an
  *   `EXITS_TRACE=x,z,heading` to follow it frame by frame.
- *   `EXITS_PETS_TRACE=1` prints, for every Next day whose pets did not follow,
- *   her three pets every 0.2 s of the walk (where, their targets, their routes
- *   and the trail's length) and at 1 s and 3 s their own contacts with plan
- *   boxes and her lattice's levels under their targets, on stderr (a
- *   question, never in the chain).
  */
 import './headless-canvas.mjs';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -150,7 +139,7 @@ import { playerNavGrid } from '../src/world/playerLattice.ts';
 import { altitudeAt, terrainHeight } from '../src/world/terrain.ts';
 import { upFor } from '../src/world/up.ts';
 import { localToWorld } from '../src/world/spaceOrigins.ts';
-import { BUILDING_STEP_UP, DAY_LENGTH_SECONDS, DAY_START_TIME, IRIS_CLOSE_SECONDS, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
+import { BUILDING_STEP_UP, IRIS_CLOSE_SECONDS, PARADE_MEMBER_RADIUS, PLAYER_MAX_SPEED, PLAYER_RADIUS, PLAYER_SPRINT_MULTIPLIER } from '../src/core/constants.ts';
 import {
   BREAKFAST,
   CORRIDOR,
@@ -158,11 +147,9 @@ import {
   HOTEL_FLOORS,
   hotelDoorBands,
   LOBBY,
-  MIDDLE_BEDROOM_INDEX,
   OCEAN_FLOOR,
   ROOMS,
   SUITE,
-  SUITE_BED_SPOTS,
 } from '../src/world/hotel/layout.ts';
 import { bandContains, type PortalBand } from '../src/world/tapSpacing.ts';
 import type { LiftPanelSource } from '../src/world/building/liftRide.ts';
@@ -174,7 +161,6 @@ import { ENTRANCE_PLAYER_X, ENTRANCE_PLAYER_Z } from '../src/world/entrance/layo
 import { gameStore } from '../src/state/index.ts';
 import { saveFlags } from '../src/state/flags.ts';
 import { PRIMARY_ACTION, type InteractZone } from '../src/world/interact.ts';
-import { colliderBounds } from '../src/physics/colliderOutline.ts';
 import { Parade } from '../src/entities/parade/Parade.ts';
 import type { RideHolder } from '../src/entities/Player.ts';
 import { FLUME_CIRCUIT, FLUME_MARKS } from '../src/world/flume/circuit.ts';
@@ -182,7 +168,6 @@ import { FLUME_FLOOR } from '../src/world/flume/dimensions.ts';
 import { FLUME_PLOT_CENTRE } from '../src/world/flume/plot.ts';
 import { RidePlace } from '../src/world/thrillRide/frame.ts';
 import { shopItem } from '../src/world/building/shops/catalogue.ts';
-import { WornJetpack } from '../src/entities/WornJetpack.ts';
 import { StepOut } from '../src/ui/StepOut.ts';
 
 /**
@@ -192,13 +177,12 @@ import { StepOut } from '../src/ui/StepOut.ts';
  * out 26m24s on 26 Dec 2026, on the park grown to 1.54 times its ground.
  *
  * - `places` (`check:exits`): the rule's own clauses, the router (2b), off the
- *   lattice (2c), her line beside her (2d), every door (4a) and every exit in
- *   every space (4).
+ *   lattice (2c), her line beside her (2d), every door (4a), every exit in
+ *   every space (4), and a nap in her suite woken by a tap.
  * - `rides` (`check:exits-rides`): the booth rides boarded and let go, the
  *   slide, every lift, the train, the tree, the tortoise, the backstops and
  *   the links (4b).
- * - `ends` (`check:exits-ends`): every ride ridden to its own end (4d), and
- *   Next day from everywhere (5).
+ * - `ends` (`check:exits-ends`): every ride ridden to its own end (4d).
  *
  * The instrument's controls, the source (3) and her body on every walk run in
  * all three: each part proves its own instrument. **The coverage (6) is not
@@ -505,18 +489,11 @@ const PETS: { readonly uid: string; readonly who: string }[] = [];
 for (const [id, who] of [['pet.bunny', 'bunny'], ['pet.kitten', 'kitten'], ['pet.keebKerb', 'Keeb-Kerb']] as const) {
   const spec = shopItem(id);
   const bought = spec ? gameStore.buy(spec) : null;
-  if (!bought || bought.outcome !== 'kept') fail(`the ${who} could not be bought — Next day's pets cannot be checked`);
+  if (!bought || bought.outcome !== 'kept') fail(`the ${who} could not be bought — her companions on every ride (4c) cannot be checked`);
   else PETS.push({ uid: bought.item.uid, who });
 }
 // Buying hands the newest thing to her hands; both walk in her parade instead.
 gameStore.setCarried(null);
-/**
- * How near her a pet must be, three seconds after she gets up, to be at her
- * heels: a companion back in her line walks within a few metres of her.
- */
-const PET_HEEL_REACH = 4;
-/** How far past its own place in her line a companion may be and still be following her: a stride and its spring's lag. */
-const PET_LINE_SLACK = 1.5;
 /** How long a booth ride may run before it must have come to its own end, seconds: the ferris wheel's ninety and its card. */
 const RIDE_TO_END_SECONDS = 240;
 /** How long the train may take to go all the way round and offer "Get off" at a stop: a lap at cruise and two dwells, twice over. */
@@ -604,7 +581,7 @@ scene.add(parade.group);
 world.attachParade(parade);
 /** The red proofs (see the header): each breaks one thing 4c or 4d is for. */
 const PROVE = process.env['EXITS_PROVE'] ?? '';
-const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling', 'host-in-doorway', 'pet-stays-choosing'];
+const PROOFS = ['pets-stay-out', 'pets-stay-in', 'pets-count-aboard', 'seat-says-backpack', 'bus-in-backpack', 'bus-lets-go-early', 'companions-in', 'count-falling', 'host-in-doorway'];
 if (PROVE && !PROOFS.includes(PROVE)) throw new Error(`EXITS_PROVE=${PROVE} is no proof this check knows (${PROOFS.join(', ')})`);
 if (PROVE === 'bus-lets-go-early') {
   const arrival = world.entrance.arrival as unknown as { companionSeatPose(seat: unknown): boolean; playerPose: { walking: boolean } } | null;
@@ -625,7 +602,6 @@ if (PROVE === 'seat-says-backpack') {
     return begin(swapped.get(holder)!);
   };
 }
-if (PROVE === 'pet-stays-choosing') parade.callPetBack = () => undefined;
 if (PROVE === 'pets-stay-out') {
   (Parade.prototype as unknown as { embark: (holder: RideHolder) => void }).embark = function (this: { aboard: unknown }, holder: RideHolder) {
     this.aboard = { holder, ride: 'not a ride', companion: null, stays: true };
@@ -833,7 +809,7 @@ function watchSteppingOff(dt: number): void {
   if (leftNow) herWay.splice(0, herWay.length, aboard);
   wasSeated = seated;
   if (!steppingOff) return;
-  // This check moving her on (a walk-away, Next day, the next exit) ends the
+  // This check moving her on (a walk-away, the next exit) ends the
   // window: from there her line catches up with a teleport of hers, which is
   // not her companion stepping off anything.
   if (jumped > 1) movedOn();
@@ -2066,192 +2042,6 @@ interface ExitRecord {
 const exits: ExitRecord[] = [];
 const arrivals: string[] = [];
 
-// ------------------------------------------------------------------ 5. Next day (the helper; run first keyless, the rest after 4)
-
-const suiteBed = SUITE_BED_SPOTS[MIDDLE_BEDROOM_INDEX];
-const nextDays: string[] = [];
-function nextDayFrom(label: string, setUp: () => void): void {
-  settle();
-  setUp();
-  const dayBefore = gameStore.get().world.dayCount;
-  const wasRiding = player.riding;
-  const holdingBefore = player.rideHolder?.holding ?? '?';
-  // As `Game.nextDay` does it: let go of whatever has her, then the world's own.
-  player.letGo();
-  if (!world.nextDay()) {
-    fail(`Next day from ${label}: refused (riding=${player.riding})`);
-    return;
-  }
-  // **Next day ends 4c's window, and opens none.** From mid-ride it lets go of
-  // the ride and lays her in bed between two frames, so on her first frame in
-  // bed 4c saw her companion leave its ride seat, named it a step-off from "a
-  // hotel bed", and measured her line being put to bed in the suite as a fling
-  // — passing or failing on which pet happened to lead her line. Her companion
-  // off that ride is 4c's on the ride's own exits (4, 4d), not here.
-  if (wasSeated) {
-    wasSeated = false;
-    process.stderr.write(`check:exits — 4c: Next day from ${label} put her companion seated on ${holdingBefore} to bed with her; that is not a step-off, so 4c does not watch it here\n`);
-  }
-  const hadKey = saveFlags.hasHotelKey();
-  let laidInBed = false;
-  let petsAbed = false;
-  for (let t = 0; t < 6 && (player.riding || !laidInBed); t += 0.1) {
-    tick(0.1);
-    if (player.sleeping && suiteBed) {
-      const bx = SUITE.originX + suiteBed[0];
-      const bz = SUITE.originZ + suiteBed[1];
-      if (Math.hypot(player.position.x - bx, player.position.z - bz) < 1.2) laidInBed = true;
-      if (petsInTheirBeds()) petsAbed = true;
-    }
-  }
-  const { dayCount, timeOfDay } = gameStore.get().world;
-  const space = spaceAt(player.position.x, player.position.z);
-  const expectedTime = DAY_START_TIME + 6 / DAY_LENGTH_SECONDS;
-  const clauses: string[] = [];
-  if (player.riding) clauses.push(`still riding (${player.rideHolder?.holding ?? '?'})`);
-  if (space !== SUITE.space) clauses.push(`woke in ${space}, not ${SUITE.space}`);
-  if (dayCount !== dayBefore + 1) clauses.push(`day ${dayBefore} → ${dayCount}, not ${dayBefore + 1}`);
-  if (timeOfDay < DAY_START_TIME || timeOfDay > expectedTime + 0.01) {
-    clauses.push(`the clock reads ${timeOfDay.toFixed(3)}, not the morning (${DAY_START_TIME} plus the seconds since)`);
-  }
-  if (!laidInBed) clauses.push('she was never lying in the middle bedroom’s bed');
-  if (player.isFlying) clauses.push('still flying');
-  if (!petsAbed) clauses.push(`her pets were never all asleep in their own beds while she slept (${petsNow()})`);
-  const out = walksOut();
-  if (!out.out) clauses.push(`cannot walk to the suite's door — ${out.why}`);
-  judgeWalkAway(`Next day from ${label}: waking`);
-  const following = petsFollowHer();
-  if (following) clauses.push(following);
-  // The key's one job, for a child who had none: the suite's own door out has
-  // no lock, and the corridor's door back in has (`Hotel.suiteLock`) — so
-  // without it she would be shut out of her own suite the moment she stepped
-  // out of it.
-  if (!hadKey) {
-    const home = outAndBackIn();
-    if (home !== SUITE.space) {
-      clauses.push(`locked out of her own suite: she walked out to the corridor, and its door would not let her back in (left in ${home})`);
-    }
-  }
-  if (clauses.length > 0) fail(`Next day from ${label}${wasRiding ? ' (mid-ride)' : ''}: ${clauses.join('; ')}`);
-  nextDays.push(
-    `${label}${wasRiding ? ' (mid-ride)' : ''}: ` +
-      (clauses.length > 0
-        ? 'FAILED'
-        : `awake in the suite, day ${dayCount}; her ${PETS.length} pets asleep in their beds, then at her heels` +
-          (hadKey ? '' : '; out to the corridor and back in, with the key it gave her')),
-  );
-}
-/** Every pet she owns asleep in its own bed in the middle bedroom, as the hotel's beds report it. */
-function petsInTheirBeds(): boolean {
-  const beds = world.hotel.petBeds;
-  return PETS.every((pet) => beds.some((bed) => bed.uid === pet.uid && bed.bedIndex === MIDDLE_BEDROOM_INDEX && bed.asleep));
-}
-/** Where her pets are now, for a failure message. */
-function petsNow(): string {
-  return PETS.map((pet) => {
-    const state = parade.petState(pet.uid);
-    if (!state) return `the ${pet.who}: not in the parade`;
-    const away = Math.hypot(state.x - player.position.x, state.z - player.position.z);
-    const place = parade.followDistance(pet.uid) ?? 0;
-    return `the ${pet.who}: ${state.bedPhase ?? 'up'}, ${away.toFixed(1)} m from her (${Math.max(PET_HEEL_REACH, place + PET_LINE_SLACK).toFixed(1)} allowed: its place ${place.toFixed(2)} m back)`;
-  }).join(', ');
-}
-/** An errand's longest: it gives up walking there after 15 s, and looks and is admired for 4 (`hotel/petWardrobe.ts`). */
-const PET_ERRAND_SECONDS = 20;
-/** And it is about her again within this long of that. */
-const PET_BACK_SECONDS = 20;
-/** How many mornings one of them was off choosing its clothes. */
-let petErrands = 0;
-/**
- * **Up, and her pets come with her**: she walks for three seconds toward the
- * suite's door, and every pet must be out of its bed and at her heels.
- */
-function petsFollowHer(): string | null {
-  const door = hotelDoorBands(SUITE).find((band) => band.kind === 'corridor-door');
-  if (!door) return 'the suite has no corridor door to walk toward';
-  const from = player.position.clone();
-  const petsTrace: string[] = []; // EXITS_PETS_TRACE
-  const snap = (when: string): void => { // EXITS_PETS_TRACE
-    const pa = parade as unknown as { trail: { travelled: number; size: number }; routes: Map<string, { index: number; length: number; planned: boolean; goalX: number; goalZ: number; points: Float32Array }>; members: { uid: string; offset: number; target: { x: number; z: number }; waiting: boolean; body: { body: CharacterBody } | null }[] };
-    const members = pa.members;
-    const routeOf = (uid: string): string => { const r = pa.routes.get(uid); if (!r) return 'no route'; const pts: string[] = []; for (let i = 0; i < r.length; i += 1) pts.push(`${f2(r.points[i * 2]!)},${f2(r.points[i * 2 + 1]!)}`); return `route ${r.index}/${r.length}${r.planned ? '' : ' unplanned'} goal (${f2(r.goalX)}, ${f2(r.goalZ)}) [${pts.join(' ')}]`; };
-    if (when === 't 3.0' || when === 't 1.0') for (const pet of PETS) { // EXITS_PETS_TRACE: its own shape's contacts, with their plan boxes
-      const m = members.find((c) => c.uid === pet.uid) as unknown as { asideFor: number; body: { body: CharacterBody; shape: { radius: number; height: number } } | null } | undefined;
-      const b = m?.body;
-      if (!b) continue;
-      const f = b.body.feet;
-      const sh = new world.physics.R.Capsule(Math.max(0, b.shape.height / 2 - b.shape.radius), b.shape.radius + 0.03);
-      const hits: string[] = [];
-      world.physics.world.intersectionsWithShape({ x: f.x, y: f.y + b.shape.height / 2, z: f.z }, { x: 0, y: 0, z: 0, w: 1 }, sh, (c) => {
-        if (c.handle === b.body.collider.handle) return true;
-        const bb = new Float64Array(4);
-        const ok = colliderBounds(c, bb);
-        hits.push(`${world.physics.infoOf(c)?.what ?? c.handle}${ok ? ` x ${f2(bb[0]!)}..${f2(bb[2]!)} z ${f2(bb[1]!)}..${f2(bb[3]!)}` : ''}`);
-        return true;
-      });
-      const tg = (m as unknown as { target: { x: number; z: number } }).target;
-      const lv = router.levelsAt(tg.x, tg.z);
-      petsTrace.push(`${when} ${pet.who} its target (${f2(tg.x)}, ${f2(tg.z)}): lattice levels [${lv.map(f2).join(', ')}]; ` + lv.map((y) => { const fl = world.physics.floorBelow(b.shape, tg.x, y + 0.3, tg.z, 0.8, { exclude: b.body.collider }); return `at ${f2(y)}: floor ${fl ? f2(fl.y) : 'none'}, its body clear ${fl ? world.physics.standsClear(b.shape, fl.x, fl.y, fl.z, { exclude: b.body.collider }) : '-'}, hers clear ${fl ? world.physics.standsClear(HER, fl.x, fl.y, fl.z, { exclude: b.body.collider }) : '-'}`; }).join('; '));
-      petsTrace.push(`${when} ${pet.who} r ${f2(b.shape.radius)} h ${f2(b.shape.height)} feet (${f2(f.x)}, ${f2(f.y)}, ${f2(f.z)}) aside ${f2(m.asideFor)} held ${world.physics.heldUpBy(b.body.collider) ? 'yes' : 'no'} grounded ${b.body.grounded} own contacts [${hits.join('; ')}]`);
-    }
-    petsTrace.push(`${when} trail travelled ${f2(pa.trail.travelled)} crumbs ${pa.trail.size}; offsets ${members.map((m) => f2(m.offset)).join(' ')}; ` + PETS.map((pet) => `${pet.who} ${routeOf(pet.uid)}; y ${f2(members.find((c) => c.uid === pet.uid)?.body?.body.feet.y ?? NaN)}`).join(' | '));
-    petsTrace.push(`${when} her (${f2(player.position.x)}, ${f2(player.position.z)}): ` + PETS.map((pet) => { const st = parade.petState(pet.uid); const m = members.find((c) => c.uid === pet.uid); const b = m?.body?.body; return st ? `${pet.who} (${f2(st.x)}, ${f2(st.z)}) ${st.bedPhase ?? 'up'}${st.visible ? '' : ' HIDDEN'} ${f2(Math.hypot(st.x - player.position.x, st.z - player.position.z))} m, target (${f2(m?.target.x ?? NaN)}, ${f2(m?.target.z ?? NaN)})${b ? ` touching [${around(world.physics, b.feet, 0.03, b)}]` : ''}` : `${pet.who} none`; }).join('; '));
-  };
-  snap('start');
-  let tk = 0; // EXITS_PETS_TRACE
-  for (let t = 0; t < 3; t += 0.1) {
-    tick(0.1, stickAlong(door.centreX - player.position.x, door.centreZ - player.position.z));
-    tk += 1;
-    if (tk % 2 === 0) snap(`t ${(tk / 10).toFixed(1)}`);
-  }
-  // At her heels, or at its own place in her line: she catches wild pets in
-  // the roof garden on the way through (4), and her line is as long as she has
-  // companions out.
-  const withHer = (pet: (typeof PETS)[number]): boolean => {
-    const state = parade.petState(pet.uid);
-    const reach = Math.max(PET_HEEL_REACH, (parade.followDistance(pet.uid) ?? 0) + PET_LINE_SLACK);
-    return state !== null && state !== undefined && state.bedPhase === null && Math.hypot(state.x - player.position.x, state.z - player.position.z) <= reach;
-  };
-  // All but one: she is still in her bedroom, where one pet at a time goes off
-  // to the pets' wardrobe to choose its clothes (`hotel/petWardrobe.ts`). That
-  // one must leave the stand for her by itself once its errand is over.
-  const errands = (world.hotel as unknown as { interior: { petWardrobe: { busy: string | null } | null } | null }).interior?.petWardrobe;
-  const lagging = PETS.filter((pet) => !withHer(pet));
-  const choosing = lagging.find((pet) => pet.uid === errands?.busy);
-  if (choosing) {
-    for (let t = 0; t < PET_ERRAND_SECONDS && errands?.busy === choosing.uid; t += 0.1) tick(0.1);
-    // Back by her bed, eleven metres from the stand, she waits for it. Pets
-    // stroll about her bedroom while she stands, so what it owes her is to
-    // leave the stand and to be no further off than it may stroll
-    // (`PetWander.leash`); at her heels is for when she walks.
-    const stand = parade.petState(choosing.uid)!;
-    const leash = (parade as unknown as { members: readonly { uid: string; wander: { leash: number } }[] }).members.find(({ uid }) => uid === choosing.uid)!.wander.leash;
-    const backWithHer = (): boolean => {
-      const now = parade.petState(choosing.uid);
-      return !!now && now.bedPhase === null && Math.hypot(now.x - stand.x, now.z - stand.z) > 1 && Math.hypot(now.x - player.position.x, now.z - player.position.z) <= leash;
-    };
-    for (let t = 0; t < 3; t += 0.1) tick(0.1, stickAlong(from.x - player.position.x, from.z - player.position.z));
-    for (let t = 0; t < PET_BACK_SECONDS && !backWithHer(); t += 0.1) tick(0.1);
-    petErrands += 1;
-    if (backWithHer()) lagging.splice(lagging.indexOf(choosing), 1);
-  }
-  if (lagging.length > 0 && process.env['EXITS_PETS_TRACE'] === '1') for (const line of petsTrace) process.stderr.write(`PETSTRACE ${line}\n`); // EXITS_PETS_TRACE
-  return lagging.length === 0 ? null : `her pets did not get up and follow her${choosing ? `, the ${choosing.who} ${PET_BACK_SECONDS} s after its errand to choose its clothes` : ''} (${petsNow()})`;
-}
-/** Out of the suite by its own door, then back by the corridor's: the space she ends in. */
-function outAndBackIn(): SpaceId {
-  const out = hotelDoorBands(SUITE).find((band) => band.kind === 'corridor-door');
-  const back = hotelDoorBands(CORRIDOR).find((band) => band.kind === 'suite-portal');
-  if (!out || !back) return spaceAt(player.position.x, player.position.z);
-  for (const sign of [1, -1] as const) {
-    if (spaceAt(...startOf(out, sign)) === SUITE.space) crossBand(out, sign);
-  }
-  if (spaceAt(player.position.x, player.position.z) !== CORRIDOR.space) return spaceAt(player.position.x, player.position.z);
-  for (const sign of [1, -1] as const) {
-    if (spaceAt(...startOf(back, sign)) === CORRIDOR.space) crossBand(back, sign);
-  }
-  return spaceAt(player.position.x, player.position.z);
-}
 // ------------------------------------------------------------------ 4a. doors, both ways
 
 /** The stick held along world (dx, dz), through the camera's ground basis, as a thumb holds it. */
@@ -2365,17 +2155,42 @@ function walkAcross(visit: SpaceVisit, band: PortalBand): void {
   }
 }
 
+/**
+ * **She checks in, as a child does**: stood at reception's own stand spot in
+ * the lobby, its "Check in here!" chip pressed (`HotelInterior.checkIn`, the
+ * one place the game gives the key). Every door walk and every exit after it
+ * meets the suite's door as a guest's; one that never got the key says so
+ * here, rather than as a door that would not open further down.
+ */
+function checkInAtReception(): void {
+  const lobby = SPACES.find((visit) => visit.space === LOBBY.space)!;
+  settle();
+  lobby.enter();
+  tick(0.3);
+  const desk = zonesIn(LOBBY.space).find((zone) => zone.id === 'hotel-reception');
+  const chip = desk?.actions?.().find((action) => action.label === 'Check in here!');
+  if (!desk || !chip) {
+    fail(`checking in: the lobby's reception ${desk ? 'offers no "Check in here!" chip' : 'has no zone'} — she is never given her key, so no walk below goes through the suite's door as a guest`);
+    return;
+  }
+  player.teleportTo(desk.standX, sample(desk.standX, desk.standZ, player.position.y + 1), desk.standZ);
+  tick(0.15);
+  chip.run();
+  tick(0.5);
+  if (!saveFlags.hasHotelKey()) fail('checking in: reception\'s "Check in here!" chip was pressed, and she has no key — no walk below goes through the suite\'s door as a guest');
+  else notes.push('checking in: the suite door refused her without the key; reception\'s own "Check in here!" chip then gave it to her, and every door walk after it is a guest\'s');
+}
+
 // **Keyless, first** — the key is only ever given, never taken back. The
 // suite's own door refuses her, by a step back (`Hotel.refuseSuite`), a
-// put-down like any other; and then "Next day" must give her the key, or the
-// lock on the corridor's door would shut her out of the suite she woke in the
-// moment she stepped out of it.
-if (saveFlags.hasHotelKey()) fail('the key was already given before the keyless suite door and Next day could be tried');
+// put-down like any other. Then she checks in at reception, as a child does,
+// so that the doors walked both ways below (4a) let her into her suite.
+if (saveFlags.hasHotelKey()) fail('the key was already given before the keyless suite door could be tried');
 if (inPart('places')) {
   const corridor = SPACES.find((visit) => visit.space === CORRIDOR.space)!;
   for (const band of hotelDoorBands(CORRIDOR).filter((candidate) => candidate.kind === 'suite-door')) walkAcross(corridor, band);
+  checkInAtReception();
 }
-if (inPart('places')) nextDayFrom('the park, never checked in', () => SPACES[0]!.enter());
 
 for (const visit of inPart('places') ? SPACES : []) {
   for (const band of everyBand()) walkAcross(visit, band);
@@ -2497,6 +2312,39 @@ for (const visit of inPart('places') ? SPACES : []) {
       judge(`${visit.name} — ${id} "${action.label}" (${holding})`, startedAt, holding, left, ms);
     }
     actionIds = [];
+  }
+}
+
+// **A nap, taken and ended as a child does.** The loop above presses the
+// bed's "Have a sleep" and lets go at once, which judges where the bed puts
+// her and never has her asleep for a frame: 4c asks after her line
+// {@link COMPANIONS_ASKED_AFTER} into a holder, so it never asks on a bed
+// there. So: the suite's own chip, her eyes shut for a second — a nap is not a ride ({@link NOT_RIDES}),
+// her whole line stays out while each of them goes to its own bed — and then
+// a tap, which is `Hotel.wakeNap` (`Game`'s `onTap`), judged as any exit is.
+if (inPart('places')) {
+  const suite = SPACES.find((visit) => visit.space === SUITE.space)!;
+  settle();
+  suite.enter();
+  tick(0.3);
+  const bed = zonesIn(SUITE.space).find((zone) => zone.actions?.().some((action) => action.label === 'Have a sleep'));
+  if (!bed) {
+    fail('a nap: no bed in the suite offers "Have a sleep", so her line on a nap (4c) is not asked after');
+  } else {
+    player.teleportTo(bed.standX, sample(bed.standX, bed.standZ, player.position.y + 1), bed.standZ);
+    tick(0.15);
+    const startedAt = player.putDowns;
+    bed.actions?.().find((action) => action.label === 'Have a sleep')?.run();
+    const holding = player.rideHolder?.holding ?? '?';
+    if (!player.riding || !world.hotel.isNapping) {
+      fail(`a nap: ${bed.id}'s "Have a sleep" did not lay her down (riding=${player.riding}, napping=${world.hotel.isNapping})`);
+    } else {
+      tick(1);
+      world.hotel.wakeNap();
+      if (player.riding) fail(`a nap: a tap (Hotel.wakeNap) did not get her up from ${holding}`);
+      else judge(`hotel: hotel.suite — ${bed.id}, a nap of a second woken by a tap (${holding})`, startedAt, holding, 'a tap (Hotel.wakeNap)', 0);
+    }
+    if (!companionsAsked.has('a hotel bed')) fail('a nap: her line was never asked after on a hotel bed (4c) — the nap was over before it could be');
   }
 }
 
@@ -2786,7 +2634,7 @@ if (process.env['EXITS_STOP_AFTER'] === 'lifts') {
 }
 // The train: she steps onto a platform, it takes her when it comes in
 // (`PlatformWait` — no chip to press), and she is let go between platforms —
-// `Player.letGo`, what "Next day" does — and then taken again and ended
+// `Player.letGo` — and then taken again and ended
 // between platforms the way a child ends it: Escape, Start, B or the touch
 // ✕ button (`Game.endableRide` → `ParkTrain.endRide`), which jumps her
 // train into the next station at once and sets her down on its platform —
@@ -3174,66 +3022,45 @@ if (inPart('ends')) {
   }
 }
 
-for (const visit of inPart('ends') ? SPACES : []) nextDayFrom(visit.name, () => visit.enter());
-// Mid-ride: at breakfast, up a tree, on the train's platform ride, in the castle lift.
-if (inPart('ends')) nextDayFrom('a breakfast chair', () => {
-  const lobby = SPACES.find((visit) => visit.name === 'hotel: hotel.lobby')!;
-  lobby.enter();
-  tick(0.2);
-  const chair = zonesIn(lobby.space).find((zone) => zone.id === 'hotel-chair-lobby-a-1')!;
-  player.teleportTo(chair.standX, 0, chair.standZ);
-  chair.actions?.()[0]?.run();
-  tick(0.3);
-});
-if (inPart('ends')) nextDayFrom('up a tree', () => {
-  SPACES[0]!.enter();
-  tick(0.2);
-  const tree = trees.interactZones()[0];
-  if (!tree) return;
-  player.teleportTo(tree.standX, sample(tree.standX, tree.standZ, 50), tree.standZ);
-  tick(0.1);
-  tree.actions?.()[0]?.run();
-  tick(1);
-});
-// …and in the air under the jet pack — not a ride, so the ☰ menu is up for it.
-if (inPart('ends')) {
-  // A jet pack on her back, as `Game` puts one there: bought (a jet pack goes
-  // straight on), and her flight asking the same `WornJetpack` the HUD's fly
-  // button asks — the new `Player` will not fly without one (#891).
-  const jetpack = shopItem('gear.jetpack');
-  const bought = jetpack ? gameStore.buy(jetpack) : null;
-  gameStore.setCarried(null);
-  const pack = new WornJetpack(() => player.model.jetpackAnchor, (worn) => player.model.setJetpackWorn(worn));
-  player.wornJetpack = pack;
-  if (!bought || bought.outcome !== 'kept') fail('Next day from a jet-pack flight: the jet pack could not be bought');
-  nextDayFrom('a jet-pack flight', () => {
-    SPACES[0]!.enter();
-    tick(0.2);
-    // As a child takes off: the hop button pressed and held, well past the
-    // beat that turns a hop into a take-off.
-    const holding = { ...still, isDown: (key: string) => key === 'jump' } as typeof still;
-    tick(1 / 30, { ...holding, justPressed: (key: string) => key === 'jump' } as typeof still);
-    tick(1, holding);
-    if (!player.isFlying) fail(`Next day from a jet-pack flight: the set-up never had her flying (pack worn=${pack.isWorn}), so the case asserts nothing`);
-  });
-  // Taken off again, so nothing after this flies or has its backpack put away.
-  gameStore.setWornJetpack(null);
-}
-if (inPart('ends')) nextDayFrom('the Rail Race', () => {
-  SPACES[0]!.enter();
-  tick(0.2);
-  world.boardStallRide('railRacer');
-  tick(0.5);
-});
-
 // ------------------------------------------------------------------ 6. coverage
 
 /**
- * Call sites (3) this check cannot drive (4/5) — each with the reason, so none
+ * Call sites (3) this check cannot drive (4) — each with the reason, so none
  * passes silently. Named by file and code (see `siteKeys`), so an edit
  * elsewhere in the file leaves them standing; a changed line must be named again.
  */
 const NOT_DRIVEN: Readonly<Record<string, string>> = {
+  // Local two-player (mp/ci-green, 2 Jan 2027): a second child's own placements, and each ride's leave button.
+  'src/game/session/secondPlayer.ts: second.player.teleportTo(spot.x, position.y, spot.z, first.player.facing);':
+    "the second child put down beside player one (PlayerSessions.standBeside): this check drives one child, and no second child is built in it — the same Player.teleportTo, onto a spot beside player one inside the space she stands in",
+  'src/world/entrance/ArrivalSequence.ts: if (!this.two && this.player?.rideHolder === this.holder) this.player.beginRide(this.fullBusHolder);':
+    "player one boarded again onto a full bus, when the second child is attached after the ride began: this check drives one child, and no second child is built in it — the same seat and the same way off as the boarding driven here",
+  'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.fullBusHolder);':
+    "the second child into the seat across the gangway on the cat bus: this check drives one child, and no second child is built in it",
+  'src/world/entrance/ArrivalSequence.ts: second.player.endRide({ x, y: terrainHeight(x, z), z, facing: this.playerFacing });':
+    "the second child put down off the cat bus, as far from player one as planned: this check drives one child, and no second child is built in it — endRide through the put-down rule like player one's, which is driven here",
+  'src/world/fireworks/FireworksShow.ts: other.beginRide(this.holder);':
+    "every other child held for the one fireworks show: this check drives one child, and no second child is built in it — the same holder as player one's, driven here",
+  'src/world/fireworks/FireworksShow.ts: for (const { player: other } of this.others) if (other.rideHolder === this.holder) other.endRide({ x: beside.x, y: beside.y, z: beside.z, facing: beside.facing });':
+    "every other child put down beside player one's stand when the fireworks end: this check drives one child, and no second child is built in it — endRide through the put-down rule like player one's, which is driven here",
+  'src/world/hotel/interior.ts: player.teleportTo(room.originX, 0, room.originZ, Math.PI); #2':
+    "a child other than player one who fell out of a hotel room, put back in its middle (updateDoorsOf): this check drives one child, and no second child is built in it — the same backstop as player one's, the line above it, which is driven here",
+  'src/world/hotel/interior.ts: visitor.player.teleportTo(x, 0, z, Math.PI);':
+    "a deep link's midpoint for the child who is not player one (Hotel.enterBeside): this check drives one child, and no second child is built in it — the same Player.teleportTo, a step aside from where the room's door sets player one down",
+  'src/world/library/Library.ts: player.beginRide(sitter.holder);':
+    "another child down onto a story cushion (Library.sitOther): this check drives one child, and no second child is built in it — player one's sitting, on the same cushions, is driven here",
+  'src/world/library/Library.ts: player.endRide({ x: LIBRARY_ORIGIN_X + at.x, y: LIBRARY_FLOOR_Y + (seat ? libraryCushionSize().top : 0), z: LIBRARY_ORIGIN_Z + at.z });':
+    "another child up off her story cushion (Library.standUpOther): this check drives one child, and no second child is built in it — the same put-down onto the same cushion top as player one's, which is driven here",
+  'src/game/menus/PlayerMenus.ts: fireworks.endRide();':
+    "Escape, B or RB from the fireworks by the child watching beside player one (PlayerMenus.parkKeys): built over the game's sessions, so not constructible headless — the show's own endRide, driven here by its letGo",
+  'src/world/balloon/BalloonRide.ts: this.boarding = aboard.board(her, { camera: null, vehicle: this.balloon.root, showsHer: true, end: () => this.endRide() });':
+    "not a placement: the balloon's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the put-down it ends in is driven here by the holder's letGo",
+  'src/world/coaster/Coaster.ts: this.boarding = aboard.board(by, { camera: view?.camera ?? null, vehicle: car, showsHer: this.playerStaysVisible, end: () => this.endRide() });':
+    "not a placement: the Sky Cruiser's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the deck put-down it ends in is driven here by Player.letGo",
+  'src/world/thrillRide/ThrillRide.ts: this.boarding = aboard.board(her, { camera: this.shots.camera, vehicle: this.options.trains[this.front]!, showsHer: this.showsHer, end: () => this.endRide() });':
+    "not a placement: a big ride's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — the put-down it ends in is driven here by the holder's letGo",
+  'src/world/train/Train.ts: boarding: { camera: view?.camera ?? null, vehicle: this, showsHer: view === null, end: () => this.endRide(by) },':
+    "not a placement: the train's own endRide handed over as her leave button (rides/aboard.ts), pressed only through Game — ParkTrain.endRide is driven here itself (ended between platforms)",
   'src/ui/DressUpScene.ts: player.endRide({ ...spot.out, y: spot.y, facing: spot.facing });':
     "her wardrobe shut without her walk out of it (DressUpScene.release): built over the game's UI, so not constructible headless — the same put-down, onto the same spot, that ends the walk out (StepOut), driven by her wardrobe's \"All done!\" case",
   'src/ui/DressUpScene.ts: player.beginRide(this.holder);':
@@ -3292,24 +3119,24 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/TreeClimbing.ts: this.player.beginRide(this.climbHolder);': 'places',
   'src/world/TreeClimbing.ts: if (tree) this.player.endRide(this.footOf(tree));': 'places',
   'src/world/TreeClimbing.ts: this.player.endRide({ x: pose.x, y: pose.y, z: pose.z, facing: pose.facing });': 'rides',
-  'src/world/arcade/Arcade.ts: player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);': 'places',
-  'src/world/arcade/Arcade.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/arcade/Arcade.ts: visitor.player.teleportTo(ARCADE_ORIGIN_X + spot.x, ARCADE_FLOOR_Y, ARCADE_ORIGIN_Z + spot.z, facing);': 'places',
+  'src/world/arcade/Arcade.ts: visitor.player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/arcade/clawMachine.ts: player.beginRide(this.holder);': 'places',
   'src/world/arcade/clawMachine.ts: player.endRide({ x: player.position.x, y: player.position.y, z: player.position.z, facing: player.facing });': 'places',
   'src/world/balloon/BalloonRide.ts: player.teleportTo(stand.x, stand.y, stand.z, this.site.facing + Math.PI);': 'rides',
   'src/world/balloon/BalloonRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/balloon/BalloonRide.ts: if (this.player?.riding) this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: this.site.facing });': 'rides',
-  'src/world/building/Building.ts: player.beginRide(this.feastHolder);': 'places',
+  'src/world/building/Building.ts: player.beginRide(this.feastHolderOf(visitor));': 'places',
   'src/world/building/Building.ts: player.endRide(': 'places',
   'src/world/building/Building.ts: player.teleportTo(floorX(floor, localX), BUILDING_BASE_Y, floorZ(floor, localZ), facing);': 'places',
-  'src/world/building/Building.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/building/Building.ts: visitor.player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
   'src/world/building/Building.ts: player.beginRide(this.slideHolder);': 'rides',
   'src/world/building/Building.ts: player.endRide(put);': 'rides',
   'src/world/coaster/Coaster.ts: this.player.endRide({ x: at.x, y: at.y, z: at.z, facing: door.facing });': 'rides',
   'src/world/coaster/Coaster.ts: if (spot) this.player.teleportTo(spot.at.x, spot.at.y, spot.at.z, spot.facing);': 'rides',
   'src/world/coaster/Coaster.ts: this.player.beginRide(this.holder);': 'rides',
-  'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.holder);': 'places',
-  'src/world/entrance/ArrivalSequence.ts: player.endRide({': 'places',
+  'src/world/entrance/ArrivalSequence.ts: player.beginRide(this.two ? this.fullBusHolder : this.holder);': 'places',
+  'src/world/entrance/ArrivalSequence.ts: this.player?.endRide({': 'places',
   'src/world/ferrisWheel/FerrisWheelRide.ts: this.player.beginRide(this.holder);': 'rides',
   'src/world/ferrisWheel/FerrisWheelRide.ts: this.player?.endRide({ x, y: terrainHeight(x, z), z, facing });': 'rides',
   'src/world/fireworks/FireworksShow.ts: player.teleportTo(stand.x, stand.y, stand.z, stand.facing);': 'rides',
@@ -3318,21 +3145,20 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/flume/footSlide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/flume/footSlide.ts: player.endRide({ x: floor.x, y: floor.y, z: floor.z, facing: this.heading() });': 'rides',
   'src/world/fountainAxolotlHome.ts: player.teleport(centre.x + Math.sin(bearing) * out, centre.z + Math.cos(bearing) * out, bearing + Math.PI);': 'rides',
-  'src/world/hotel/interior.ts: player.teleportTo(bed.x, BED_MATTRESS_TOP, bed.z + NAP_FEET_Z, 0);': 'ends',
   'src/world/hotel/interior.ts: player.teleportTo(room.originX, 0, room.originZ, Math.PI);': 'places',
   'src/world/hotel/interior.ts: player.teleportTo(SUITE.originX + spot.x, 0, SUITE.originZ + spot.z, spot.facing);': 'rides',
   'src/world/hotel/interior.ts: player.teleportTo(SUITE.originX + x, 0, SUITE.originZ + z, Math.atan2(stand.x - x, stand.z - 0.8 - z));': 'rides',
   'src/world/hotel/interior.ts: player.teleportTo(SUITE.originX + stand.x, 0, SUITE.originZ + stand.z, stand.facing + Math.PI);': 'rides',
   'src/world/hotel/interior.ts: player.teleportTo(': 'rides',
   'src/world/hotel/interior.ts: player.teleportTo(room.originX + bathroom.standX, 0, room.originZ + bathroom.standZ, facing);': 'rides',
-  'src/world/hotel/interior.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/hotel/interior.ts: visitor.player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
   'src/world/hotel/interior.ts: player.teleportTo(room.originX + landing.x, 0, room.originZ + landing.z, landing.facing);': 'places',
   'src/world/hotel/interior.ts: player.teleportTo( #2': 'places',
-  'src/world/hotel/interior.ts: player.beginRide(this.chairHolder);': 'places',
+  'src/world/hotel/interior.ts: player.beginRide(this.chairHolderOf(stay));': 'places',
   'src/world/hotel/interior.ts: player.endRide({ x: seat.x, y: 0, z: seat.z, facing: chair?.facing ?? player.facing });': 'places',
-  'src/world/hotel/interior.ts: player.beginRide(this.bedHolder);': 'ends',
-  'src/world/hotel/interior.ts: player.endRide({ x: bed.x, y: BED_MATTRESS_TOP, z: bed.z + NAP_FEET_Z, facing: 0 });': 'ends',
-  "src/world/hotel/interior.ts: player.beginRide({ holding: 'a painting', letGo: () => this.cine.cancel(), companion: 'not a ride' });": 'places',
+  'src/world/hotel/interior.ts: player.beginRide(this.bedHolderOf(stay));': 'places',
+  'src/world/hotel/interior.ts: player.endRide({ x: bed.x, y: BED_MATTRESS_TOP, z: bed.z + NAP_FEET_Z, facing: 0 });': 'places',
+  "src/world/hotel/interior.ts: player.beginRide({ holding: 'a painting', letGo: () => stay.cine.cancel(), companion: 'not a ride' });": 'places',
   'src/world/hotel/interior.ts: player.endRide(stand);': 'places',
   'src/world/hotel/interior.ts: player.beginRide(holder);': 'places',
   'src/world/hotel/interior.ts: player.endRide(stood); #2': 'places',
@@ -3342,7 +3168,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/library/Library.ts: player.endRide({ x: LIBRARY_ORIGIN_X + at.x, y: LIBRARY_FLOOR_Y + top, z: LIBRARY_ORIGIN_Z + at.z });': 'places',
   'src/world/library/Library.ts: player.beginRide(this.cushionHolder);': 'places',
   'src/world/library/Library.ts: player.teleportTo(LIBRARY_ORIGIN_X + spot.x, LIBRARY_FLOOR_Y, LIBRARY_ORIGIN_Z + spot.z, facing);': 'places',
-  'src/world/library/Library.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/library/Library.ts: visitor.player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI);': 'rides',
   'src/world/ferrisWheel/FerrisWheelRide.ts: player.teleport(x, z, bearing + Math.PI); #2': 'rides',
   'src/world/keebHouse/host.ts: player.teleport(stall.standX, stall.standZ, stall.definition.facing + Math.PI);': 'rides',
@@ -3350,23 +3176,23 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/lift/Lift.ts: player.endRide({ x: this.stepTo.x, y: this.stepTo.y, z: this.stepTo.z, facing: this.stepFacing });': 'rides',
   'src/world/lift/Lift.ts: player.endRide(this.letOut(player));': 'rides',
   'src/world/lift/RideLifts.ts: player.teleportTo(at.x, at.y, at.z, lift.facingOutAt(0) + Math.PI);': 'rides',
-  'src/world/penguinHouse/hall.ts: player.beginRide(this.chairHolder);': 'places',
+  'src/world/penguinHouse/hall.ts: player.beginRide(guest.chairHolder);': 'places',
   'src/world/penguinHouse/hall.ts: player.endRide({ x: PENGUIN_ORIGIN_X + at.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + at.z, facing: chair.turn + CAMERA_FACING_YAW });': 'places',
   'src/world/penguinHouse/hall.ts: player.beginRide(this.feeder);': 'rides',
   'src/world/penguinHouse/hall.ts: if (player?.rideHolder === this.feeder) player.endRide({ x: PENGUIN_ORIGIN_X + FEED_SPOT.x, y: PENGUIN_FLOOR_Y, z: PENGUIN_ORIGIN_Z + FEED_SPOT.z, facing: (FEED_SPOT.facing * Math.PI) / 180 });': 'rides',
-  'src/world/penguinHouse/PenguinHouse.ts: player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);': 'places',
-  'src/world/penguinHouse/PenguinHouse.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/penguinHouse/PenguinHouse.ts: visitor.player.teleportTo(PENGUIN_ORIGIN_X + at.x, PENGUIN_FLOOR_Y + (at.y ?? 0), PENGUIN_ORIGIN_Z + at.z, ((at.facing ?? PENGUIN_ARRIVAL.facing) * Math.PI) / 180);': 'places',
+  'src/world/penguinHouse/PenguinHouse.ts: visitor.player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/penguinHouse/iceSlide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/penguinHouse/iceSlide.ts: player.endRide({ x: PENGUIN_ORIGIN_X + there.x, y: PENGUIN_FLOOR_Y - poolDepth(at.x, at.z), z: PENGUIN_ORIGIN_Z + there.z, facing: this.heading() });': 'rides',
-  'src/world/planetarium/Planetarium.ts: player.beginRide(this.seatHolder);': 'places',
-  'src/world/planetarium/Planetarium.ts: if (player?.riding) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });': 'places',
-  'src/world/planetarium/Planetarium.ts: player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);': 'places',
-  'src/world/planetarium/Planetarium.ts: player.teleportTo(out.x, out.y, out.z, facing);': 'places',
+  'src/world/planetarium/Planetarium.ts: player.beginRide(watcher.holder);': 'places',
+  'src/world/planetarium/Planetarium.ts: if (player.riding && player.rideHolder === watcher.holder) player.endRide({ x: PLANETARIUM_ORIGIN_X + seat.standX, y: PLANETARIUM_FLOOR_Y, z: PLANETARIUM_ORIGIN_Z + seat.standZ });': 'places',
+  'src/world/planetarium/Planetarium.ts: visitor.player.teleportTo(PLANETARIUM_ORIGIN_X + at.x, PLANETARIUM_FLOOR_Y, PLANETARIUM_ORIGIN_Z + at.z, ((at.facing ?? PLANETARIUM_ARRIVAL.facing) * Math.PI) / 180);': 'places',
+  'src/world/planetarium/Planetarium.ts: visitor.player.teleportTo(out.x, out.y, out.z, facing);': 'places',
   'src/world/railRace/RailRace.ts: this.player.beginRide(this.holder);': 'rides',
   'src/world/railRace/RailRace.ts: this.player.endRide({ x: platformX, y: platformY, z: platformZ, facing });': 'rides',
-  'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(REPTILE_HOUSE_ORIGIN_X + REPTILE_ARRIVAL_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + REPTILE_ARRIVAL_Z, Math.PI);': 'places',
+  'src/world/reptileHouse/ReptileHouse.ts: her.teleportTo(REPTILE_HOUSE_ORIGIN_X + REPTILE_ARRIVAL_X, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + REPTILE_ARRIVAL_Z, Math.PI);': 'places',
   'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(REPTILE_HOUSE_ORIGIN_X + x, REPTILE_HOUSE_FLOOR_Y, REPTILE_HOUSE_ORIGIN_Z + z, facing);': 'rides',
-  'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
+  'src/world/reptileHouse/ReptileHouse.ts: visitor.player.teleportTo(out.x, out.y, out.z, out.facing);': 'places',
   'src/world/reptileHouse/ReptileHouse.ts: player.teleportTo(mat.x, this.outsideGround(mat.x, mat.z), mat.z, facing);': 'rides',
   'src/world/reptileHouse/tortoiseRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/reptileHouse/tortoiseRide.ts: player.endRide({': 'places',
@@ -3377,7 +3203,7 @@ const DRIVEN_IN: Readonly<Record<string, Part>> = {
   'src/world/thrillRide/ThrillRide.ts: player.beginRide(this.holder);': 'rides',
   'src/world/thrillRide/ThrillRide.ts: this.player.endRide({ x: spot.x, y: spot.y, z: spot.z, facing });': 'rides',
   'src/world/train/ParkTrain.ts: this.ridden?.endRide();': 'rides',
-  'src/world/train/Train.ts: player.beginRide(this.holder);': 'rides',
+  'src/world/train/Train.ts: player.beginRide(this.holderFor(by));': 'rides',
   'src/world/train/Train.ts: player.endRide(': 'rides',
 };
 const undriven: string[] = [];
@@ -3397,7 +3223,7 @@ for (const [site, placement] of [...sites].sort()) {
     fail(`${site} (${placement}) places her and --part=${DRIVEN_IN[key]}, named for it in DRIVEN_IN, never drove it: '${key}'`);
   } else {
     undriven.push(`${site} (${placement}): NOT DRIVEN and no reason given`);
-    fail(`${site} (${placement}) places her and this check never drove it — drive it in (4)/(5) and name its part in DRIVEN_IN, or name it in NOT_DRIVEN as '${key}' with why`);
+    fail(`${site} (${placement}) places her and this check never drove it — drive it in (4) and name its part in DRIVEN_IN, or name it in NOT_DRIVEN as '${key}' with why`);
   }
 }
 const keys = new Set(siteKeys.values());
@@ -3416,8 +3242,13 @@ for (const key of [...Object.keys(NOT_DRIVEN), ...Object.keys(DRIVEN_IN)]) {
  * own feet, people aside; and no frame of a walk-out may carry her further
  * than {@link FRAME_REACH}, a sprint's frame and a step's lift.
  */
-/** The fewest walks each part must have watched: whole, 100 as ever; the rides' part made 54 and the ends' 25 (26 Dec 2026), and "places" still makes 100 alone. */
-const FEWEST_WALKS = PART_ASKED === 'rides' ? 45 : PART_ASKED === 'ends' ? 20 : 100;
+/**
+ * The fewest walks each part must have watched: whole, 100 as ever; the rides'
+ * part made 54 (26 Dec 2026), and "places" still makes 100 alone. The ends'
+ * makes 8 (1 Jan 2027): one walk away from each of the seven booth rides
+ * ridden to its end, and one from the train's lap — every one of them.
+ */
+const FEWEST_WALKS = PART_ASKED === 'rides' ? 45 : PART_ASKED === 'ends' ? 8 : 100;
 if (walksWatched < FEWEST_WALKS) fail(`her body on walks: only ${walksWatched} walks watched — too few to say she is never inside anything on one`);
 if (insideOnWalks.length > 0) {
   fail(
@@ -3464,7 +3295,6 @@ say(
     (routerWrong.length ? `:\n  ${routerWrong.join('\n  ')}` : ''),
 );
 say(`check:exits — arrivals:\n  ${arrivals.join('\n  ')}`);
-say(`check:exits — Next day (a pet was off choosing its clothes on ${petErrands} of them, and was asked back):\n  ${nextDays.join('\n  ')}`);
 say(`check:exits — her companions on every holder she was boarded onto (${companionsAsked.size}):\n  ${[...companionsAsked.values()].join('\n  ')}`);
 say(`check:exits — her companion off its seat on every ride with one (${steppedOff.size}):\n  ${[...steppedOff.values()].join('\n  ') || 'NONE — nothing asked'}`);
 if (steppedOff.size === 0) fail('her companion stepping off: no ride seated her companion, so nothing was asked');

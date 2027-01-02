@@ -75,6 +75,9 @@ const BEAM_FOOT_ALPHA = 0.55;
 const STAR_HEIGHT = 2.5;
 const STAR_SIZE = 0.62;
 
+/** How much of the marker's own strength its ring and middle have as a preview of a click. */
+const PREVIEW_FAINT = 0.7;
+
 export class TapMarker {
   readonly root = new Group();
   /** Total height in metres — the beam's — as the asset contract asks. */
@@ -94,9 +97,22 @@ export class TapMarker {
   private strength = 0;
   private spin = 0;
   private running = false;
+  /** See the constructor. */
+  private readonly preview: boolean;
+  /** Whose spot it is, as a colour ({@link tint}), or null: the game's own lemon and pink. */
+  private owner: number | null = null;
 
-  constructor() {
-    this.root.name = 'tap-marker';
+  /**
+   * `preview`: **where a click would send her, before she clicks** (Jim,
+   * 1 Jan 2027: *"pre-highlight the spot they will walk to under the cursor
+   * on click"*). The same ring on the ground, fainter, and nothing standing
+   * on it: no beam, no star and no sweets, which say "she is going here" and
+   * would be a lighthouse swinging about under a moving mouse.
+   */
+  constructor(preview = false) {
+    this.preview = preview;
+    this.root.name = preview ? 'tap-marker-preview' : 'tap-marker';
+    this.root.userData['tapMarker'] = this;
     this.root.visible = false;
     // Drawn after the world so it is never lost inside the grass it sits on.
     this.root.renderOrder = 4;
@@ -127,12 +143,15 @@ export class TapMarker {
     this.star.position.y = STAR_HEIGHT;
 
     this.root.add(this.ring, this.disc, this.beam, this.star);
+    this.beam.visible = !preview;
+    this.star.visible = !preview;
 
     // Three little sweets orbiting the ring. Cheap, and they turn a flat target
     // reticle into something that belongs in a sweet-shop park.
     const dotGeometry = new SphereGeometry(0.075, 10, 5);
     for (let i = 0; i < 3; i += 1) {
       const dot = decal(new Mesh(dotGeometry, this.dotMaterial));
+      dot.visible = !preview;
       dot.scale.set(1, 0.8, 1);
       this.dots.push(dot);
       this.root.add(dot);
@@ -152,8 +171,26 @@ export class TapMarker {
     this.place(x, y, z);
     this.root.visible = true;
     this.running = running;
-    this.starMaterial.color.setHex(interactive ? PALETTE.markerPink : PALETTE.markerLemon);
-    this.dotMaterial.color.setHex(interactive ? PALETTE.markerPink : PALETTE.markerLemon);
+    // With two players the star and the sweets are her own colour, whatever she is walking to.
+    this.starMaterial.color.setHex(this.owner ?? (interactive ? PALETTE.markerPink : PALETTE.markerLemon));
+    this.dotMaterial.color.setHex(this.owner ?? (interactive ? PALETTE.markerPink : PALETTE.markerLemon));
+  }
+
+  /**
+   * **Whose spot this is, in her colour** (Jim, 1 Jan 2027: *"give player 1
+   * and 2 a distinct colour to show their destination waypoints"*). The
+   * middle, the star and the sweets are that colour outright; the rainbow
+   * ring and the beam keep their bands, washed half-way towards it, so two
+   * spots side by side are told apart from across the park. Never asked with
+   * one player, whose marker is the one it has always been.
+   */
+  tint(colour: number): void {
+    this.owner = colour;
+    this.discMaterial.color.setHex(colour);
+    this.starMaterial.color.setHex(colour);
+    this.dotMaterial.color.setHex(colour);
+    this.ringMaterial.color.setHex(colour).lerp(WHITE, 0.5);
+    this.beamMaterial.color.setHex(colour).lerp(WHITE, 0.5);
   }
 
   /** Moves the marker without restarting its pop-in — for a moving target. */
@@ -235,12 +272,20 @@ export class TapMarker {
   }
 
   private applyStrength(): void {
-    this.ringMaterial.opacity = this.strength * 0.95;
-    this.discMaterial.opacity = this.strength * 0.6;
+    const faint = this.preview ? PREVIEW_FAINT : 1;
+    this.ringMaterial.opacity = this.strength * 0.95 * faint;
+    this.discMaterial.opacity = this.strength * 0.6 * faint;
     this.beamMaterial.opacity = this.strength;
     this.starMaterial.opacity = this.strength;
     this.dotMaterial.opacity = this.strength;
   }
+}
+
+const WHITE = /* @__PURE__ */ new Color(0xffffff);
+
+/** {@link TapMarker.tint} for a marker known only by its root: a navigator's and the hover's keep theirs to themselves. */
+export function tintMarker(root: Group, colour: number): void {
+  (root.userData['tapMarker'] as TapMarker | undefined)?.tint(colour);
 }
 
 function markerMaterial(colour: number): MeshBasicMaterial {

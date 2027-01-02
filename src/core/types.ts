@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import type { InputSystem } from './input';
+import type { MouseCapture, PlayerControls } from './input';
 
 /**
  * Everything a system is given each frame.
@@ -23,14 +23,37 @@ export interface FrameContext {
   readonly timeScale?: number;
   /** Seconds since the game started. Use for continuous animation phases. */
   readonly elapsed: number;
-  /** Merged keyboard + gamepad state for this frame. */
-  readonly input: InputSystem;
+  /**
+   * What the player is asking for this frame, whatever she asks it with: her
+   * controls to read, not the class that makes them, and the one thing a ride
+   * asks of its rider's mouse. With two players it is player one's.
+   */
+  readonly input: PlayerControls & MouseCapture;
   /** Where the player is right now — handy for LOD, shadows and proximity. */
   readonly playerPosition: Vector3;
   /** Ground-plane direction the camera is looking, i.e. "up the screen". */
   readonly cameraForward: Readonly<Vector3>;
   /** Frame counter, useful for "do this every N frames" work. */
   readonly frame: number;
+  /**
+   * Every local player, player one first. Absent means one player, who is
+   * {@link input} and {@link playerPosition}; those two go on meaning player
+   * one when there are two. For what must serve every child in the park, not
+   * only the first.
+   */
+  readonly players?: readonly FramePlayer[];
+}
+
+/** One local player, as a system sees her. */
+export interface FramePlayer {
+  /** Which player: 0 is player one. */
+  readonly index: number;
+  /** Where she is right now. The same vector every frame. */
+  readonly position: Vector3;
+  /** What she is asking for this frame. */
+  readonly controls: PlayerControls;
+  /** Which space she is in: the park, or a room of a building (`world/spaces.ts`). */
+  readonly space: string;
 }
 
 /**

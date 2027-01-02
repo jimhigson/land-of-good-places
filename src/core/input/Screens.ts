@@ -1,5 +1,5 @@
 import type { ControlOwner } from './Controls';
-import type { InputSystem } from './InputSystem';
+import type { ControlGate, PlayerControls } from './PlayerControls';
 
 /**
  * **Everything made of buttons, driven by a stick, a d-pad or the arrows.**
@@ -34,6 +34,12 @@ export interface InputScreen {
   key?(code: string): void;
   /** The first press counts, even with nothing lit yet. */
   eager?: true;
+  /**
+   * Where the outline starts is lit the moment the screen is on top, on any
+   * device, so one press uses it. For a screen whose outline has not the
+   * browser's focus to start on (a second child's, in her half).
+   */
+  lit?: true;
   /** Over everything, whatever else is open. */
   urgent?: true;
 }
@@ -73,6 +79,17 @@ export class Screens {
   private pushedY = 0;
   private repeatIn = 0;
   private holding: Working | null = null;
+  /**
+   * Whether the outline takes the browser's focus with it. The game's own
+   * does. Where two children each work a half of the screen at once there is
+   * one focus between them, and it is the keyboard's child's: the other's
+   * outline is only drawn (`game/setup/seatControls.ts`).
+   */
+  private readonly takesFocus: boolean;
+
+  constructor(options: { readonly focus?: boolean } = {}) {
+    this.takesFocus = options.focus ?? true;
+  }
 
   /** Says a screen exists. Returns the way to take it back. */
   add(screen: InputScreen): () => void {
@@ -107,7 +124,7 @@ export class Screens {
   }
 
   /** Has `input` hear the keys of the screen on top as that screen's own. Before `input.update()`. */
-  claimKeys(input: InputSystem): void {
+  claimKeys(input: Pick<ControlGate, 'claimKeys'>): void {
     input.claimKeys(this.top()?.keys?.() ?? null);
   }
 
@@ -160,13 +177,13 @@ export class Screens {
     this.on?.second?.();
   }
 
-  private drive(screen: InputScreen, input: InputSystem, dt: number): void {
+  private drive(screen: InputScreen, input: PlayerControls, dt: number): void {
     if (screen !== this.on) {
       this.leave();
       this.on = screen;
       // Whatever is held already was for something else.
       this.pushedX = NaN;
-      if (input.lastDevice === 'gamepad' && !screen.move) this.light(this.current() ?? this.starting());
+      if ((screen.lit || input.lastDevice === 'gamepad') && !screen.move) this.light(this.current() ?? this.starting());
     }
     if (this.holding && !input.isDown('jump') && !input.isDown('interact')) {
       this.holding.release?.();
@@ -219,7 +236,7 @@ export class Screens {
 
   /** What is lit: where the browser's focus is, or where it was before a click let go of it. */
   private current(): HTMLElement | null {
-    const active = document.activeElement;
+    const active = this.takesFocus ? document.activeElement : null;
     if (active instanceof HTMLElement && this.on?.root.contains(active) && this.usable(active)) return active;
     return this.lit && this.on?.root.contains(this.lit) && this.usable(this.lit) ? this.lit : null;
   }
@@ -231,7 +248,7 @@ export class Screens {
     }
     if (!element) return;
     element.dataset.padFocus = 'true';
-    if (document.activeElement !== element) element.focus({ preventScroll: true });
+    if (this.takesFocus && document.activeElement !== element) element.focus({ preventScroll: true });
     element.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 

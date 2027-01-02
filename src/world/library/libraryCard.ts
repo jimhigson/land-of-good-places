@@ -39,6 +39,6 @@ export function hasLibraryCard(state: GameState): boolean {
  * holds (`grantKeepsakeOnce` is idempotent by catalogue id), so the owl's
  * chip can be pressed as often as a six-year-old likes.
  */
-export function giveLibraryCard(): InventoryItem {
-  return gameStore.grantKeepsakeOnce(LIBRARY_CARD);
+export function giveLibraryCard(store: Pick<typeof gameStore, 'grantKeepsakeOnce'> = gameStore): InventoryItem {
+  return store.grantKeepsakeOnce(LIBRARY_CARD);
 }

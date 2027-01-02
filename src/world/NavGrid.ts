@@ -1995,7 +1995,7 @@ export class NavGrid {
       // Never past a floor over her own middle: a floor there, lower than her
       // crown, is through her body however a neighbour lifts her. Levels are
       // highest first, and one more than a step apart, so this is the one
-      // above (#891, Next day: the floor under the suite's beds was a node —
+      // above (#891, in her suite: the floor under the beds was a node —
       // the mattress a step up in the next cell lifted the band over the bed's
       // own top, 0.64-0.70 m over the floor her middle stood on — and pets
       // were routed into the bed through it).
@@ -2065,8 +2065,8 @@ export class NavGrid {
     // a step or not, neither is something she steps up onto. Without it a
     // bedside table's top, its lamp standing in the middle, was a node no body
     // could reach: the crystal is within a step of the top, so it was "stepped
-    // onto", with no floor on it to step onto (#891, Next day: a pet routed
-    // there and held for good).
+    // onto", with no floor on it to step onto (#891, in her suite: a pet
+    // routed there and held for good).
     const closure = kind === PIECE_CLOSURE || (kind !== PIECE_SHEET && shapes.floored.data[p] === 0);
     const sheet = kind === PIECE_SHEET;
     const low = closure ? CLOSURE_CLEARANCE : MAX_STEP;

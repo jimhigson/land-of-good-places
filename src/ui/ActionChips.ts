@@ -4,7 +4,7 @@ import { isTouchDevice } from '../core/device';
 import type { FrameContext, GameSystem } from '../core/types';
 import type { Selection } from '../world/Selection';
 import { PRIMARY_ACTION, type InteractZone, type ZoneAction } from '../world/interact';
-import type { LabelIdentity, LabelView, ManagedLabel, ScreenRect } from './LabelManager';
+import { LABEL_ENTRY_CUSHION_PX, LABEL_MARGIN_PX, rectsTouch, type LabelIdentity, type LabelView, type ManagedLabel, type ScreenRect } from './LabelManager';
 import { iconSvg } from '../core/icons';
 import { hasPicture, thingIconHtml, thingKey, type IconThing } from './thingIcon';
 
@@ -76,9 +76,12 @@ const MAX_LIFT = 2.6;
 const EDGE_MARGIN = 14;
 
 /** Keys the chips name, in order. The first is the ordinary interact key. */
-import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL, useKeyHtml } from './useKey';
+import { chipKeyHtml, SECOND_PAD_BUTTON_LABEL, useKeyHtml, type HintDevice } from './useKey';
 
 const ACTION_KEYS = ['E', 'F', 'R'] as const;
+
+/** How much of her own picture's width a row of chips may take before it wraps: the style sheet's `92vw`, of her part. */
+const ROW_SHARE = 0.92;
 
 /** Clear air kept between the chips and her, in CSS pixels — the PLAYER RULE. */
 export const PLAYER_CLEARANCE_PX = 8;
@@ -104,10 +107,29 @@ export interface ChipAvoids {
   readonly topHeight: number;
 }
 
+/**
+ * **What else a child's row keeps clear of in one picture of two children**:
+ * the other child, and the other child's own row. `game/hud/PlayerHalves.ts`
+ * says, and only while the two share a picture; `null` at every other time,
+ * and always with one player.
+ */
+export interface ChipNeighbours {
+  /** The other children in the picture: no chip of hers covers one of them either. */
+  readonly players: readonly ChipAvoids[];
+  /** The rows already given their place: hers is laid beside them, never over one. */
+  readonly rows: readonly ActionChips[];
+}
+
+/** Clear air between two children's rows, CSS px: what the label manager asks of a label coming up, and a little over. */
+const ROW_GAP = LABEL_MARGIN_PX + LABEL_ENTRY_CUSHION_PX + 2;
+
 /** Left between the chips and the hop button while she rides, CSS px. */
 const HOP_GAP = 18;
 /** A row whose foot is within this of the screen's is at home at the bottom, CSS px. */
 const FOOT = 90;
+
+/** Left between a second child's row and player one's where the second gives way ({@link ActionChips.beside}), CSS px: more than the label manager's margin, so both stand. */
+const BESIDE_GAP = 8;
 
 /** What the menu's buttons keep to themselves: from the screen's top left to here, CSS px. */
 export interface Corner {
@@ -138,6 +160,14 @@ export function keepOutOfCorner(
   if (along <= 0 || down <= 0) return;
   if (along < down && corner.right + halfRow * 2 <= width - EDGE_MARGIN) spot.x += along;
   else spot.y += down;
+}
+
+/** A part of the page, CSS px from the container's top-left corner. */
+export interface ChipBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
 }
 
 export class ActionChips implements GameSystem, ManagedLabel {
@@ -172,7 +202,52 @@ export class ActionChips implements GameSystem, ManagedLabel {
   footIsTheirs = false;
   /** …and that picture has come to rest, so the row may too. `Game` says. */
   pictureStill = false;
-  /** The top-left corner the menu's buttons keep to themselves, CSS px: its right and bottom edges. */
+  /**
+   * The part of the page that is her own picture, CSS px from the container's
+   * top-left corner: the row is placed in it and kept inside it, and never
+   * goes over the line into another child's half. `null`, as with one player,
+   * is the whole container. `game/hud/PlayerHalves.ts` says.
+   */
+  bounds: Readonly<ChipBounds> | null = null;
+  /**
+   * The other child and her row, while the two are in one picture: this row
+   * keeps clear of both ({@link keepClearOfThem}). Two children stood together
+   * on the snow each have a chip, and two rows laid over the same spot are one
+   * row to the label manager, which drew one and hid the other.
+   */
+  neighbours: ChipNeighbours | null = null;
+  /** What {@link keepClearOfThem} keeps clear of this frame, each grown by its own margin; kept to be used again. */
+  private readonly them: ScreenRect[] = [];
+  /** Which of them, and which side of it, the row was moved to last frame; -1 for none. */
+  private themSide = -1;
+  /**
+   * Another child's chips drawn in the same picture (two players, one picture
+   * of both): {@link share} says whose, and `game/hud/PlayerHalves.ts` takes
+   * it away again while she has a half of her own. Two things follow. A thing
+   * has one label, so while the other child's are up for the thing these are
+   * for, these say they are for her own press of it, and both are drawn. And
+   * this row is put clear of that one: only the second child's gives way.
+   */
+  beside: ActionChips | null = null;
+  /** The thing the chips are up for now, or null while there are none. */
+  get showing(): string | null {
+    return this.wanted ? this.identity.item : null;
+  }
+  /** Where across her picture the chips' home is while she rides, 0 to 1: the middle, unless two children share one picture of a ride and each has her own side. Not asked while {@link home} says. */
+  rideHome = 0.5;
+  /**
+   * Two children in one picture of them both ({@link bounds} is null then):
+   * her own part of the screen over it, where her row goes when it is at
+   * home at the foot (in the lift's car, at the feast), so each child's row
+   * is at the foot of her own side. `null` with one player.
+   * `game/hud/PlayerHalves.ts` says.
+   */
+  home: Readonly<ChipBounds> | null = null;
+  /** The width the row was last capped at for {@link bounds}, CSS px; -1 for the style sheet's own cap. */
+  private cappedAt = -1;
+  /** The top-left corner the menu's buttons keep to themselves, CSS px of the whole container: its right and bottom edges. */
+  private readonly menuCorner: Corner = { right: 0, bottom: 0 };
+  /** {@link menuCorner} as her own picture has it: what of it reaches into {@link bounds}. */
   private readonly corner: Corner = { right: 0, bottom: 0 };
   private readonly menuWatch: ResizeObserver | null = null;
   /** The side of her the row was moved to last frame, or null when it was not moved. */
@@ -186,6 +261,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
   private readonly activeCamera: () => Camera;
   private readonly riding: () => boolean;
   private readonly player: ChipAvoids;
+  private readonly hint: (() => HintDevice) | null;
+  private device: HintDevice | null = null;
 
   constructor(
     container: HTMLElement,
@@ -198,7 +275,10 @@ export class ActionChips implements GameSystem, ManagedLabel {
     player: ChipAvoids,
     /** The buttons at the top left, which no chip may come near. */
     menu?: HTMLElement,
+    /** Which of her devices' buttons a chip names, or none for a mouse (`useKey.ts`'s `hintDeviceOf`). Absent: the keyboard's, as ever. */
+    hint?: () => HintDevice,
   ) {
+    this.hint = hint ?? null;
     this.selection = selection;
     this.activeCamera = activeCamera;
     this.riding = riding;
@@ -225,7 +305,38 @@ export class ActionChips implements GameSystem, ManagedLabel {
     }
   }
 
+  /**
+   * **Two children play, and this is child `index`'s row**; `other` is the
+   * other child's. From then on the two rows are different children's own
+   * (`LabelIdentity.owner`: both stand at one thing), each is trimmed in her
+   * colour (`data-player`), and in one picture of them both the second
+   * child's is put clear of the first's. `null`: one player again.
+   */
+  share(index: number | null, other: ActionChips | null): void {
+    this.beside = index !== null && index > 0 ? other : null;
+    if (index === null) {
+      delete this.identity.owner;
+      delete this.root.dataset.player;
+      this.home = null;
+    } else {
+      this.identity.owner = index;
+      this.root.dataset.player = String(index);
+    }
+  }
+
+  /** Where the row is this frame, in the picture's pixels, or null while there is none. */
+  get standing(): Readonly<ScreenRect> | null {
+    return this.wanted ? this.laidOut : null;
+  }
+
   update(_context: FrameContext): void {
+    // Whose buttons these chips name: said on the row itself, so a second child's, laid over her picture from the
+    // page's root, name her own device's and not the page's (`useKey.ts`). Written only when it changes.
+    const device = this.hint?.();
+    if (device !== undefined && device !== this.device) {
+      this.device = device;
+      this.root.dataset.input = device;
+    }
     const zone = this.selection.selected;
     const actions = this.selection.actions;
 
@@ -235,15 +346,24 @@ export class ActionChips implements GameSystem, ManagedLabel {
       return;
     }
 
-    this.identity.item = zone.id;
+    this.identity.item = this.beside?.showing === zone.id ? `${zone.id}#hers` : zone.id;
     this.sync(actions);
+    // In her own part of a shared screen the row wraps inside that part: the
+    // style sheet's cap is the whole window's (`.action-chip-row`), and four
+    // chips in a half ran off its edge. Written only when her part changes.
+    const cap = this.bounds ? Math.round(this.bounds.width * ROW_SHARE) : -1;
+    if (cap !== this.cappedAt) {
+      this.cappedAt = cap;
+      this.row.style.maxWidth = cap < 0 ? '' : `${cap}px`;
+      this.measureRow();
+    }
     this.wanted = this.place(zone);
     this.apply();
   }
 
   /** How much of the foot of the screen the row takes, CSS px, while it is at home there; else 0. For whatever else is said at the foot (`Game`, `--foot-taken`). */
   get footTaken(): number {
-    const height = this.root.parentElement?.clientHeight ?? window.innerHeight;
+    const height = this.bounds?.height ?? this.root.parentElement?.clientHeight ?? window.innerHeight;
     return this.wanted && this.laidOut.bottom > height - FOOT ? height - this.laidOut.top : 0;
   }
 
@@ -269,6 +389,15 @@ export class ActionChips implements GameSystem, ManagedLabel {
   /** True while the chips are on screen — the manager's verdict, applied. */
   get drawn(): boolean {
     return this.shown;
+  }
+
+  /**
+   * The row itself, which is on the page and in no child's pane: for whoever
+   * says what may press it (`game/views/paneMouse.ts`, for a child who does
+   * not hold the mouse).
+   */
+  get element(): HTMLElement {
+    return this.root;
   }
 
   dispose(): void {
@@ -324,6 +453,7 @@ export class ActionChips implements GameSystem, ManagedLabel {
       if (!button) return;
       const key = this.keyFor(action, index);
       button.setAttribute('aria-label', action.label);
+      button.dataset.taken = action.taken ? 'true' : 'false';
       button.innerHTML =
         // A thing with a model is drawn as itself (`thingIcon.ts`); otherwise the
         // emoji. Never a picture made now while she walks: one made behind the
@@ -363,6 +493,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
    */
   private keyFor(action: ZoneAction, index: number): string {
     if (isTouchDevice()) return '';
+    // A mouse names no key (Jim, 1 Jan 2027), and nor does a chip that only says another child has it.
+    if (action.taken || this.hint?.() === 'none') return '';
     if (!this.selection.inReach) return '';
     if (action.second) return ACTION_KEYS[1];
     if (action.id === PRIMARY_ACTION || index === 0) return ACTION_KEYS[0];
@@ -381,13 +513,24 @@ export class ActionChips implements GameSystem, ManagedLabel {
    * reach is worse than no button, so riding has a home of its own.
    */
   private place(zone: InteractZone): boolean {
-    const width = this.root.parentElement?.clientWidth ?? window.innerWidth;
-    const height = this.root.parentElement?.clientHeight ?? window.innerHeight;
+    // Everything below is in her own picture's pixels, from its own top-left
+    // corner: the whole container's with one player, her half with two.
+    const { bounds } = this;
+    const width = bounds?.width ?? this.root.parentElement?.clientWidth ?? window.innerWidth;
+    const height = bounds?.height ?? this.root.parentElement?.clientHeight ?? window.innerHeight;
+    const left = bounds?.x ?? 0;
+    const top = bounds?.y ?? 0;
+    this.corner.right = Math.max(0, this.menuCorner.right - left);
+    this.corner.bottom = Math.max(0, this.menuCorner.bottom - top);
     const halfRow = (this.rowWidth || 120) / 2;
     const rowHeight = this.rowHeight || 44;
 
     let x: number;
     let y: number;
+    // At home at the foot: the middle of her picture's, or of her own side of one she shares.
+    const home = bounds ? null : this.home;
+    const homeX = home ? home.x + home.width / 2 : width / 2;
+    const homeY = (home ? home.y + home.height : height) - EDGE_MARGIN;
 
     if (this.riding()) {
       // Riding, so she is *inside* the thing the chip is for: from the train's
@@ -395,8 +538,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
       // of pixels off the left of the screen, and "over the item" has stopped
       // meaning anything useful. Home is the bottom middle — clear of the Menu
       // button in the opposite corner, and where a thumb already is.
-      x = width / 2;
-      y = height - EDGE_MARGIN;
+      x = home ? homeX : width * this.rideHome;
+      y = homeY;
     } else {
       const lift = zone.chipLift ?? Math.min(MAX_LIFT, Math.max(MIN_LIFT, 1.1 + zone.pickRadius * 0.3));
       this.projected.set(zone.x, zone.chipY ?? zone.y + lift, zone.z).project(this.activeCamera());
@@ -406,8 +549,8 @@ export class ActionChips implements GameSystem, ManagedLabel {
       // Off screen altogether — the camera has swung round it — goes home too,
       // rather than being dragged to whichever corner is nearest.
       if (this.projected.z > 1 || x < 0 || y < 0 || x > width || y > height) {
-        x = width / 2;
-        y = height - EDGE_MARGIN;
+        x = homeX;
+        y = homeY;
       }
     }
 
@@ -437,17 +580,115 @@ export class ActionChips implements GameSystem, ManagedLabel {
     }
     if (!this.footIsTheirs || !this.pictureStill) this.heldX = NaN;
 
+    // One picture of two children: clear of the other child and of her row as well.
+    if (this.neighbours) {
+      this.spot.x = x;
+      this.spot.y = y;
+      this.keepClearOfThem(this.neighbours, halfRow, rowHeight, width, height);
+      x = this.spot.x;
+      y = this.spot.y;
+    }
+
     // Last, clear of the hop button: on the balloon that is the parachute, and a finger meant for a chip must not find it.
     if (this.hopTakes > 0) x = Math.max(halfRow + EDGE_MARGIN, Math.min(x, width - this.hopTakes - HOP_GAP - halfRow));
 
-    this.root.style.transform = `translate(-50%, -100%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+    // And in one picture of two children, clear of the other child's row: over it, or under it where there is no room over.
+    const others = bounds ? null : (this.beside?.standing ?? null);
+    if (others) {
+      const mine = this.laidOut;
+      mine.left = x - halfRow;
+      mine.right = x + halfRow;
+      mine.top = y - rowHeight;
+      mine.bottom = y;
+      if (rectsTouch(mine, others, BESIDE_GAP)) {
+        const over = others.top - BESIDE_GAP;
+        y = over - rowHeight >= EDGE_MARGIN ? over : Math.min(height - EDGE_MARGIN, others.bottom + BESIDE_GAP + rowHeight);
+      }
+    }
+
+    this.root.style.transform = `translate(-50%, -100%) translate(${(left + x).toFixed(1)}px, ${(top + y).toFixed(1)}px)`;
     // The rectangle the row occupies — the `translate(-50%, -100%)` above,
-    // spelled out — which is what the label manager judges overlap by.
+    // spelled out — which is what the label manager judges overlap by: in her
+    // own picture's pixels, as every other label of that picture is measured.
     this.laidOut.left = x - halfRow;
     this.laidOut.right = x + halfRow;
     this.laidOut.top = y - rowHeight;
     this.laidOut.bottom = y;
     return true;
+  }
+
+  /**
+   * **In one picture of two children, a row covers neither child nor the other
+   * child's row.** {@link spot} is already clear of its own child; where it
+   * lies over any of them it goes to the nearest place beside one of them that
+   * is clear of them all (or covers the least), staying where it went last
+   * frame by {@link SIDE_STICKINESS_PX}.
+   */
+  private keepClearOfThem(neighbours: ChipNeighbours, halfRow: number, rowHeight: number, width: number, height: number): void {
+    const { them, spot } = this;
+    let count = 0;
+    const take = (): ScreenRect => (them[count++] ??= { left: 0, top: 0, right: 0, bottom: 0 });
+    const grow = (rect: ScreenRect, by: number): void => {
+      rect.left -= by;
+      rect.top -= by;
+      rect.right += by;
+      rect.bottom += by;
+    };
+    if (this.measureBody(this.player, take(), width, height)) grow(them[count - 1]!, PLAYER_CLEARANCE_PX);
+    else count -= 1;
+    for (const other of neighbours.players) {
+      if (this.measureBody(other, take(), width, height)) grow(them[count - 1]!, PLAYER_CLEARANCE_PX);
+      else count -= 1;
+    }
+    for (const row of neighbours.rows) {
+      if (row === this || !row.wanted) continue;
+      const rect = take();
+      rect.left = row.laidOut.left;
+      rect.top = row.laidOut.top;
+      rect.right = row.laidOut.right;
+      rect.bottom = row.laidOut.bottom;
+      grow(rect, ROW_GAP);
+    }
+    const covered = (x: number, y: number): number => {
+      let area = 0;
+      for (let i = 0; i < count; i += 1) area += overlapArea(x, y, them[i]!, halfRow, rowHeight, 0);
+      return area;
+    };
+    if (covered(spot.x, spot.y) === 0) {
+      this.themSide = -1;
+      return;
+    }
+    let best = -1;
+    let bestX = spot.x;
+    let bestY = spot.y;
+    let bestCost = Infinity;
+    for (let i = 0; i < count; i += 1) {
+      const rect = them[i]!;
+      for (let side = 0; side < 4; side += 1) {
+        let x = spot.x;
+        let y = spot.y;
+        // above, below, left, right: a pixel past, so rounding cannot leave it just touching.
+        if (side === 0) y = rect.top - 1;
+        else if (side === 1) y = rect.bottom + 1 + rowHeight;
+        else if (side === 2) x = rect.left - 1 - halfRow;
+        else x = rect.right + 1 + halfRow;
+        at.x = clamp(x, halfRow + EDGE_MARGIN, width - halfRow - EDGE_MARGIN);
+        at.y = clamp(y, rowHeight + EDGE_MARGIN, height - EDGE_MARGIN);
+        keepOutOfCorner(at, this.corner, halfRow, rowHeight, width);
+        const key = i * 4 + side;
+        const moved = Math.hypot(at.x - spot.x, at.y - spot.y); // flat-ok: screen pixels, not the world
+        const cost = covered(at.x, at.y) * 1e6 + moved - (key === this.themSide ? SIDE_STICKINESS_PX : 0);
+        if (cost < bestCost) {
+          bestCost = cost;
+          best = key;
+          bestX = at.x;
+          bestY = at.y;
+        }
+      }
+    }
+    this.themSide = best;
+    spot.x = bestX;
+    spot.y = bestY;
   }
 
   /** The row stays where it was while that is still clear of her; moved, it goes a little further than it must. `home`: where it would be without her. */
@@ -461,16 +702,16 @@ export class ActionChips implements GameSystem, ManagedLabel {
 
   /** The menu's corner of the screen, its buttons and one of their own gaps beyond them. Nothing while it is hidden. */
   private measureMenu(menu: HTMLElement, container: HTMLElement): void {
-    this.corner.right = 0;
-    this.corner.bottom = 0;
+    this.menuCorner.right = 0;
+    this.menuCorner.bottom = 0;
     const from = container.getBoundingClientRect();
     const gap = parseFloat(getComputedStyle(menu).columnGap) || 0;
     // Each button rather than the row, which is as wide as the screen.
     for (const button of menu.children) {
       const box = button.getBoundingClientRect();
       if (box.width === 0) continue;
-      this.corner.right = Math.max(this.corner.right, box.right - from.left + gap);
-      this.corner.bottom = Math.max(this.corner.bottom, box.bottom - from.top + gap);
+      this.menuCorner.right = Math.max(this.menuCorner.right, box.right - from.left + gap);
+      this.menuCorner.bottom = Math.max(this.menuCorner.bottom, box.bottom - from.top + gap);
     }
   }
 
@@ -483,13 +724,17 @@ export class ActionChips implements GameSystem, ManagedLabel {
    * camera, where a projection means nothing.
    */
   private measureHer(width: number, height: number): boolean {
-    const group = this.player.group;
+    return this.measureBody(this.player, this.her, width, height);
+  }
+
+  /** The same for any child in the picture, into `her`. */
+  private measureBody(player: ChipAvoids, her: ScreenRect, width: number, height: number): boolean {
+    const group = player.group;
     if (!group.visible) return false;
     group.updateWorldMatrix(true, false);
     const camera = this.activeCamera();
     const radius = PLAYER_RADIUS;
-    const top = this.player.topHeight;
-    const her = this.her;
+    const top = player.topHeight;
     her.left = Infinity;
     her.top = Infinity;
     her.right = -Infinity;

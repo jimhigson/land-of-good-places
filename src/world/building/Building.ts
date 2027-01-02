@@ -3,10 +3,11 @@ import type { ManagedLabel } from '../../ui/LabelManager';
 import { damp } from '../../core/mathUtils';
 import { isDrawn } from '../../core/drawn';
 import { Group, Object3D, Quaternion, Raycaster, Vector2, Vector3, type PerspectiveCamera } from 'three';
-import { BUILDING_FLOOR_COUNT, BUILDING_FLOOR_HEIGHT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, PARK_FLY_CEILING, SLIDE_SPEED } from '../../core/constants';
+import { BUILDING_FLOOR_COUNT, BUILDING_HALF_Z, BUILDING_SLAB, BUILDING_STEP_UP, INTERIOR_HALF_Z, INTERIOR_ORIGIN_X, INTERIOR_ORIGIN_Z, PARK_FLY_CEILING, SLIDE_SPEED } from '../../core/constants';
 import { BUILDING_CENTRE_X, BUILDING_CENTRE_Z } from './layout';
 import { bandContains, bandWalkedThrough, distanceToBand, type PortalBand } from '../tapSpacing';
-import { SpaceManager, type SpaceChangeKind } from '../SpaceManager';
+import type { SpaceChangeKind, SpaceManager, SpaceTransitionControls } from '../SpaceManager';
+import { Occupancy, type Visitor, type VisitorHost } from '../occupancy';
 import {
   CASTLE_FLOORS,
   CASTLE_HALL,
@@ -42,7 +43,7 @@ import { BALL_PIT_SECRET, discoverSecret } from '../../state';
 import { BallPit } from './BallPit';
 import { registerBallPitForCrowd } from '../../entities/npc/activities/crowdBallPit';
 import { solveChaseEye, resetChaseCeilingCounters } from '../slide/chaseEye';
-import { LiftRide, type LiftPanelSource } from './liftRide';
+import { LiftRide, type FloorInfo, type LiftPanelSource } from './liftRide';
 import { GrownUp } from './GrownUp';
 import { InteriorLighting } from './InteriorLighting';
 import { addRoofGuard, BuildingShell } from './Shell';
@@ -74,6 +75,7 @@ import { buildingInteractZones } from './interactZones';
 import { dressDeck, keepOutsFor } from './dressing';
 import { faceFlownOver, gardenSpotFor, isOnFacadeRoof, spotsOutside, type RoofFace, type RoofSpot } from './roofCrossing';
 import type { PetTableLink } from './greatHallBanquet';
+import type { PetTablePlace } from '../../entities/parade/ParadeMember';
 import type { GreatHallSeat } from './castleFurniture';
 import type { FeastProp } from '../../art/models/castleAssets';
 import type { CastleInteriorContent } from './castleInterior';
@@ -124,10 +126,17 @@ const KICK_PICK_RADIUS = 0.9;
 
 const DOOR_REFUSED_LINE = 'The knights are still laying the tables — try again in a moment!';
 
+/** Asked to walk at the lift's doors at least this fast, m/s, a second child is walking into them (`atTheLiftDoorsUpstairs`). */
+
+
 /** How high over the doorstep that line hangs, in metres — over her head. */
 const DOOR_LINE_HEIGHT = 2.6;
+
+/** How far to one side of player one another child is stood by a link that puts both in the castle, metres: a body's width and a little. */
+const BESIDE_HER = 1.2;
 import type { IsoCamera } from '../../core/IsoCamera';
-import { pressAction, type InteractZone } from '../interact';
+import { pressAction, takenChip, type InteractZone } from '../interact';
+import { someoneIsHere, type Actor, type ActorScreen, type ParkPlayers } from '../players';
 import { LiftAlcove } from '../lift/LiftAlcove';
 import { markMoving, markSolid, registerMarkedSolids } from './solidMarks';
 import { LANDING_DROP, slideLandingSpot } from '../slide/landing';
@@ -157,7 +166,6 @@ import {
   LIFT_STAND_X,
   TOILET_DECK,
   TOILET_ROOM,
-  TOP_DECK,
   facadeX,
   facadeZ,
   regionContains,
@@ -332,6 +340,12 @@ export const CHASE_EYE_FLOOR = CHASE_EYE;
 interface ActiveRide {
   readonly slide: SlideRide;
   readonly giant: boolean;
+  /** The child riding: one at a time (`Building.slideFor`). */
+  readonly rider: Visitor;
+  /** With two players, her own part of the screen, which the ride's camera has claimed; null with one, whose camera is `Game`'s (`onRideChange`). */
+  screen: ActorScreen | null;
+  /** Lets go of {@link screen}'s camera. */
+  letGo: (() => void) | null;
   distance: number;
   /** The same, for those behind her: see {@link PETS_KEEP_UP}. */
   behind: number;
@@ -386,8 +400,12 @@ export interface InteriorControls {
   flash(): void;
   /** Put the camera exactly on the player, with no travelling. */
   snapCamera(): void;
-  /** Open shop unit `unitId`'s purchase panel — `Shopping` owns it, not us. */
-  openShop(unitId: string): void;
+  /**
+   * Open shop unit `unitId`'s purchase panel — `Shopping` owns it, not us.
+   * `by` is the child whose chip it was: handed on for `Shopping` to open it
+   * for her, in her own half; absent means player one.
+   */
+  openShop(unitId: string, by?: Actor): void;
 }
 
 /**
@@ -532,7 +550,10 @@ const _tapAt = /* @__PURE__ */ new Vector2();
 /** The castle's inside, and what it is built with. */
 const CASTLE_PARTS = allOf(CASTLE_INTERIOR, DOOR_FRAMES_GLB, TOY_BALLOONS_GLB, HOTEL_SHARED_GLB);
 
-export class Building implements GameSystem {
+export class Building implements GameSystem, VisitorHost {
+  /** Either child walks in and out of the castle on her own, and it stays drawn while anyone is in it. */
+  readonly servesVisitors = true;
+
   readonly name = 'building';
   /** The declared ways between levels (the hotel lobby's stair): `NavGrid`'s route data, not a floor. */
   readonly connectors = new LevelConnectors();
@@ -901,6 +922,14 @@ export class Building implements GameSystem {
 
   private readonly liftRide: LiftRide;
   /**
+   * **Every child's own lift**, by `Visitor.index`: her call, her boarding,
+   * her floors and her ride, through the same doors. Nothing travels (it is a
+   * portal), so two children can be at different points of it at once; the
+   * first is {@link liftRide}, player one's, whose panel is `ui/LiftPanel.ts`.
+   * A child who is not player one has its buttons as chips over the doors.
+   */
+  private readonly lifts: LiftRide[] = [];
+  /**
    * The lift you can see, one per floor — see the constructor. Indexed by deck,
    * so `activeFloor().index` picks the one whose doors are the live ones.
    */
@@ -926,9 +955,8 @@ export class Building implements GameSystem {
    * The interior failed to load at the door, so the door stays shut until she
    * has stepped out of its band — one clear try per approach, never an iris
    * opening and closing under her once a second (QA on #749, the Reptile
-   * House's door).
+   * House's door). Each child's own: `Visitor.doorRefused`.
    */
-  private doorRefused = false;
   /** The door's one line, said when it could not open — see {@link refuseDoor}. */
   private readonly doorBubble = new SpeechBubble({ id: 'castle-door-say', item: '', kind: 'actionFeedback' }, PALETTE.markerMint);
   private doorBubbleFor = 0;
@@ -970,22 +998,54 @@ export class Building implements GameSystem {
     petSeatOnSlide(ride.slide, ride.behind, slot, seat);
   };
 
-  private player: Player | null = null;
+  /**
+   * **Who is in the castle, child by child** (`world/occupancy.ts`): each with
+   * her own `inside`, her own door and her own change of space. Player one is
+   * the first, and everything below that says `player`, `inside`, `floor` or
+   * `spaces` with no visitor named means hers: the lift, the slide, the
+   * feast, the toilets and the trampoline are still player one's.
+   */
+  private readonly occupancy = new Occupancy();
+  /** Player one, once the castle has her. */
+  private get player(): Player | null {
+    return this.occupancy.first?.player ?? null;
+  }
   private ride: ActiveRide | null = null;
   /**
-   * Which of the banquet's blank places she is sitting in, or `null`. Read by
-   * `interactZones.ts` to decide whether a free place offers the invitation or
-   * the food. The hotel's `seatedAt` is the same field.
+   * Which of the banquet's blank places each child is sitting in, by
+   * `Visitor.index`, or `null`: a place is one child's, first come, first
+   * served. Read by `interactZones.ts` to decide whether a free place offers
+   * her the invitation or the food. The hotel's `seatedAt` is the same field.
    */
-  private banquetSeat: number | null = null;
-  /** What she chose to eat, on the table in front of her. See `eatAtFeast`. */
-  private feastDish: Object3D | null = null;
-  private grownUpComing = false;
-  private wasOnPad = false;
-  private wasAirborne = false;
+  private readonly banquetSeats: (number | null)[] = [];
+  /** What each child chose to eat, on the table in front of her. See `eatAtFeast`. */
+  private readonly feastDishes: (Object3D | null)[] = [];
+  /** The pets' table's places for a child who is not player one: from its other end, so two children's pets are not sent to one bowl. */
+  private otherPetPlaces: readonly PetTablePlace[] | null = null;
+  /**
+   * The child the slide has, from her step onto its platform until she is
+   * off it at the bottom: one at a time, first come, first served. Another
+   * child on the platform meanwhile waits there and goes when it is free.
+   */
+  private slideFor: Visitor | null = null;
+  /** The child the grown-up said yes to ("Ask them along"), or null: one at a time. */
+  private grownUpWith: Visitor | null = null;
+  /** His solid while he stands on the roof garden ({@link placeGrownUp}); none while he rides the slide. */
+  private grownUpSolid: Solid | null = null;
+  /** He is coming down the slide: with nobody riding, he has said yes to somebody; with somebody riding, to her. */
+  private get grownUpComing(): boolean {
+    return this.grownUpWith !== null && (this.ride === null || this.ride.rider === this.grownUpWith);
+  }
+  /** Each child's last frame on the trampoline, by `Visitor.index`. */
+  private readonly wasOnPad: boolean[] = [];
+  private readonly wasAirborne: boolean[] = [];
+  /** The park's list of players ({@link attachPlayers}): who a chip was pressed by, and each child's own pets, screen and store. */
+  private players: ParkPlayers | null = null;
 
-  /** True while the player is in the building's own space. */
-  private inside = false;
+  /** True while player one is in the building's own space. */
+  private get inside(): boolean {
+    return this.occupancy.first?.inside ?? false;
+  }
   /**
    * A save restored her onto a deck before the castle's furnishings could be
    * built round her ({@link adoptRestoredPlayer}): taken in through the door's
@@ -993,15 +1053,30 @@ export class Building implements GameSystem {
    * index and floor-local metres.
    */
   private restoreOnto: { readonly deck: number; readonly x: number; readonly z: number } | null = null;
-  /** The floor the player is on, or `null` when she is not in the castle. */
-  private floor: CastleFloor | null = null;
+  /**
+   * The floor each child is on, by `Visitor.index`, or `null` for one who is
+   * not in the castle. Kept in step by {@link updateVisibleFloor}.
+   */
+  private readonly floors: (CastleFloor | null)[] = [];
+  /** Some child is on the roof garden: its clouds drift and its grass is trodden. With one child, her floor is the roof. */
+  private roofLive = false;
+  /** The floor player one is on, or `null` when she is not in the castle. */
+  private get floor(): CastleFloor | null {
+    return this.floors[0] ?? null;
+  }
   /**
    * The change-of-space dance — iris, teleport, camera snap, cooldown — which
    * this building shares with the hotel and no longer owns a copy of. See
-   * `world/SpaceManager.ts`. Assigned in the constructor because it needs
-   * `controls`, and its teardown hook needs `stairRide`.
+   * `world/SpaceManager.ts`. **Player one's**: each child has her own
+   * (`Visitor.spaces`), made when the castle is told of her
+   * ({@link attachPlayer}, {@link attachVisitor}), so one child's iris and
+   * cooldown never hold the other's door. The checks ask for it by this name.
    */
-  private readonly spaces: SpaceManager;
+  private get spaces(): SpaceManager {
+    const first = this.occupancy.first;
+    if (!first) throw new Error('Building.spaces: no player yet (attachPlayer first)');
+    return first.spaces;
+  }
 
   private readonly point = new Vector3();
   private readonly tangent = new Vector3();
@@ -1039,12 +1114,8 @@ export class Building implements GameSystem {
     // there is no car to build and no shaft to collide with. `travelTo` is the
     // one thing it asks of this file, and it is the same method the hotel's
     // lift asks of `Hotel`.
-    this.liftRide = new LiftRide({
-      currentFloor: () => this.currentFloor(),
-      travelTo: (floor, arrived) => this.travelTo(floor, arrived),
-      cancelWalk: () => this.controls.cancelWalk(),
-      player: () => this.player,
-    });
+    this.liftRide = this.liftFor(() => this.occupancy.first);
+    this.lifts.push(this.liftRide);
     // **And the lift you can see and stand in**, one per floor, in that floor's
     // own group. This is the same `LiftAlcove` the hotel hangs in its west wall
     // — car, architrave, sliding doors, pointer dial — reused rather than
@@ -1115,7 +1186,6 @@ export class Building implements GameSystem {
       roofFloor.add(this.roofClouds.root);
     }
 
-    this.interiorRoot.add(this.grownUp.root);
     this.placeGrownUp();
 
     // **Every solid in here is its drawing** (#891): the shell's walls and
@@ -1303,13 +1373,18 @@ export class Building implements GameSystem {
     // **No teardown hook.** `SpaceManager`'s second argument existed for the
     // castle alone, to close the stair menu and stop the stair ride before the
     // iris shut. Both are deleted, so the castle now asks for exactly what the
-    // hotel always did: the transition and nothing else.
-    this.spaces = new SpaceManager(controls);
+    // hotel always did: the transition and nothing else. Each child's is made
+    // when the castle is told of her (`Occupancy`).
   }
 
-  /** True while the player is in the building's own space. */
+  /** True while player one is in the building's own space. */
   get playerIsInside(): boolean {
     return this.inside;
+  }
+
+  /** Whether `player`, either child, is in the building's own space. */
+  isInside(player: Player): boolean {
+    return this.occupancy.of(player)?.inside ?? false;
   }
 
   /**
@@ -1363,8 +1438,8 @@ export class Building implements GameSystem {
     return [castleEntranceBand(), castleExitBand(), this.slideTop];
   }
 
-  interactZones(): InteractZone[] {
-    return [...this.wildPets.interactZones(), ...this.shops.interactZones(), ...this.buildingZones(), ...this.ballPitZones()];
+  interactZones(by?: Actor): InteractZone[] {
+    return [...this.wildPets.interactZones(by), ...this.shops.interactZones(by), ...this.buildingZones(by), ...this.ballPitZones(by)];
   }
 
   /**
@@ -1383,8 +1458,10 @@ export class Building implements GameSystem {
    * button from them. Those win now; against a flower or a sign, the same
    * rank, the nearer stand wins, which is the kick's.
    */
-  private ballPitZones(): InteractZone[] {
-    const player = this.player;
+  private ballPitZones(by?: Actor): InteractZone[] {
+    // The balls in front of the child it is asked for: each child has her own
+    // kick, over her own balls. Player one where nobody is named.
+    const player = by?.player ?? this.player;
     if (!player || player.riding || player.isAirborne) return [];
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
     if (this.ballPit.ballsInFront(player.position, forward, this.kickAt) === 0) return [];
@@ -1399,17 +1476,18 @@ export class Building implements GameSystem {
         standX: player.position.x,
         standZ: player.position.z,
         selectRank: -1,
-        actions: () => pressAction('Kick balls', () => this.kickBalls(), 'foot'),
+        // Hers: it was made for her, and it is her leg that swings.
+        everyone: true,
+        actions: () => pressAction('Kick balls', (asker) => this.kickBalls(player, asker ?? by), 'foot'),
       },
     ];
   }
 
-  /** Sends the balls in front of her flying, and swings her leg. */
-  private kickBalls(): void {
-    const player = this.player;
+  /** Sends the balls in front of `player` flying, and swings her leg. Player one where nobody is named. */
+  private kickBalls(player: Player | null = this.player, by?: Actor): void {
     if (!player || player.riding) return;
     const forward = this.kickForward.set(0, 0, 1).applyQuaternion(player.group.quaternion); // flat-ok: her model's own forward (+Z), turned by her pose
-    if (this.ballPit.kick(player.position, forward, true) > 0) player.kickBalls();
+    if (this.ballPit.kick(player.position, forward, by ?? true) > 0) player.kickBalls();
   }
 
   /** The building's world labels, for `World` to register with the park's `LabelManager`. */
@@ -1417,14 +1495,18 @@ export class Building implements GameSystem {
     return [...this.wildPets.screenLabels, this.doorBubble, this.shops.bubble];
   }
 
-  private buildingZones(): InteractZone[] {
+  private buildingZones(by?: Actor): InteractZone[] {
     return buildingInteractZones({
       grownUp: this.grownUp.root,
       shopFront: (unitId) => this.units.getGroup(unitId),
       shopRests: (unitId) => this.shops.stall(unitId)?.view.resting ?? false,
+      shopTaken: (unitId, by) => {
+        const view = this.shops.stall(unitId)?.view;
+        return view?.takenByOther(by) ? takenChip(someoneIsHere(view.occupant)) : null;
+      },
       liftDoors: (floor) => this.liftAlcoves[floor]?.leaves ?? [],
       toilet: this.toilets.pan,
-      inside: this.inside,
+      inside: this.visitorFor(by)?.inside ?? false,
       trampolineSurfaceY: this.trampoline.surfaceY,
       // Asked from a metre over the leaning steps themselves, not over the
       // plumb deck height, which can be further from them than a step.
@@ -1435,20 +1517,24 @@ export class Building implements GameSystem {
       ),
       // The lift's "Call" chip and the panel's big round button are the same
       // summon — see `liftRide.ts`'s `LiftPanelSource`.
-      callLift: () => this.liftRide.call(),
-      useToilets: () => this.useToilets(),
-      askGrownUp: () => this.askGrownUp(),
+      callLift: (by) => this.liftOf(by)?.call(),
+      liftFloors: (by) => this.liftFloorsFor(by),
+      goInLift: (floor, by) => this.liftOf(by)?.go(floor),
+      useToilets: (by) => this.useToilets(by),
+      askGrownUp: (by) => this.askGrownUp(by),
+      grownUpIsWithAnother: (by) => this.grownUpIsWithAnother(by),
       // Opening the purchase panel is `Shopping`'s, not the building's — the
       // building owns the geometry and `Game` owns the join. See
       // `InteriorControls.openShop`.
-      openShop: (unitId) => this.controls.openShop(unitId),
+      openShop: (unitId, by) => this.controls.openShop(unitId, by),
       banquetSeats: this.hallSeats(),
       banquetSeatPickRadius: this.castle?.seatPickRadius ?? 0,
-      banquetSeat: this.banquetSeat,
-      sitAtFeast: (index) => this.sitAtFeast(index),
-      eatAtFeast: (kind) => this.eatAtFeast(kind),
-      leaveFeast: () => this.leaveFeast(),
-    });
+      banquetSeat: this.banquetSeats[this.visitorFor(by)?.index ?? 0] ?? null,
+      banquetSeatTaken: (index) => this.seatTakenByAnother(index, this.visitorFor(by)),
+      sitAtFeast: (index, by) => this.sitAtFeast(index, by),
+      eatAtFeast: (kind, by) => this.eatAtFeast(kind, by),
+      leaveFeast: (by) => this.leaveFeast(this.visitorFor(by)),
+    }, by);
   }
 
   /**
@@ -1476,12 +1562,13 @@ export class Building implements GameSystem {
    * flagstones, not on the plank. Passing the bench top here would sit her
    * 0.36 m in the air.
    */
-  private sitAtFeast(index: number): void {
-    const player = this.player;
+  private sitAtFeast(index: number, by?: Actor): void {
+    const visitor = this.visitorFor(by);
     const seat = this.hallSeats()[index];
-    if (!player || !seat || player.riding) return;
+    if (!visitor || !seat || visitor.player.riding || this.seatTakenByAnother(index, visitor)) return;
+    const { player } = visitor;
 
-    player.beginRide(this.feastHolder);
+    player.beginRide(this.feastHolderOf(visitor));
     player.setRidePose(
       floorX(CASTLE_HALL, seat.x),
       BUILDING_BASE_Y,
@@ -1489,7 +1576,7 @@ export class Building implements GameSystem {
       seat.yaw,
     );
     player.ridePosture = 'dining';
-    this.banquetSeat = index;
+    this.banquetSeats[visitor.index] = index;
 
     // **And the pets go to their own table** (#449). This is the moment the
     // ticket is for: her cat leaves her side, trots across the hall and puts
@@ -1499,7 +1586,14 @@ export class Building implements GameSystem {
     // places are `castleFurniture.ts`'s (which also laid the bowls at them),
     // and the animals are the parade's, which is the one owner of every
     // companion's body. This file builds no animal and moves none.
-    this.sendPetsToTheirTable();
+    this.sendPetsToTheirTable(visitor);
+  }
+
+  /** Another child than `visitor` is sitting in place `index`. */
+  private seatTakenByAnother(index: number, visitor: Visitor | null): boolean {
+    const seats = this.banquetSeats;
+    for (let i = 0; i < seats.length; i += 1) if (seats[i] === index && i !== visitor?.index) return true;
+    return false;
   }
 
   /**
@@ -1515,9 +1609,11 @@ export class Building implements GameSystem {
    * `goToTable` is idempotent for a pet already going to the same place, so
    * re-asserting costs a comparison per companion.
    */
-  private sendPetsToTheirTable(): void {
+  private sendPetsToTheirTable(visitor: Visitor): void {
     const castle = this.castle;
-    if (castle) this.petParade?.sendPetsToTable(castle.petTablePlaces);
+    if (!castle) return;
+    const places = visitor.index === 0 ? castle.petTablePlaces : (this.otherPetPlaces ??= [...castle.petTablePlaces].reverse());
+    this.paradeOf(visitor)?.sendPetsToTable(places);
   }
 
   /**
@@ -1531,30 +1627,33 @@ export class Building implements GameSystem {
    * down the middle of every table in the room — built once per choice and
    * swapped, never accumulated.
    */
-  private eatAtFeast(kind: FeastProp): void {
-    const player = this.player;
-    const index = this.banquetSeat;
+  private eatAtFeast(kind: FeastProp, by?: Actor): void {
+    const visitor = this.visitorFor(by);
+    const index = visitor ? (this.banquetSeats[visitor.index] ?? null) : null;
     const seat = index === null ? undefined : this.hallSeats()[index];
-    if (!player || !seat) return;
-    player.eating.start(`feast.${kind}`);
+    if (!visitor || !seat) return;
+    visitor.player.eating.start(`feast.${kind}`);
 
     const floor = this.shell.floorGroups[CASTLE_HALL.index];
     if (!floor || !this.castle) return;
-    this.feastDish?.removeFromParent();
+    this.feastDishes[visitor.index]?.removeFromParent();
     // On the table's measured top, half a stride towards it from her seat —
     // which is where she is looking (`castleInterior.ts`'s `feastDish`).
     const dish = this.castle.feastDish(kind, seat, FEAST_DISH_REACH);
     floor.add(dish);
-    this.feastDish = dish;
+    this.feastDishes[visitor.index] = dish;
   }
 
-  /** Whoever sits at the banquet is held by this, and let go by leaving it. */
-  private readonly feastHolder: RideHolder = {
-    holding: 'a seat at the banquet',
-    letGo: () => this.leaveFeast(),
-    // A seat, not a ride — and her companions have their own table (#449).
-    companion: 'not a ride',
-  };
+  /** Whoever sits at the banquet is held by hers of these, and let go by leaving it. One a child, made when she first sits. */
+  private readonly feastHolders: RideHolder[] = [];
+  private feastHolderOf(visitor: Visitor): RideHolder {
+    return (this.feastHolders[visitor.index] ??= {
+      holding: 'a seat at the banquet',
+      letGo: () => this.leaveFeast(visitor),
+      // A seat, not a ride — and her companions have their own table (#449).
+      companion: 'not a ride',
+    });
+  }
 
   /**
    * Up from the table: she stands, and the pets come back to the line from
@@ -1564,15 +1663,15 @@ export class Building implements GameSystem {
    * there is no list of "which ones did I actually send" to keep in step —
    * the same shape as the hotel's `standPetsDown`.
    */
-  private leaveFeast(): void {
-    const player = this.player;
-    const index = this.banquetSeat;
+  private leaveFeast(visitor: Visitor | null = this.occupancy.first): void {
+    if (!visitor) return;
+    const { player } = visitor;
+    const index = this.banquetSeats[visitor.index] ?? null;
     const seat = index === null ? undefined : this.hallSeats()[index];
-    this.banquetSeat = null;
-    this.feastDish?.removeFromParent();
-    this.feastDish = null;
-    this.petParade?.callPetsBackFromTable();
-    if (!player) return;
+    this.banquetSeats[visitor.index] = null;
+    this.feastDishes[visitor.index]?.removeFromParent();
+    this.feastDishes[visitor.index] = null;
+    this.paradeOf(visitor)?.callPetsBackFromTable();
     player.eating.stop();
     // **She steps back from the table as she gets up**, onto the same spot the
     // Sit chip walked her to: her seat is half inside the bench. (The hotel's
@@ -1592,15 +1691,85 @@ export class Building implements GameSystem {
     );
   }
 
+  /** A lift for one child: `who` is asked each time, since player one's body can change (`Occupancy.setFirst`). */
+  private liftFor(who: () => Visitor | null): LiftRide {
+    return new LiftRide({
+      currentFloor: () => {
+        const player = who()?.player;
+        return player ? castleFloorAt(player.position.x, player.position.z) : null;
+      },
+      travelTo: (floor, arrived) => this.travelTo(floor, arrived, who()),
+      cancelWalk: () => who()?.controls.cancelWalk(),
+      player: () => who()?.player ?? null,
+    });
+  }
+
+  /** The ground under anybody who walks the park as she does: what {@link attachPlayer} gives her, for a second child. */
+  readonly walkersGround = (x: number, z: number, y: number): number => this.groundNear(x, z, y);
+
+  /**
+   * **Every child in the park** (`PlayerHost`): the lift, the slide, the
+   * trampoline, the feast, the toilets and the grown-up are each child's, for
+   * whoever walked up or pressed.
+   */
+  attachPlayers(players: ParkPlayers): void {
+    this.players = players;
+    this.ballPit.attachPlayers(players);
+  }
+
+  /** The lift of the child a chip was pressed by; player one's where nobody is named. */
+  private liftOf(by?: Actor | null): LiftRide | null {
+    const visitor = this.visitorFor(by);
+    return visitor ? (this.lifts[visitor.index] ?? null) : null;
+  }
+
+  /**
+   * **The lift's floor buttons, as chips**, for a child who is not player
+   * one and is standing in the car: every floor, top first, as the panel
+   * lists them. Null for player one, whose buttons are the panel's
+   * (`ui/LiftPanel.ts`), and for a child who is not in the car.
+   */
+  private liftFloorsFor(by?: Actor | null): readonly FloorInfo[] | null {
+    const visitor = this.visitorFor(by);
+    if (!visitor || visitor.index === 0) return null;
+    const lift = this.lifts[visitor.index];
+    return lift?.panelState()?.mode === 'floors' ? lift.floors() : null;
+  }
+
+  /** Where a child on the roof garden is, for what is heard up there: player one if she is, else the first other child who is, else `otherwise`. */
+  private childOnTheRoof(otherwise: Readonly<Vector3>): Readonly<Vector3> {
+    const { floors } = this;
+    if (floors[0]?.index === CASTLE_ROOF.index) return otherwise;
+    const visitors = this.occupancy.all;
+    for (let i = 1; i < visitors.length; i += 1) if (floors[i]?.index === CASTLE_ROOF.index) return visitors[i]!.player.position;
+    return otherwise;
+  }
+
+  /** The castle's own record of the child a chip was pressed by; player one where nobody is named. */
+  private visitorFor(by?: Actor | null): Visitor | null {
+    return by ? this.occupancy.of(by.player) : this.occupancy.first;
+  }
+
+  /** The park's record of one of the castle's visitors: her pets, her screen, her store. Null for a check's stand-in. */
+  private actorOf(visitor: Visitor): Actor | null {
+    return this.players?.of(visitor.player) ?? null;
+  }
+
+  /** The pets that follow `visitor`: player one's as `World.attachParade` gave them, another child's her own. */
+  private paradeOf(visitor: Visitor): (PetTableLink & PetSlideLink) | null {
+    return visitor.index === 0 ? this.petParade : (this.actorOf(visitor)?.parade ?? null);
+  }
+
   /** Hands the building the player, so it can carry, bounce and ride them. */
   attachPlayer(player: Player): void {
-    this.player = player;
+    this.occupancy.setFirst(player, this.controls);
     // **Her ground is the physics world's** (#891): the highest solid under
     // her no more than a step over her feet — the castle's floors, the steps,
     // the bridges, the terrain — read from the same solids her body stands on.
     player.groundSampler = (x, z, y) => this.groundNear(x, z, y);
     this.ballPit.attachPlayer(player);
-    this.ballPit.onEmptied = () => discoverSecret(BALL_PIT_SECRET);
+    // Whoever's kick emptied it: the secret is hers, in her own Cute-o-dex.
+    this.ballPit.onEmptied = (by) => discoverSecret(BALL_PIT_SECRET, by?.store);
     // **Chase, not first person** (Jim, 5 August 2026). Same shared camera,
     // mounted behind and above the seat, looking along the chute with only a
     // little look-around — the point of this view is watching *her* go down the
@@ -1626,6 +1795,19 @@ export class Building implements GameSystem {
   }
 
   /**
+   * **A child who is not player one** (`VisitorHost`), with her own doors: she
+   * walks in and out at the front door, flies down onto the roof and off it,
+   * and climbs in at the top of the slide, on her own change of space. Her
+   * ground is already the castle's ({@link walkersGround}, from
+   * `World.attachVisitor`); the slide's camera, the ball pit's player and
+   * everything with a chip stay player one's.
+   */
+  attachVisitor(player: Player, controls: SpaceTransitionControls): void {
+    const visitor = this.occupancy.add(player, controls);
+    this.lifts[visitor.index] ??= this.liftFor(() => visitor);
+  }
+
+  /**
    * Fit **both** of the slide's cameras to the viewport.
    *
    * One call rather than two reachable fields, so a ride that grows a third
@@ -1635,6 +1817,10 @@ export class Building implements GameSystem {
    * the portrait widening they share lives in `fitCameraToViewport`.
    */
   resizeRideCameras(width: number, height: number): void {
+    this.wholeWidth = width;
+    this.wholeHeight = height;
+    // Fitted to her half while she rides with two players ({@link fitRideCamerasTo}).
+    if (this.ride?.screen) return;
     this.rideView?.resize(width, height);
     this.slideShots.resize(width, height);
   }
@@ -1663,10 +1849,10 @@ export class Building implements GameSystem {
    * where they were when they asked.
    */
   requestBoardSlide(withGrownUp: boolean): boolean {
-    const player = this.player;
-    if (!player || player.riding || this.ride || this.spaces.isChanging) return false;
-    this.grownUpComing = withGrownUp;
-    this.startGiantSlide(player);
+    const first = this.occupancy.first;
+    if (!first || first.player.riding || this.ride || this.slideFor || first.spaces.isChanging) return false;
+    this.grownUpWith = withGrownUp ? first : null;
+    this.startGiantSlide(first);
     return true;
   }
 
@@ -1674,14 +1860,16 @@ export class Building implements GameSystem {
     const { dt, elapsed } = context;
     this.elapsed = elapsed;
 
-    this.spaces.update(dt);
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) visitors[i]!.spaces.update(dt);
     const restore = this.restoreOnto;
-    if (restore && !this.spaces.isChanging) {
+    if (restore && visitors.length > 0 && !this.spaces.isChanging) {
       this.restoreOnto = null;
       this.enterCastleSpawn(restore.deck, restore);
     }
 
-    this.liftRide.update(dt);
+    const { lifts } = this;
+    for (let i = 0; i < lifts.length; i += 1) lifts[i]?.update(dt);
     this.updateLiftAlcoves();
     this.trampoline.update(dt);
     this.toilets.update(dt, elapsed, this.toiletOccupied());
@@ -1716,15 +1904,15 @@ export class Building implements GameSystem {
     // middle of — they are a hundred and thirty instance matrices whose only
     // job is to be moving while she watches, so re-posing them from inside the
     // mall is pure cost. See `roofClouds.ts`'s `update`.
-    if (this.floor?.index === CASTLE_ROOF.index) {
+    if (this.roofLive) {
       this.roofClouds.update(dt, elapsed);
       // Drawn from the castle kit with the rest of the roof, so it comes when that does.
       this.roofGrass ??= this.shell.floorGroups[CASTLE_ROOF.index]?.getObjectByName(`castle-roof-grass-${CASTLE_ROOF.index}`) as RoofGrass | undefined;
-      this.roofGrass?.update(dt, this.physics, context.playerPosition);
+      this.roofGrass?.update(dt, this.physics, this.childOnTheRoof(context.playerPosition));
     }
     // Companions that joined the line since she sat down go and eat too. See
     // `sendPetsToTheirTable`.
-    if (this.banquetSeat !== null) this.sendPetsToTheirTable();
+    for (let i = 0; i < visitors.length; i += 1) if ((this.banquetSeats[i] ?? null) !== null) this.sendPetsToTheirTable(visitors[i]!);
 
     if (this.doorBubbleFor > 0) {
       this.doorBubbleFor -= dt;
@@ -1732,8 +1920,9 @@ export class Building implements GameSystem {
       else this.doorBubble.updateScreenSize(this.camera);
     }
 
-    const player = this.player;
-    if (!player) return;
+    const first = this.occupancy.first;
+    if (!first) return;
+    const { player } = first;
 
     // **Fetch the interior's chunk on approach** — only fetch, not build; the
     // door builds it behind its iris. Entering is still what furnishes it.
@@ -1753,20 +1942,30 @@ export class Building implements GameSystem {
       });
     }
 
-    if (this.ride) {
-      this.advanceRide(dt, player);
-    } else if (!this.spaces.isChanging && !player.riding) {
-      this.handleTrampoline(player);
-      this.checkRideTriggers(player);
-      this.checkDoorways(player);
+    // The slide has one child at a time, whichever she is.
+    const riding = this.ride;
+    if (riding) this.advanceRide(dt, riding.rider.player);
+    // Taken and never begun (she was let go of behind her iris): free again.
+    else if (this.slideFor && !this.slideFor.spaces.isChanging) this.slideFor = null;
+    if (riding?.rider !== first && !this.spaces.isChanging && !player.riding) {
+      this.handleTrampoline(first);
+      this.checkRideTriggers(first);
+      this.checkDoorways(first);
     }
+    // **The other child's doors, trampoline and slide**, on her own change of
+    // space: while player one rides the slide too.
+    for (let i = 1; i < visitors.length; i += 1) this.updateDoorsOf(visitors[i]!);
 
     // How high she may fly: in a storey with a ceiling the jet pack is a hover,
     // enough to lift her over the furniture and never through the roof of the
     // room. The roof garden has none, and she flies there, less high than in the park. Written
     // every frame from one place, the way `speedMultiplier` already is — see
     // `entities/Player.ts`.
-    player.flyCeiling = !this.inside ? PARK_FLY_CEILING : this.currentFloor()?.roofed !== false ? INDOOR_FLY_CEILING : ROOF_FLY_CEILING;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      const at = visitor.player.position;
+      visitor.player.flyCeiling = !visitor.inside ? PARK_FLY_CEILING : castleFloorAt(at.x, at.z)?.roofed !== false ? INDOOR_FLY_CEILING : ROOF_FLY_CEILING;
+    }
 
     // Breathing and blinking, nothing she could arrive in the middle of: only
     // while the grown-up is drawn (`check:undrawn-still` found it posed in
@@ -1774,6 +1973,39 @@ export class Building implements GameSystem {
     if (isDrawn(this.grownUp.root)) this.grownUp.update(dt, elapsed, this.grownUpComing);
     this.shops.update(dt, elapsed, this.camera);
     this.updateVisibleFloor(player);
+  }
+
+  /**
+   * One frame of the doors of a child who is not player one: the chunk
+   * fetched as she nears the front door, and {@link checkDoorways}.
+   *
+   * **Found standing on a floor without having come through a door** (put
+   * beside player one by `PlayerSessions.standBeside`), she is taken for
+   * inside: that is where she is. Only once the castle is furnished, which it
+   * is if player one is in it.
+   */
+  private updateDoorsOf(visitor: Visitor): void {
+    const { player, spaces } = visitor;
+    if (spaces.isChanging) return;
+    if (!visitor.inside) {
+      const floor = this.castle ? castleFloorAt(player.position.x, player.position.z) : null;
+      if (floor) {
+        visitor.inside = true;
+        this.interiorRoot.visible = true;
+        this.showOnly(floor, visitor);
+        spaces.holdOff();
+        return;
+      }
+      if (!this.castle && CASTLE_PARTS.loaded === null && distanceToBand(castleEntranceBand(), player.position.x, player.position.z) < CASTLE_PREFETCH_RADIUS) {
+        CASTLE_PARTS.load().catch(() => {
+          // The door asks again, and says so if it still cannot.
+        });
+      }
+    }
+    if (player.riding) return;
+    this.handleTrampoline(visitor);
+    this.checkRideTriggers(visitor);
+    this.checkDoorways(visitor);
   }
 
   // -------------------------------------------------------- changing space
@@ -1785,47 +2017,48 @@ export class Building implements GameSystem {
    * threshold, close the iris, move them (and the camera, and the play boundary)
    * while nobody can see, open it again.
    */
-  private checkDoorways(player: Player): void {
-    if (this.spaces.settling) return;
+  private checkDoorways(visitor: Visitor): void {
+    const { player, spaces } = visitor;
+    if (spaces.settling) return;
     // Up the slide to its top: in, onto the top floor, as through a door.
-    if (!this.inside && !this.doorRefused && this.climbedToTheSlideTop(player)) {
-      this.changeToInterior(() => this.arriveFromTheSlide());
+    if (!visitor.inside && !visitor.doorRefused && this.climbedToTheSlideTop(player)) {
+      this.changeToInterior(visitor, () => this.arriveFromTheSlide(visitor));
       return;
     }
     // Down onto the castle's own roof: over into the roof garden.
-    if (!this.inside && !this.doorRefused && isOnFacadeRoof(player.position, _doorLocal)) {
-      this.changeToInterior(() => this.arriveByAir());
+    if (!visitor.inside && !visitor.doorRefused && isOnFacadeRoof(player.position, _doorLocal)) {
+      this.changeToInterior(visitor, () => this.arriveByAir(visitor));
       return;
     }
-    if (this.inside && this.currentFloor()?.index === CASTLE_ROOF.index) {
+    if (visitor.inside && castleFloorAt(player.position.x, player.position.z)?.index === CASTLE_ROOF.index) {
       const face = faceFlownOver(this.roofSpot(player), player.walkAsked, player.isFlying);
-      if (face) this.spaces.changeTo(() => this.leaveByAir(face));
+      if (face) spaces.changeTo(() => this.leaveByAir(face, visitor));
       return;
     }
     // How far she is off the floor of the door she might be crossing: the
     // interior is plumb at `BUILDING_BASE_Y`; the facade leans with the castle,
     // so its threshold is asked in the castle's own frame (a plumb compare was
     // off by the lean across nine metres of facade — up to ~1.7 m).
-    const offFloor = this.inside
+    const offFloor = visitor.inside
       ? player.position.y - BUILDING_BASE_Y
       : worldToCastle(player.position, _doorLocal).y;
     if (Math.abs(offFloor) > 1.6) return;
     const { x, z } = player.position;
 
-    if (!this.inside) {
+    if (!visitor.inside) {
       const inBand = bandContains(castleEntranceBand(), x, z);
       // A door whose interior could not be fetched stays shut until she has
       // stepped out of it (`refuseDoor`).
-      if (this.doorRefused) {
-        if (!inBand) this.doorRefused = false;
+      if (visitor.doorRefused) {
+        if (!inBand) visitor.doorRefused = false;
         return;
       }
-      if (inBand) this.changeToInterior(() => this.enterInterior(), 'door');
+      if (inBand) this.changeToInterior(visitor, () => this.enterInterior(visitor), 'door');
       return;
     }
 
     if (bandContains(castleExitBand(), x, z)) {
-      this.spaces.throughDoor(() => this.leaveInterior());
+      spaces.throughDoor(() => this.leaveInterior(visitor));
     }
   }
 
@@ -1839,8 +2072,8 @@ export class Building implements GameSystem {
    * it and anybody standing within about three metres of them. Land a child
    * there and her first sight of the market is the back of a wall.
    */
-  private enterInterior(): void {
-    this.stepThroughDoor(CASTLE_MALL, CASTLE_DOOR_ARRIVAL_X, CASTLE_MALL.halfZ - CASTLE_DOOR_ARRIVAL_IN, Math.PI);
+  private enterInterior(visitor: Visitor): void {
+    this.stepThroughDoor(CASTLE_MALL, CASTLE_DOOR_ARRIVAL_X, CASTLE_MALL.halfZ - CASTLE_DOOR_ARRIVAL_IN, Math.PI, visitor);
   }
 
   /**
@@ -1869,9 +2102,9 @@ export class Building implements GameSystem {
    * Through {@link stepThroughDoor}, the front door's
    * own arrival; her companions follow as through any door.
    */
-  private arriveFromTheSlide(): void {
+  private arriveFromTheSlide(visitor: Visitor): void {
     const foot = stepsWalk(ROOF_SLIDE_STEPS)[0]!;
-    this.stepThroughDoor(CASTLE_ROOF, foot.x, foot.z, Math.PI);
+    this.stepThroughDoor(CASTLE_ROOF, foot.x, foot.z, Math.PI, visitor);
   }
 
   /** Where she is over the roof garden's floor. */
@@ -1885,23 +2118,21 @@ export class Building implements GameSystem {
    * Dec 2026), over the same spot of it and going as she was: still flying,
    * still falling, or walking on. `roofCrossing.ts` says when and where.
    */
-  private arriveByAir(): void {
-    const player = this.player;
-    if (!player) return;
+  private arriveByAir(visitor: Visitor): void {
+    const { player } = visitor;
     const spot = gardenSpotFor(player.position, this.point);
-    this.inside = true;
+    visitor.inside = true;
     this.interiorRoot.visible = true;
-    this.showOnly(CASTLE_ROOF);
+    this.showOnly(CASTLE_ROOF, visitor);
     player.carryTo(floorX(CASTLE_ROOF, spot.x), BUILDING_BASE_Y + spot.up, floorZ(CASTLE_ROOF, spot.z), BUILDING_BASE_Y);
   }
 
   /** **And off it again, over the battlement** at `face`: out in the air beside the castle, by the same stretch of its wall. */
-  private leaveByAir(face: RoofFace): void {
-    const player = this.player;
-    if (!player) return;
+  private leaveByAir(face: RoofFace, visitor: Visitor): void {
+    const { player } = visitor;
     const spots = [...spotsOutside(face, this.roofSpot(player))].map((at) => castleToWorld(this.point.copy(at), new Vector3()));
     const out = spots.find((at) => player.fitsAt(at)) ?? spots[0]!;
-    this.exitToGarden();
+    this.exitToGarden(visitor);
     player.carryTo(out.x, out.y, out.z, this.groundNear(out.x, out.z, out.y));
   }
 
@@ -1939,12 +2170,13 @@ export class Building implements GameSystem {
     localX: number,
     localZ: number,
     facing: number,
+    visitor: Visitor | null = this.occupancy.first,
   ): void {
-    const player = this.player;
-    if (!player) return;
-    this.inside = true;
+    if (!visitor) return;
+    const { player } = visitor;
+    visitor.inside = true;
     this.interiorRoot.visible = true;
-    this.showOnly(floor);
+    this.showOnly(floor, visitor);
     player.teleportTo(floorX(floor, localX), BUILDING_BASE_Y, floorZ(floor, localZ), facing);
   }
 
@@ -1959,12 +2191,13 @@ export class Building implements GameSystem {
    * iris — posing her before it closed gave a visible cross-space camera whip
    * when the hotel first did this (reviewer finding 2 on PR #247).
    */
-  private travelTo(floor: CastleFloor, arrived: () => void): void {
-    this.spaces.hop(() => {
-      const player = this.player;
+  private travelTo(floor: CastleFloor, arrived: () => void, visitor: Visitor | null = this.occupancy.first): void {
+    if (!visitor) return;
+    visitor.spaces.hop(() => {
+      const { player } = visitor;
       // Only while the lift still has her — see `Hotel.travelTo`, the same rule.
-      if (!player || !this.liftRide.holds(player)) return;
-      if (player) {
+      if (!this.lifts[visitor.index]?.holds(player)) return;
+      {
         // Land in the destination floor's own lift alcove. Every floor's alcove
         // is at the same floor-local spot — a lift that wandered from floor to
         // floor would read as broken.
@@ -1975,7 +2208,9 @@ export class Building implements GameSystem {
           LIFT_OUT_YAW,
         );
       }
-      this.showOnly(floor);
+      // Her new floor, and any floor the other child is on: the lift never
+      // takes the floor from under somebody else.
+      this.showOnly(floor, visitor);
       // …and only now does she step out, on this side of the iris.
       arrived();
     });
@@ -2021,26 +2256,64 @@ export class Building implements GameSystem {
    * Line for line the hotel's `updateDoors`, because it is the same lift.
    */
   private updateLiftAlcoves(): void {
-    const active = this.liftRide.activeFloor();
-    const openness = this.liftRide.doorOpenness();
-    const storey = this.liftRide.indicatedFloor();
-    this.liftAlcoves.forEach((alcove, index) => {
-      const live = index === active?.index;
-      alcove.setOpen(live ? openness : 0);
+    const { lifts, liftAlcoves } = this;
+    for (let index = 0; index < liftAlcoves.length; index += 1) {
+      const alcove = liftAlcoves[index]!;
+      // Each floor's doors are as open as the widest any child's lift has them
+      // there, and its needle is hers; with nobody at it, player one's lift's.
+      let open = 0;
+      let storey = this.liftRide.indicatedFloor();
+      for (let i = 0; i < lifts.length; i += 1) {
+        const lift = lifts[i];
+        if (lift?.activeFloor()?.index !== index) continue;
+        const openness = lift.doorOpenness();
+        if (openness > open || i === 0) storey = lift.indicatedFloor();
+        open = Math.max(open, openness);
+      }
+      alcove.setOpen(open);
       alcove.setStorey(storey);
-    });
+    }
   }
 
   /**
-   * **Only one floor is ever drawn.** This is what replaces the cutaway fader:
-   * rather than fading away the storeys above her, there is simply nothing else
-   * switched on. Three hundred metres of nothing still costs a frustum test per
-   * object, which is the same reason `interiorRoot` starts hidden.
+   * **Only the floors somebody is on are drawn**: with one child, exactly
+   * one. This is what replaces the cutaway fader: rather than fading away the
+   * storeys above her, there is simply nothing else switched on. Three hundred
+   * metres of nothing still costs a frustum test per object, which is the
+   * same reason `interiorRoot` starts hidden.
+   *
+   * `floor` is where `visitor` (player one, unless named) is arriving, asked
+   * before she is moved there; every other child inside keeps the floor she
+   * is standing on. The floors are disjoint spaces 279 m apart, so drawing
+   * two hides nothing from anybody.
    */
-  private showOnly(floor: CastleFloor): void {
-    this.shell.floorGroups.forEach((group, index) => {
-      group.visible = index === floor.index;
-    });
+  private showOnly(floor: CastleFloor, visitor: Visitor | null = this.occupancy.first): void {
+    const groups = this.shell.floorGroups;
+    for (let index = 0; index < groups.length; index += 1) {
+      groups[index]!.visible = index === floor.index || this.anotherIsOn(index, visitor);
+    }
+  }
+
+  /** Whether a child other than `visitor` is inside, standing on the floor of that index. */
+  private anotherIsOn(index: number, visitor: Visitor | null): boolean {
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const other = visitors[i]!;
+      if (other === visitor || !other.inside) continue;
+      if (castleFloorAt(other.player.position.x, other.player.position.z)?.index === index) return true;
+    }
+    return false;
+  }
+
+  /**
+   * **Somebody has left**: the floors still drawn are the ones the children
+   * still inside are on. With nobody inside, the floors are left as they were
+   * under a hidden {@link interiorRoot}, as one child's leaving always left them.
+   */
+  private showOccupiedFloors(): void {
+    if (!this.occupancy.any) return;
+    const groups = this.shell.floorGroups;
+    for (let index = 0; index < groups.length; index += 1) groups[index]!.visible = this.anotherIsOn(index, null);
   }
 
   /**
@@ -2080,7 +2353,8 @@ export class Building implements GameSystem {
     // position — so this takes the whole door sequence rather than the one part
     // of it that looked like the important one.
     const floor = CASTLE_FLOORS[deck];
-    if (!floor) return false;
+    const first = this.occupancy.first;
+    if (!floor || !first) return false;
     // **Through `spaces.changeTo`, not straight to the arrival.** The first cut
     // called `enterInterior()` on its own and photographed an empty sky: the
     // interior really was switched on and the player really was standing in it,
@@ -2089,7 +2363,7 @@ export class Building implements GameSystem {
     // camera and a set of play bounds as much as it is a position — so this
     // takes the whole door sequence rather than the one part of it that looked
     // like the important one.
-    this.changeToInterior(() => {
+    this.changeToInterior(first, () => {
       // **`stepThroughDoor`, not a teleport by height.** This used to call
       // `enterInterior()` and then raise her by `deck * BUILDING_FLOOR_HEIGHT`,
       // because the storeys were stacked and height was what picked one. Since
@@ -2113,6 +2387,23 @@ export class Building implements GameSystem {
         Math.PI,
       );
     });
+    // **And every other child with her**, beside her, through her own door
+    // sequence: a link typed for two players puts both of them there, not one
+    // in the castle and one at the park's gate.
+    const visitors = this.occupancy.all;
+    for (let i = 1; i < visitors.length; i += 1) {
+      const other = visitors[i]!;
+      if (other.inside || other.player.riding || other.spaces.isChanging) continue;
+      this.changeToInterior(other, () =>
+        this.stepThroughDoor(
+          floor,
+          (at ? at.x : CASTLE_DOOR_ARRIVAL_X) + i * BESIDE_HER,
+          at ? at.z : floor.halfZ - CASTLE_DOOR_ARRIVAL_IN,
+          Math.PI,
+          other,
+        ),
+      );
+    }
     return true;
   }
 
@@ -2139,16 +2430,17 @@ export class Building implements GameSystem {
    * spot, behind its iris, once they are built.
    */
   adoptRestoredPlayer(): void {
-    const player = this.player;
+    const first = this.occupancy.first;
     const floor = this.currentFloor();
-    if (!player || !floor) return;
+    if (!first || !floor) return;
+    const { player } = first;
     if (CASTLE_PARTS.loaded) {
       try {
         this.furnishIfLoaded();
-        this.inside = true;
+        first.inside = true;
         this.interiorRoot.visible = true;
         this.showOnly(floor);
-        this.spaces.holdOff();
+        first.spaces.holdOff();
         return;
       } catch (error) {
         console.error('Land of Good Places: the castle interior failed to build for a restored save; she is taken in through the door.', error);
@@ -2230,8 +2522,8 @@ export class Building implements GameSystem {
    * here because the midpoint runs inside the iris: one escaping it would
    * stop the iris before it reopens, a dark screen for good.
    */
-  private changeToInterior(midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
-    this.spaces.changeToFurnished(
+  private changeToInterior(visitor: Visitor, midpoint: () => void, kind: SpaceChangeKind = 'iris'): void {
+    visitor.spaces.changeToFurnished(
       () => CASTLE_PARTS.loaded !== null,
       () => CASTLE_PARTS.load(),
       () => {
@@ -2239,12 +2531,12 @@ export class Building implements GameSystem {
           this.furnishIfLoaded();
         } catch (error) {
           console.error('Land of Good Places: the castle interior failed to build, so she stays where she is', error);
-          this.refuseDoor();
+          this.refuseDoor(visitor);
           return;
         }
         midpoint();
       },
-      () => this.refuseDoor(),
+      () => this.refuseDoor(visitor),
       kind,
     );
   }
@@ -2256,8 +2548,8 @@ export class Building implements GameSystem {
    * (`checkDoorways`). The next try fetches afresh once `LazyPart`'s short
    * back-off has passed.
    */
-  private refuseDoor(): void {
-    this.doorRefused = true;
+  private refuseDoor(visitor: Visitor): void {
+    visitor.doorRefused = true;
     // Over the doorway she is standing in: the door's own band, not a second
     // idea of where the door is.
     const band = castleEntranceBand();
@@ -2288,13 +2580,12 @@ export class Building implements GameSystem {
     setRoofSlideService(null);
   }
 
-  private leaveInterior(): void {
-    const player = this.player;
-    if (!player) return;
-    this.exitToGarden();
+  private leaveInterior(visitor: Visitor | null = this.occupancy.first): void {
+    if (!visitor) return;
+    this.exitToGarden(visitor);
 
     const out = this.wayOut();
-    player.teleportTo(out.x, out.y, out.z, out.facing);
+    visitor.player.teleportTo(out.x, out.y, out.z, out.facing);
   }
 
   /** `/castle-door`: in the park at the front door, as if she had just walked out of it. */
@@ -2324,10 +2615,10 @@ export class Building implements GameSystem {
    * `then` runs once the iris is open again, so the first frame she is seen
    * on is the doormat (`LeavableBuilding.leaveNow`).
    */
-  leaveNow(then: () => void): boolean {
-    const player = this.player;
-    if (!player || player.riding || !this.inside || this.ride || this.spaces.isChanging) return false;
-    this.spaces.changeTo(() => this.leaveInterior(), undefined, then);
+  leaveNow(then: () => void, player?: Player): boolean {
+    const visitor = player ? this.occupancy.of(player) : this.occupancy.first;
+    if (!visitor || visitor.player.riding || !visitor.inside || this.slideFor === visitor || visitor.spaces.isChanging) return false;
+    visitor.spaces.changeTo(() => this.leaveInterior(visitor), undefined, then);
     return true;
   }
 
@@ -2338,9 +2629,12 @@ export class Building implements GameSystem {
    * anything added to "the player has left the interior" can't be added to
    * one path and silently miss the other, the way this pair once did.
    */
-  private exitToGarden(): void {
-    this.inside = false;
-    this.interiorRoot.visible = false;
+  private exitToGarden(visitor: Visitor | null = this.occupancy.first): void {
+    if (!visitor) return;
+    visitor.inside = false;
+    // Still drawn while the other child is in it, and on her floor only.
+    this.interiorRoot.visible = this.occupancy.any;
+    this.showOccupiedFloors();
   }
 
   /**
@@ -2357,16 +2651,33 @@ export class Building implements GameSystem {
   }
 
   /**
-   * **She has been taken somewhere else, behind an iris somebody else is
-   * running** — the "Next day" button, from inside the castle. The castle stops
-   * being where she is: its interior hidden, `inside` false, exactly as walking
-   * out would leave it. It does not teleport her or touch the play bounds; the
-   * space she was taken to owns both. A no-op if she was not in here.
+   * **She has been taken somewhere else, by something that is not the castle's
+   * own door.** The castle stops being where she is: its interior hidden,
+   * `inside` false, exactly as walking out would leave it. It does not teleport
+   * her or touch the play bounds; the space she was taken to owns both. A no-op
+   * if she was not in here. The checks move her between spaces this way
+   * (`check:exits`' `releaseEverywhere`, `check:castle-floors`); nothing in the
+   * game does.
    */
   releasePlayer(): void {
-    if (!this.inside) return;
-    this.inside = false;
-    this.interiorRoot.visible = false;
+    const first = this.occupancy.first;
+    if (first) this.release(first);
+  }
+
+  /** The same for a child who is not player one (`VisitorHost`): put beside player one, she is no longer in here. */
+  releaseVisitor(player: Player): void {
+    const visitor = this.occupancy.of(player);
+    if (visitor) this.release(visitor);
+  }
+
+  private release(visitor: Visitor): void {
+    if (this.grownUpWith === visitor) this.grownUpWith = null;
+    // Her place at the banquet is free again, and her dish cleared.
+    this.banquetSeats[visitor.index] = null;
+    this.feastDishes[visitor.index]?.removeFromParent();
+    this.feastDishes[visitor.index] = null;
+    if (!visitor.inside) return;
+    this.exitToGarden(visitor);
   }
 
   // ----------------------------------------------------- which floor shows
@@ -2383,15 +2694,34 @@ export class Building implements GameSystem {
    * skip. What is left is the two things that were never about the cutaway.
    */
   private updateVisibleFloor(player: Player): void {
+    // Every other child's floor, and whether any of them is under a ceiling.
+    const visitors = this.occupancy.all;
+    let othersRoofed = false;
+    let othersOnRoof = false;
+    for (let i = 1; i < visitors.length; i += 1) {
+      const visitor = visitors[i]!;
+      const floor = visitor.inside ? castleFloorAt(visitor.player.position.x, visitor.player.position.z) : null;
+      this.floors[i] = floor;
+      if (floor?.roofed) othersRoofed = true;
+      else if (floor) othersOnRoof = true;
+    }
+    // He comes with one child at a time: with two playing, one who has left the roof without riding has let him go.
+    const asked = this.grownUpWith;
+    if (asked && visitors.length > 1 && this.ride?.rider !== asked && this.slideFor !== asked && !(asked.inside && castleFloorAt(asked.player.position.x, asked.player.position.z)?.index === CASTLE_ROOF.index)) {
+      this.grownUpWith = null;
+    }
     if (!this.inside && !this.ride) {
-      this.floor = null;
-      this.interiorLighting.setActive(false);
-      this.grownUp.root.visible = false;
+      this.floors[0] = null;
+      this.roofLive = othersOnRoof;
+      this.interiorLighting.setActive(othersRoofed);
+      this.grownUp.root.visible = othersOnRoof;
       return;
     }
 
-    this.floor = castleFloorAt(player.position.x, player.position.z);
-    this.interiorLighting.setActive(this.playerInRoofedInterior);
+    this.floors[0] = castleFloorAt(player.position.x, player.position.z);
+    this.roofLive = othersOnRoof || this.floors[0]?.index === CASTLE_ROOF.index;
+    // The castle's own lights are on while any child is under one of its ceilings.
+    this.interiorLighting.setActive(this.playerInRoofedInterior || othersRoofed);
 
     // The grown-up belongs to the roof garden. He has to stay visible during
     // most rides, when the player is nowhere near a floor. The ginormous slide
@@ -2402,8 +2732,9 @@ export class Building implements GameSystem {
     // back on.
     this.grownUp.root.visible =
       this.ride !== null && this.ride.giant
-        ? this.grownUpComing
-        : this.ride !== null || this.floor === null || !this.floor.roofed;
+        ? // Riding with her, or waiting on the roof where a child who is not riding can see him.
+          this.grownUpComing || this.roofLive
+        : this.ride !== null || this.floor === null || !this.floor.roofed || othersOnRoof;
   }
 
   // ------------------------------------------------------------------ rides
@@ -2415,15 +2746,17 @@ export class Building implements GameSystem {
    * On the platform at the top of the slide's steps, and by its height: the
    * roof under the platform is somewhere she walks.
    */
-  private checkRideTriggers(player: Player): void {
-    if (!this.inside) return;
-    const floor = this.currentFloor();
+  private checkRideTriggers(visitor: Visitor): void {
+    // One child at a time: another on the platform waits, and goes when it is free.
+    if (!visitor.inside || this.slideFor) return;
+    const { player } = visitor;
+    const floor = castleFloorAt(player.position.x, player.position.z);
     if (floor?.index !== CASTLE_ROOF.index) return;
 
     const localX = player.position.x - floor.originX;
     const localZ = player.position.z - floor.originZ;
     if (onStepsPlatform(ROOF_SLIDE_STEPS, localX, localZ, player.position.y - BUILDING_BASE_Y)) {
-      this.startGiantSlide(player);
+      this.startGiantSlide(visitor);
     }
   }
 
@@ -2436,16 +2769,23 @@ export class Building implements GameSystem {
    * world becomes the garden, and it opens again with the chute already carrying
    * you out over the park. From a child's seat it is one continuous whoosh.
    */
-  private startGiantSlide(player: Player): void {
-    this.spaces.changeTo(() => {
-      this.exitToGarden();
+  private startGiantSlide(visitor: Visitor): void {
+    const { player } = visitor;
+    this.slideFor = visitor;
+    visitor.spaces.changeTo(() => {
+      this.exitToGarden(visitor);
 
       // The grown-up rides in the garden, so they have to be in the garden —
       // but only if they were actually invited. Reparenting unconditionally
       // here left an uninvited grown-up hanging in the sky beside the tower
       // for the whole descent, since `updateCutaway` used to show him
       // whenever any ride ran, invited or not.
-      if (this.grownUpComing) this.parkRoot.add(this.grownUp.root);
+      if (this.grownUpComing) {
+        this.parkRoot.add(this.grownUp.root);
+        // Off the roof, so not in anybody's way there: and never a solid in the chute ahead of her.
+        if (this.grownUpSolid) this.physics.removeSolid(this.grownUpSolid);
+        this.grownUpSolid = null;
+      }
 
       // The chute is in world coordinates now, so there is nothing to add back.
       this.ginormousSlide.pointAt(0, this.point);
@@ -2457,7 +2797,7 @@ export class Building implements GameSystem {
       // chute's heading as `.y` — `XYZ` folds any heading past 90° back into
       // ±90° once she is pitched. Put back in `finishRide`.
       player.group.rotation.order = 'YXZ';
-      this.startRide(this.ginormousSlide, true, player);
+      this.startRide(this.ginormousSlide, true, visitor);
       // At the top of the chute, **once the ride has her**: a placement onto a
       // ride is the ride's own pose, never a put-down (`Player.teleportTo`), and
       // the top of a slide is no floor to be put down on.
@@ -2492,7 +2832,7 @@ export class Building implements GameSystem {
       const ride = this.ride;
       if (ride) {
         this.boardGiantSlide(ride, player);
-        this.petParade?.ridePetsDownSlide(this.petSeat);
+        this.paradeOf(visitor)?.ridePetsDownSlide(this.petSeat);
       }
       this.rideView?.board();
       // Back to before the cut, so this ride opens on its plan's first shot
@@ -2502,13 +2842,76 @@ export class Building implements GameSystem {
       // **After the reset**, because `Game` answers this by asking
       // {@link rideCameraNow}, and a stale live shot would hand it the camera
       // the previous descent finished on.
-      this.onRideChange?.(true);
+      if (ride) this.showRide(ride, true);
     });
   }
 
-  private startRide(slide: SlideRide, giant: boolean, player: Player): void {
-    this.controls.cancelWalk();
-    this.ride = { slide, giant, distance: 0, behind: 0 };
+  /**
+   * **Her picture goes to the slide's camera, or back to her own.** With one
+   * player it is `Game`'s to do, as ever ({@link onRideChange}). With two it
+   * is her own part of the screen that the ride's camera claims
+   * (`ActorScreen.claimCamera`), so the other child's picture is left alone
+   * and she plays on. Which of the two a ride is, is settled as it starts.
+   */
+  private showRide(ride: ActiveRide, riding: boolean, inTheBalls?: boolean): void {
+    const actor = this.actorOf(ride.rider);
+    if (riding) ride.screen = this.players?.shared ? (actor?.screen ?? null) : null;
+    // The mouse is player one's: it looks round her ride and never another child's.
+    if (riding && this.rideView) this.rideView.mouse = (actor?.index ?? 0) === 0;
+    const { screen } = ride;
+    if (!screen) {
+      this.onRideChange?.(riding, inTheBalls);
+      return;
+    }
+    ride.letGo?.();
+    ride.letGo = null;
+    const camera = riding ? this.rideCameraNow : null;
+    if (camera) {
+      this.fitRideCamerasTo(screen);
+      ride.letGo = screen.claimCamera({ camera, vehicle: this.ginormousSlide });
+    } else {
+      // Her own camera again, on her where she got up.
+      actor?.camera?.snapToPlayer(ride.rider.player.position);
+      this.rideView?.resize(this.wholeWidth, this.wholeHeight);
+      this.slideShots.resize(this.wholeWidth, this.wholeHeight);
+      this.fittedWidth = this.fittedHeight = 0;
+    }
+  }
+
+  /** A cut between the ride's cameras, mid-ride: `Game`'s with one player, her own claim swapped with two. */
+  private cutRideTo(ride: ActiveRide, camera: PerspectiveCamera): void {
+    const { screen } = ride;
+    if (!screen) {
+      this.onRideCameraCut?.(camera);
+      return;
+    }
+    ride.letGo?.();
+    ride.letGo = screen.claimCamera({ camera, vehicle: this.ginormousSlide });
+  }
+
+  /** The window's size, as `Game` last gave it ({@link resizeRideCameras}). */
+  private wholeWidth = 1;
+  private wholeHeight = 1;
+  /** Her half's size the ride's cameras were last fitted to, with two players. */
+  private fittedWidth = 0;
+  private fittedHeight = 0;
+
+  /** The ride's cameras fitted to her own part of the screen: a half is not the window's shape. Nothing to do while it has not changed. */
+  private fitRideCamerasTo(screen: ActorScreen): void {
+    const pane = screen.overlay();
+    const width = pane.clientWidth;
+    const height = pane.clientHeight;
+    if (!(width > 0 && height > 0) || (width === this.fittedWidth && height === this.fittedHeight)) return;
+    this.fittedWidth = width;
+    this.fittedHeight = height;
+    this.rideView?.resize(width, height);
+    this.slideShots.resize(width, height);
+  }
+
+  private startRide(slide: SlideRide, giant: boolean, visitor: Visitor): void {
+    const { player } = visitor;
+    visitor.controls.cancelWalk();
+    this.ride = { slide, giant, rider: visitor, screen: null, letGo: null, distance: 0, behind: 0 };
     // **Both chase counters describe THIS descent, so this descent starts them
     // at zero.** Their docs said "this descent" while the fields were
     // cumulative for the `Building`'s whole lifetime, so a second ride in one
@@ -2550,8 +2953,7 @@ export class Building implements GameSystem {
       holding: 'a slide',
       letGo: () => {
         const ride = this.ride;
-        const player = this.player;
-        if (ride && player) this.finishRide(ride, player);
+        if (ride) this.finishRide(ride, ride.rider.player);
       },
       // Down any slide her companion rides the chute behind her, carried by
       // the ride itself (`ridePetsDownSlide`, #468) — the ginormous one and
@@ -2604,6 +3006,7 @@ export class Building implements GameSystem {
   private advanceRide(dt: number, player: Player): void {
     const ride = this.ride;
     if (!ride) return;
+    if (ride.screen) this.fitRideCamerasTo(ride.screen);
 
     // **Down the ginormous slide she goes as fast as she slides**: where the
     // physics step left her body (`SlideBody`). The little helter-skelter is
@@ -2851,7 +3254,7 @@ export class Building implements GameSystem {
     // `slide/petRiders.ts`; the parade owns the animals, and this file never
     // touches one.
     // Down a little slide too: her companion comes down behind her on every chute.
-    const riders = this.petParade?.ridePetsDownSlide(this.petSeat) ?? 0;
+    const riders = this.paradeOf(ride.rider)?.ridePetsDownSlide(this.petSeat) ?? 0;
     if (ride.giant) this.chaseCompanions = riders;
 
     if (ride.giant && this.grownUpComing) {
@@ -2978,7 +3381,8 @@ export class Building implements GameSystem {
     const camera = this.cameraForShot(shot);
     if (!camera || camera === this.liveRideCamera) return;
     this.liveRideCamera = camera;
-    this.onRideCameraCut?.(camera);
+    const ride = this.ride;
+    if (ride) this.cutRideTo(ride, camera);
   }
 
   /**
@@ -3104,19 +3508,18 @@ export class Building implements GameSystem {
       // down to her in the balls with no jump and nothing to catch up. Called
       // unconditionally: `callPetsOffSlide` is a no-op for anybody who never
       // boarded, so a ride taken with an empty backpack costs one call.
-      this.petParade?.callPetsOffSlide();
-      this.grownUpComing = false;
+      this.paradeOf(ride.rider)?.callPetsOffSlide();
+      if (this.grownUpWith === ride.rider) this.grownUpWith = null;
       // Back up onto the roof, to wait for the next one.
-      this.interiorRoot.add(this.grownUp.root);
       // All three, not `.x` alone: he was turned by a quaternion down the chute,
       // and zeroing one euler component of it leaves the other two as whatever
       // three.js decomposed — a lean he would keep standing on the roof.
       this.grownUp.root.rotation.set(0, 0, 0);
       this.placeGrownUp();
-      this.spaces.holdOff();
+      ride.rider.spaces.holdOff();
       this.slideShots.reset();
       this.liveRideCamera = null;
-      this.onRideChange?.(false, landed);
+      this.showRide(ride, false, landed);
     } else {
       player.endRide({
         x: worldPosition.x,
@@ -3127,6 +3530,7 @@ export class Building implements GameSystem {
       });
     }
     this.ride = null;
+    this.slideFor = null;
   }
 
     /**
@@ -3139,11 +3543,12 @@ export class Building implements GameSystem {
    * corridor walks her in and then passes this; pressing it while standing in
    * the doorway does not.
    */
-  useToilets(): void {
-    if (!this.inside || this.ride || this.spaces.isChanging) return;
-    const player = this.player;
-    if (!player || player.riding) return;
-    const floor = this.currentFloor();
+  useToilets(by?: Actor): void {
+    const visitor = this.visitorFor(by);
+    if (!visitor || !visitor.inside || this.slideFor === visitor || visitor.spaces.isChanging) return;
+    const { player } = visitor;
+    if (player.riding) return;
+    const floor = castleFloorAt(player.position.x, player.position.z);
     if (floor?.index !== TOILET_DECK) return;
     const localX = player.position.x - floor.originX;
     const localZ = player.position.z - floor.originZ;
@@ -3152,11 +3557,17 @@ export class Building implements GameSystem {
   }
 
   /** "Come with me!" / "never mind" — the grown-up follows, or stops. */
-  askGrownUp(): void {
-    if (!this.inside || this.ride || this.spaces.isChanging) return;
-    const player = this.player;
-    if (!player || player.riding) return;
-    this.grownUpComing = !this.grownUpComing;
+  askGrownUp(by?: Actor): void {
+    const visitor = this.visitorFor(by);
+    if (!visitor || !visitor.inside || this.ride || visitor.spaces.isChanging || visitor.player.riding) return;
+    // One child at a time: he has said yes to the other one.
+    if (this.grownUpWith === visitor) this.grownUpWith = null;
+    else if (this.grownUpWith === null) this.grownUpWith = visitor;
+  }
+
+  /** He has said yes to another child than the one asking: her chip says so and does nothing. */
+  private grownUpIsWithAnother(by?: Actor): boolean {
+    return this.grownUpWith !== null && this.grownUpWith !== this.visitorFor(by);
   }
 
   /**
@@ -3171,32 +3582,46 @@ export class Building implements GameSystem {
    * floor-local one can never be confused for each other.
    */
   private toiletOccupied(): boolean {
-    const player = this.player;
-    if (!player) return false;
-    const { x, z } = player.position;
-    const floor = castleFloorAt(x, z);
-    if (floor?.index !== TOILET_DECK) return false;
-    return this.toilets.occupies(x - floor.originX, z - floor.originZ);
+    // Whichever child: the roof leads anyone in, and shuts nobody in.
+    const visitors = this.occupancy.all;
+    for (let i = 0; i < visitors.length; i += 1) {
+      const { x, z } = visitors[i]!.player.position;
+      const floor = castleFloorAt(x, z);
+      if (floor?.index === TOILET_DECK && this.toilets.occupies(x - floor.originX, z - floor.originZ)) return true;
+    }
+    return false;
   }
 
+  /**
+   * **He stands on the roof garden**: in that floor's own group, on its
+   * paving, at the spot its planting is kept clear of (`dressing.ts`), as the
+   * trampoline is. He used to be put in `interiorRoot` at the old stacked
+   * roof's height, which since the floors became separate spaces is in the
+   * air over the mall, 600 m from the roof: nobody could reach him or see him
+   * (1 Jan 2027). His zone asks the same place (`interactZones.ts`).
+   */
   private placeGrownUp(): void {
-    this.grownUp.root.position.set(GROWN_UP_X, TOP_DECK * BUILDING_FLOOR_HEIGHT, GROWN_UP_Z);
+    (this.shell.floorGroups[CASTLE_ROOF.index] ?? this.interiorRoot).add(this.grownUp.root);
+    this.grownUp.root.position.set(GROWN_UP_X, 0, GROWN_UP_Z);
     this.grownUp.root.rotation.y = Math.PI * 0.75;
+    // Somebody a child can walk up to is solid, as he is drawn: while he stands here, and not while he rides.
+    this.grownUpSolid ??= this.physics.solid(this.grownUp.root, 'hull', 'the grown-up on the roof garden');
   }
 
   // -------------------------------------------------------------- machinery
 
-  private handleTrampoline(player: Player): void {
+  private handleTrampoline(visitor: Visitor): void {
+    const { player, index } = visitor;
     const onPad =
       this.trampoline.covers(player.position.x, player.position.z) &&
       Math.abs(player.position.y - this.trampoline.surfaceY) < 0.4;
 
-    if (onPad && (!this.wasOnPad || (this.wasAirborne && !player.isAirborne))) {
+    if (onPad && (!this.wasOnPad[index] || (this.wasAirborne[index] && !player.isAirborne))) {
       player.launch(this.trampoline.bounce());
     }
 
-    this.wasOnPad = onPad;
-    this.wasAirborne = player.isAirborne;
+    this.wasOnPad[index] = onPad;
+    this.wasAirborne[index] = player.isAirborne;
   }
 
 

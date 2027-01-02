@@ -1,23 +1,19 @@
-import { Color, Fog, PerspectiveCamera, Raycaster, Vector2, Vector3, type Camera, type Scene, type WebGLRenderer } from 'three';
+import { Fog, PerspectiveCamera, Vector3, type Camera, type Scene } from 'three';
 import { ShirtShot } from './world/shirtShot';
 import { OverlayPause } from './core/overlayPause';
 import { openDrawShirt } from './drawShirt/openDrawShirt';
 import { playerLook } from './world/FacePaintStall';
-import { foods } from './entities/food';
-import { doorwayTapTarget } from './entities/doorwayTap';
 import { DEG, lerp, smoothstep } from './core/mathUtils';
-import { FrameStrides } from './entities/frameStrides';
 import { TimeWarp } from './entities/timeWarp';
 import { substepsFor } from './physics/Physics';
 import { RideGlide } from './core/rideGlide';
 import { Engine } from './core/Engine';
 import { Loop, type LoopTick } from './core/Loop';
 import { IsoCamera } from './core/IsoCamera';
-import { Controls, InputSystem, PointerControls, type ControlOwner } from './core/input';
-import type { ScreenPoint } from './core/input/PointerControls';
+import { Controls, InputSystem, PointerControls, type ControlOwner, type PlayerControls } from './core/input';
 import { screens } from './core/input/Screens';
-import { inOverBattlement } from './world/building/roofCrossing';
 import { stopScreenLoop } from './core/input/screenLoop';
+import { machineDevices } from './core/input/devices/machineDevices';
 import { setHintDevice } from './ui/useKey';
 import { GAMEPAD_ACTION_BINDINGS, type InteractFreeAction } from './core/input/actions';
 import { isTouchDevice } from './core/device';
@@ -29,10 +25,11 @@ import {
   CAMERA_ZOOM_STEP,
   IRIS_CLOSE_SECONDS,
   PLAYER_RADIUS,
-  VIEWMODEL_LAYER,
 } from './core/constants';
 import type { FrameContext, GameSystem } from './core/types';
 import type { OpenStallView } from './world/StallView';
+import { stallScreen } from './game/stalls/stallScreen';
+import { Booths } from './game/stalls/booths';
 import { WEATHER_PART } from './world/weather/part';
 import { FoliageFade, Sky, TreeClimbing, World, skyViewFor, type WorldOptions } from './world';
 import { rainbowFlossAvailable } from './world/building/shops/catalogue';
@@ -47,6 +44,18 @@ import { arrivalOwnsTheSpawn } from './world/entrance/arrivalSpawn';
 import { ARRIVAL_BEATS, arrivalShot, isArrivalBeat } from './world/entrance/ArrivalSequence';
 import { Highlights } from './world/Highlights';
 import { Selection } from './world/Selection';
+import { EVERYTHING, playersChosen, type PlayerDevices } from './game/session/deviceSplit';
+import { secondProfile } from './game/setup/secondCharacter';
+import { alsoPlaying } from './entities/npc/namesPlaying';
+import { PlayerSession, type SessionFrame } from './game/session/PlayerSession';
+import { PlayerSessions } from './game/session/PlayerSessions';
+import { PointerViews } from './game/session/pointerViews';
+import { showRaces } from './game/session/raceScreens';
+import { RideScreens } from './game/session/RideScreens';
+import { controlsOptions, makeSecondPlayer, SECOND_SAVE_DELAY_MS, secondPlayerSave } from './game/session/secondPlayer';
+import { seatInPark, walksInPark } from './game/session/parkWalks';
+import { SessionActions } from './game/session/SessionActions';
+import { playerOne } from './state/profile';
 import { liftPressClaim } from './world/lift/liftPress';
 import { pickInteractZone, PRIMARY_ACTION, standYOf, type InteractZone } from './world/interact';
 import { companionThings, PetPrompt } from './world/PetPrompt';
@@ -73,8 +82,6 @@ import { DressUpScene, type DressingSpot } from './ui/DressUpScene';
 import { StepOut } from './ui/StepOut';
 import { FastForwardOverlay } from './ui/FastForward';
 import type { PrizeParadeItem } from './ui/DexPrize';
-import { parkInterests, type Interest } from './entities/parade/interests';
-import { terrainHeight } from './world/terrain';
 import { catalogueThing, compileQueuedIcons, iconWarmPending, queueIconWarm, queuePictureWarm, warmIcons } from './ui/thingIcon';
 import { PetMenu } from './ui/PetMenu';
 import { askWhich } from './ui/PictureChoice';
@@ -95,8 +102,7 @@ import { Shopping } from './Shopping';
 import { SaveSystem } from './SaveSystem';
 import { gameStore, selfieTaken, type SelfieBeing, type ClothesChoice } from './state';
 import { note, setProbe } from './core/blackBox';
-import { inkPassOf, renderInked } from './core/inkPass';
-import { shutIn } from './core/shutIn';
+import { renderInked } from './core/inkPass';
 import { showProblem } from './ui/ProblemScreen';
 import { PARK_SEED_ASKED } from './world/parkManifest';
 import { shopItem } from './world/building/shops/catalogue';
@@ -106,6 +112,7 @@ import { REPTILE_HOUSE_ORIGIN_X, REPTILE_HOUSE_ORIGIN_Z } from './world/reptileH
 import { CASTLE_FLOORS, CASTLE_ROOF } from './world/building/floors';
 import { SHIRT_STALL } from './world/building/layout';
 import { PetInvites, type InviteStage, type PetGuest } from './world/petInvite/invites';
+import { stageFloorsOf } from './world/petInvite/stageFloors';
 import { makeSessionUnsavable, type SavedPlace } from './state/save';
 import { libraryDenContains } from './world/library/layout';
 import { SPACE_GARDEN, spaceAt } from './world/spaces';
@@ -117,7 +124,20 @@ import type { PlanetariumPlace } from './world/planetarium/Planetarium';
 import { ARCADE_KEEB_STAND } from './world/arcade/layout';
 import type { PerfProbe } from './core/perfProbe';
 import { perfRequested, perfTools } from './core/perfTools';
-import { RevealHold, type ViewWarmup } from './core/viewWarmup';
+import { RevealHold } from './core/viewWarmup';
+import { ParkRender } from './game/render/ParkRender';
+import { PlayerMenus } from './game/menus/PlayerMenus';
+import { realPause } from './game/menus/realPause';
+import { SELFIE } from './selfie/selfieChunk';
+import { GameViews, viewsAsked } from './game/views/GameViews';
+import { Together } from './game/views/Together';
+import { PlayerHalves, resolveLabels } from './game/hud/PlayerHalves';
+import { newClickIntent, performClick, resolveClick, type ClickDeps } from './game/pointer/clickIntent';
+import { MouseCursor, playerBadge, setPointerBadge } from './game/pointer/cursors';
+import { HoverIntent } from './game/pointer/HoverIntent';
+import { parkClickDeps } from './game/pointer/parkClicks';
+import type { RenderHost } from './game/render/RenderHost';
+import { aloft } from './game/render/viewNotes';
 import { ShaderWarmup } from './boot/shaderWarmup';
 import { Arrivals } from './core/arrivals';
 import { atOnce, runSlices, type Slices } from './core/slices';
@@ -158,7 +178,6 @@ import { chunkPart } from './world/lazyChunks';
 import { chooseBridgeLevels } from './world/train/bridgeLod';
 import { chooseFarScenery } from './world/farScenery';
 import { playBoundsAt } from './world/spaceBounds';
-import { noteNpcViewCamera } from './entities/npc/simLod';
 import { buildingOccluder } from './world/buildingOccluder';
 import type { AnchorId } from './world/anchors';
 import { iconNameOr } from './core/icons';
@@ -183,8 +202,6 @@ const GLIDE_HOME_SECONDS = 1.2;
  * her own camera when she is done, seconds ({@link Game.openWardrobe}). A touch
  * longer than {@link GLIDE_HOME_SECONDS}: it is the moment, not a way home.
  */
-/** How fast a stick held right over slides the park past, in screen heights a second. */
-const PEEK_SCREENS_PER_SECOND = 0.9;
 const WARDROBE_SWEEP_SECONDS = 1.5;
 
 /**
@@ -216,8 +233,6 @@ const CRUISER_CLOSE_IN_BY = 0.6;
 const CRUISER_OUT_OF_HER_EYES_SECONDS = 1.2;
 /** Her model is not drawn while the moving view is this near her eyes, metres: it would be inside her head. */
 const CRUISER_HIDE_HER_WITHIN = 0.9;
-/** Under her parachute the haze is pushed all the way out from this high up, metres ({@link Game.aloft}). */
-const PARACHUTE_HAZE_HEIGHT = 20;
 
 /**
  * The hot air balloon's close shot as she gets in and out: half-width and
@@ -272,14 +287,6 @@ const REVEAL_PRESSES: readonly InteractFreeAction[] = Object.values(GAMEPAD_ACTI
 );
 
 /**
- * Metres round her that a cover's warm-up compiles whether or not this
- * frame's camera sees them (`core/viewWarmup.ts`'s `drawnBy`). Every room is
- * its own plate, hundreds of metres from the next, and none is wider than
- * this from wherever she can stand in it, so it is the room she is in.
- */
-const WARM_NEAR_RADIUS = 70;
-
-/**
  * Where a brand-new player starts: **the park edge, at the gate, where the cat
  * bus drops her off.**
  *
@@ -329,6 +336,12 @@ export interface GameOptions {
    * passes `false`: a ride deep link, or `/view`.
    */
   readonly arriveByBus?: boolean;
+  /**
+   * Two children: which of the machine's controls are whose, player one's
+   * first (`game/session/deviceSplit.ts`). Omitted for one player with
+   * everything, unless a developer's link says `players=2`.
+   */
+  readonly players?: readonly [PlayerDevices, PlayerDevices];
 }
 
 /** A ride she can take a selfie on, and what it has to do differently while she does. */
@@ -341,8 +354,6 @@ interface SelfieRide {
 
 const skyBehindHer = (show: NonNullable<SelfieRide['sky']>): Pick<import('./selfie/rideSeat').RideSeat, 'settled'> => ({ settled: (lens) => show.makeRoomFor(lens) });
 
-/** Her selfie camera (#1072), fetched the first time she takes one. */
-const SELFIE = chunkPart<typeof import('./selfie/Selfie')>('selfie', 'src/selfie/Selfie.ts', () => import('./selfie/Selfie'));
 
 const NO_ZONES: readonly InteractZone[] = [];
 
@@ -382,6 +393,7 @@ function* buildPark(engine: Engine, options: GameOptions): Slices<Park> {
   const worldOptions: WorldOptions = options.arriveByBus === undefined ? {} : { entrance: { arriveByBus: options.arriveByBus } };
   let building: Slices<void> | null = null;
   // The camera goes in too: NPC name labels are screen-space, so the crowd needs it.
+  alsoPlaying(playersChosen(options.players) ? [secondProfile(__APP_VERSION__)?.store.get().player.name] : []);
   const world = new World(engine.scene, sky, controls, camera, worldOptions, (work) => (building = work));
   if (building) yield* building as Slices<void>;
   yield;
@@ -441,8 +453,15 @@ export class Game {
   readonly routes = new RouteScheduler();
   readonly tapNavigator: TapNavigator;
   readonly pointer: PointerControls;
+  /** What a press on the park does, and what it would do (`game/pointer/clickIntent.ts`). */
+  private readonly clicks: ClickDeps;
+  private readonly clicked = newClickIntent();
+  /** The mouse's cursor and the spot a click would walk her to. */
+  readonly hoverIntent: HoverIntent;
   readonly screenControls: ScreenControls;
   readonly miniGames: MiniGameHost;
+  /** Each child's own curtain game, with two players (`game/stalls/booths.ts`). */
+  readonly booths: Booths;
   readonly shopping: Shopping;
   readonly treeClimbing: TreeClimbing;
   readonly foliageFade: FoliageFade;
@@ -459,12 +478,22 @@ export class Game {
   /** Her (all but the arm holding the remote) and her balloons, dissolved while she watches — made the first time it is wanted. */
   private tvWatchFade: WatchFade | null = null;
   readonly transitions: Transitions;
+  /** An iris is up over player one: the whole screen's, or her own half's (`PlayerSession.wipe`, two players only). */
+  private get wiping(): boolean { return this.transitions.wiping || this.sessions.first.wiping; }
   /**
    * The one owner of "may this frame draw yet?" while a cover is up — the
    * iris, or the boot's (`core/viewWarmup.ts`). Every frame's draw goes
    * through it.
    */
   readonly revealHold: RevealHold;
+  /** The screen's pictures of the park and where each goes (`game/views/`): one, until there are two players. */
+  readonly views: GameViews;
+  /** What the drawing asks of the game, and the drawing itself (`game/render/`). */
+  private readonly renderHost: RenderHost;
+  private readonly parkRender: ParkRender;
+  /** A second child's own menus and tools, and who paused (`game/menus/PlayerMenus.ts`). Null with one player. */
+  private readonly menus: PlayerMenus | null;
+  private readonly halves: PlayerHalves | null; // What each of two players has to herself on the screen; null with one.
   /**
    * **Every program the park can need, made behind a cover** — the one owner
    * of that (`boot/shaderWarmup.ts`). The bus ride drives it behind the bus
@@ -484,8 +513,6 @@ export class Game {
   private readonly petMenu: PetMenu;
   /** Who has her controls this frame — see {@link controlOwners}. */
   private readonly controls: Controls;
-  /** Where a selfie's flash and photo go. */
-  private readonly selfieHost: HTMLElement;
   /** Which of her companions the action button offers to put in her backpack. */
   private readonly petPrompt: PetPrompt;
   private readonly snowPrompt: SnowPrompt;
@@ -504,15 +531,18 @@ export class Game {
   private readonly fastForward: FastForwardOverlay;
   readonly parkMap: ParkMap;
   readonly saveSystem: SaveSystem;
+  /** Player two's own autosave, into her own slot: null with one player, and for a guest nobody chose a character for. */
+  private secondSave: SaveSystem | null = null;
 
   private readonly loop: Loop;
   private readonly systems: GameSystem[] = [];
   private readonly savedFeet = new Vector3();
-  /** Where a finger is held to steer her while the other holds the hop button (`PointerControls`). */
-  private steerPoint: ScreenPoint | null = null;
-  /** The last such, until a tick has had it: a quick tap comes and goes between two. */
-  private steerFresh: ScreenPoint | null = null;
-  private readonly frameContext: MutableFrameContext;
+  /** Player one's frame: the one every system is given (`PlayerSession.frame`). */
+  private readonly frameContext: SessionFrame;
+  /** The local players, player one first: her session is the members above (`game/session/`). */
+  readonly sessions: PlayerSessions;
+  /** Where each child's half of the screen is, for the pointer: null with one player, who has all of it. */
+  private readonly pointerViews: PointerViews | null;
   private started = false;
   /** Pictures made behind a cover so far. */
   private iconsMade = 0;
@@ -628,7 +658,12 @@ export class Game {
     this.engine = engine;
     const canvas = engine.canvas;
     this.camera = park.camera;
-    this.input = new InputSystem();
+    // Two children, if the start screen (`game/setup/chosenPlaySetup.ts`) or a
+    // developer's link says so, and which of the machine's controls are whose
+    // (`game/session/deviceSplit.ts`). The screens before the park and the
+    // game read the one set of hardware (`machineDevices`).
+    const devices = playersChosen(options.players);
+    this.input = new InputSystem({ devices: machineDevices, ...(devices ? controlsOptions(devices[0]!) : {}) });
     this.sky = park.sky;
     this.world = park.world;
     Object.assign(park.controls, this.interiorControls());
@@ -656,6 +691,9 @@ export class Game {
     this.perfStartPlace = options.startPlace?.space ?? null;
     this.player = new Player(this.world.physics, this.camera, spawn);
     this.engine.scene.add(this.player.group);
+    // Two ride the cat bus in together: said before she boards, so the seat
+    // beside her is the second child's from the start.
+    if (devices) this.world.entrance.arrival?.forTwo();
     // The building owns "how high is the ground?" from here on, so that its
     // decks, stairs and lift are all walkable.
     this.world.attachPlayer(this.player);
@@ -704,137 +742,55 @@ export class Game {
       this.player.teleportTo(spawn.x, this.player.position.y, spawn.z, DEFAULT_SPAWN_FACING);
     }
 
-    // Whatever flower is currently worn in the hair (see `world/Flowers.ts` /
-    // `entities/WornFlower.ts`). A store subscriber like `CarriedItem`, so it
-    // needs nothing from the rest of this constructor beyond the anchor.
-    //
-    // The anchor is a closure, not the `Group` itself — `WornFlower` (and
-    // every other system below built the same way) reads `player.model.X`
-    // fresh every time it draws, rather than caching a copy of it, so the
-    // wardrobe rebuilding `player.model` in place (`applyClothes`)
-    // never leaves any of them pointing at an anchor that got disposed out
-    // from under them. See `WornHat.ts`'s own doc comment on the same field.
-    this.wornFlower = new WornFlower(() => this.player.model.hairAnchor);
-    this.addSystem(this.wornFlower);
-
-    // The hat chosen (or granted free) in the character creator — see
-    // `entities/WornHat.ts`. Same store-subscriber shape as `wornFlower`
-    // above, parented to the head instead of the hairline. `hairHidesHat`
-    // is what lets `WornHat` decline to draw a hat that Mohican's crest
-    // cannot share the head with, without touching `wornHatUid` itself.
-    this.wornHat = new WornHat(
-      () => this.player.model,
-      (worn) => this.player.model.setHatWorn(worn),
-    );
-    this.addSystem(this.wornHat);
-    // So the name label can size itself off whatever hat is actually worn —
-    // see `Player.labelTopHeight`.
-    this.player.wornHat = this.wornHat;
-
-    // The jet pack, if one has been bought — see `entities/WornJetpack.ts`.
-    // Third of the three worn slots, and the same store-subscriber shape as the
-    // two above; its `onWornChange` puts her own backpack away, because you
-    // cannot strap two things to one back.
-    this.wornJetpack = new WornJetpack(() => this.player.model.jetpackAnchor, (worn) =>
-      this.player.model.setJetpackWorn(worn),
-    );
-    this.addSystem(this.wornJetpack);
-    // So the flight in `Player.update` can ask whether there is actually a pack
-    // on her back — the same object the HUD's fly button asks, so a button that
-    // is there and a flight that is allowed are one fact rather than two.
-    this.player.wornJetpack = this.wornJetpack;
-
-    // The keychain dangling off her bag, if one has been collected — see
-    // `entities/WornKeychain.ts`. Fourth worn slot, same store-subscriber
-    // shape. No `onWornChange`: a keyring displaces nothing, so unlike the jet
-    // pack it has nothing to ask the model to put away.
-    this.wornKeychain = new WornKeychain(this.player.model.keychainAnchor);
-    this.addSystem(this.wornKeychain);
-
-    // The parade of cute things. Built here, before the tap handler, because a
-    // tap has to be offered to the parade first — pressing your bunny means
+    // The map a tapped walk is routed on (ORDER-OF-WORK 1.0): it bakes the
+    // finished park, and does no work until the first walk asks for a route.
+    // Her own lattice, from its one owner, which `check:hotel` builds too.
+    this.navGrid = playerNavGrid(this.world);
+    // Player one's session: what she wears and holds, her line and her tapped
+    // walks (`game/session/PlayerSession.ts`), under the names they always had.
+    const session = new PlayerSession({
+      index: 0,
+      profile: playerOne,
+      devices: devices?.[0] ?? EVERYTHING,
+      input: this.input,
+      camera: this.camera,
+      player: this.player,
+      physics: this.world.physics,
+      scene: this.engine.scene,
+      navGrid: this.navGrid,
+      routes: this.routes,
+      // What a tap may land on is what the castle's cutaway leaves visible —
+      // one owner: the same `currentDeck` that drives the floor fade.
+      visibleCeiling: () => this.world.building.visibleSurfaceCeiling,
+    });
+    this.sessions = new PlayerSessions(session);
+    this.wornFlower = session.wornFlower;
+    this.wornHat = session.wornHat;
+    this.wornJetpack = session.wornJetpack;
+    this.wornKeychain = session.wornKeychain;
+    this.parade = session.parade;
+    this.heldBalloons = session.heldBalloons;
+    this.tapNavigator = session.tapNavigator;
+    for (const system of session.systems) this.addSystem(system);
+    // A tap has to be offered to the parade first — pressing your bunny means
     // "back on the shelf, please", not "walk to where the bunny is standing".
-    // It follows the player's breadcrumb trail, so it must also be constructed
-    // after `attachPlayer` installed the building's ground sampler.
-    this.parade = new Parade(this.player, this.world, this.camera);
-    this.engine.scene.add(this.parade.group);
     this.petPrompt = new PetPrompt({ player: this.player, parade: this.parade });
     this.snowPrompt = new SnowPrompt(this.player, this.world.snowballs);
-    this.addSystem(this.parade);
     // Introduced to the park in one call: the hotel's beds, the castle's
     // banquet and slide, the train that stops for her line and the ferris
     // gondola that seats her companion — see `World.attachParade`. One-way,
     // every one of them: the parade owns its animals' bodies the whole way.
     this.world.attachParade(this.parade);
-
-    // Every balloon the player owns and has out with her, on its string — see
-    // `entities/HeldBalloon.ts` for why it is not one of the systems, and `entities/parade/Parade.ts`
-    // for the other half of the fix (balloons no longer join the walking
-    // line). Built after the parade for no reason but reading order; the two
-    // do not interact.
-    this.heldBalloons = new HeldBalloons(this.player, this.world.physics);
-    this.engine.scene.add(this.heldBalloons.group);
-
-    // The map a tapped walk is routed on (ORDER-OF-WORK 1.0). Built here, after
-    // `World`, because it bakes the *finished* park — everything solid is
-    // built by the time World's constructor returns. It does no work at all
-    // until the first walk asks for a route. Her own lattice — the physics
-    // world, read for her body, and the declared stairs — from its one owner,
-    // which `check:hotel` builds too.
-    this.navGrid = playerNavGrid(this.world);
     // Her lattice is kept laid over the space she is in, ahead of anything
     // asked of it — behind the cat bus first, then on entering each space.
     this.routes.keepWarm(this.navGrid);
     this.world.npcs.useRouteScheduler(this.routes);
-
-    // And the same map, handed to the parade — issues #602 and #605, the pets
-    // that walked through the bedroom wall to get to bed and warped back
-    // through it on the way out. **The same instance, not a second grid**: a
-    // companion-sized one was written for #602 and deleted with the timings
-    // in `petRoute.ts`, because the walker is not what a lattice costs and a
-    // second lattice charges the first nap another second of blocked main
-    // thread (#607).
-    this.parade.setNavGrid(this.navGrid, this.routes);
-
-    // Tap-to-move. Built after the world so it can ask the building where its
-    // tap targets are, and after the player so it can borrow the ground sampler
-    // the building installed. `treeClimbing` is constructed further down (it
-    // needs the HUD), but this closure only reads it once play starts, by
-    // which point construction has finished.
-    this.tapNavigator = new TapNavigator(
-      this.player,
-      this.camera,
-      this.input,
-      this.navGrid,
-      // What a tap may land on is what the castle's cutaway leaves visible —
-      // one owner: the same `currentDeck` that drives the floor fade.
-      () => this.world.building.visibleSurfaceCeiling,
-      this.routes,
-    );
-    this.engine.scene.add(this.tapNavigator.group);
-    // A tap in an interior's way out walks her on through it (QA on #743).
-    this.tapNavigator.throughDoorway = (x, y, z) => doorwayTapTarget(this.world.doorwayExits, x, y, z);
-    // Her line keeps out of where she is about to walk (Jim, 21 Dec 2026:
-    // *"they should actively move out of the player's way"*): her tap route,
-    // when she is walking one, is the way it looks along. And it never gets
-    // out of her way onto, or potters to, a spot she must be able to stand
-    // on: an interact zone's own stand spot (a door, a ride, a seat), or an
-    // interior's doorway.
-    this.parade.watchWayAhead((out, reach) => this.tapNavigator.wayAhead(out, reach));
-    this.parade.keepStandSpotsClear((x, z, radius) => {
-      const y = this.player.position.y;
-      if (doorwayTapTarget(this.world.doorwayExits, x, y, z)) return true;
-      // A flower she could pick is stood at anywhere round it: a pet sniffing it is in nobody's place. Nor is one she is facing.
-      return this.currentZones().some((zone) => !zone.id.startsWith('flower:') && !zone.id.startsWith('pet:') && Math.hypot(zone.standX - x, zone.standZ - z) < radius + PLAYER_RADIUS);
-    });
-    // And what there is for them to go and look at (Jim, 25 Dec 2026): what
-    // the park already knows is there.
-    const known = new Map<string, Interest>();
-    this.parade.lookOutFor((x, z, reach, out) => parkInterests(this.world, this.currentZones(), terrainHeight, known, x, z, reach, out));
+    // Her place in the park's list of players: what is done for her is done with her controls, store and screen.
+    seatInPark(session, this.world, uiRoot, (...wipe) => this.transitions.irisWipe(...wipe));
+    // What her tapped walks and her line know of the park (`game/session/parkWalks.ts`).
+    walksInPark(session, this.world, () => this.currentZones());
     // Up to a ride's deck, or down from one, by its lift where that is her way
     // rather than the stairs (`world/lift/RideLifts.ts`).
-    const roofScratch = new Vector3();
-    this.tapNavigator.ontoRoof = (at) => inOverBattlement(at, roofScratch);
     this.tapNavigator.byLift = (x, y, z) => this.world.rideLifts.byLift(x, y, z);
     this.world.rideLifts.walker = {
       walkTo: (x, y, z) => this.tapNavigator.navigateTo(x, y, z),
@@ -857,18 +813,14 @@ export class Game {
         return this.tapNavigator.walkFor([{ x, y, z }], () => done(), true);
       },
       stopWalk: () => this.tapNavigator.cancel(),
-      keepOff: (floor) => {
-        this.parade.keepOffStage(floor);
-        this.world.npcs.keepOffStage(floor);
-        for (const wild of this.world.wildPets) wild.keepOffStage(floor);
-      },
+      keepOff: (floor) => stageFloorsOf(this.world).keep(0, floor),
       cameraTaken: () => {
         const { exhibitCamera } = this.world.reptileHouse;
         exhibitCamera.cancel();
         return exhibitCamera.active;
       },
-      clear: () => this.parade.stageClear && this.world.npcs.stageClear && this.world.wildPets.every((wild) => wild.stageClear),
-      people: () => this.world.npcs.standingStill(),
+      clear: () => stageFloorsOf(this.world).clear,
+      people: () => stageFloorsOf(this.world).round(this.player),
       ignore: comesAndGoes,
       welcome: (uid, at, facing) => this.parade.welcome(uid, at, facing),
       save: () => this.saveSystem.flush(),
@@ -898,7 +850,7 @@ export class Game {
           return this.tapNavigator.isNavigating ? 'on' : 'done';
         },
         hop: () => this.input.hopForNavigation(),
-        covered: () => this.revealHold.holding || this.transitions.wiping,
+        covered: () => this.revealHold.holding || this.wiping,
       });
     }
     this.shirtShot = new ShirtShot({
@@ -915,85 +867,31 @@ export class Game {
       return pet ? pet.root.position : null;
     };
 
+    this.clicks = parkClickDeps({
+      world: this.world,
+      player: this.player,
+      camera: this.camera,
+      input: this.input,
+      parade: this.parade,
+      tapNavigator: this.tapNavigator,
+      treeClimbing: () => this.treeClimbing,
+      selection: () => this.selection,
+      tvWatch: () => this.tvWatch,
+      view: () => this.view,
+      ownView: () => this.ownView !== null,
+      ignored: () => this.pressesIgnored(),
+    });
+    // Whose half of a shared screen a finger is in (`game/session/pointerViews.ts`). `?views=2` has two pictures too.
+    const pointerViews = devices || viewsAsked() === 2 ? new PointerViews(canvas, () => this.views, (owner) => this.sessions.fingersOf(owner)) : null;
+    this.pointerViews = pointerViews;
     this.pointer = new PointerControls(canvas, {
+      ...(pointerViews?.options ?? {}),
+      // What a press does is `game/pointer/clickIntent.ts`'s to say and to do:
+      // the cursor asks it the same question beforehand (`HoverIntent`).
       onTap: (point) => {
-        // A nap ends on her own say-so now, not a timer (issue #279's
-        // follow-up, Jim 24 Aug 2026: *"make them stay in the bed until the
-        // player gets them out … tapping anywhere, clicking anywhere … wakes
-        // them"*). Checked first, the same way the tree's "tap anywhere means
-        // come down" already is below: whatever else the tap might have hit —
-        // a prop to select, a pet to call over, a spot to walk to — is not
-        // what she asked for while she is asleep, so none of it runs.
-        // `Hotel.wakeNap` is a no-op when nobody is actually napping, so this
-        // costs nothing the rest of the time.
-        if (this.world.hotel.isNapping) {
-          this.world.hotel.wakeNap();
-          return;
-        }
-        // A baby snake's close-up: a tap anywhere skips it.
-        if (this.world.reptileHouse.babyCloseup.active) {
-          this.world.reptileHouse.babyCloseup.skip();
-          return;
-        }
-        // Up a tree, a tap anywhere means "come down" — it is not a place to
-        // walk to, and the character cannot walk while riding the climb
-        // anyway (see `Player.riding`).
-        if (this.treeClimbing.playerClimbing) {
-          this.treeClimbing.requestDescend();
-          return;
-        }
-        // On the tortoise, likewise: a tap anywhere means "hop off" (Jim,
-        // 2 October 2026 — jumping or trying to walk anywhere gets her off).
-        if (this.world.reptileHouse.playerOnTortoise) {
-          this.world.reptileHouse.dismountTortoise();
-          return;
-        }
-        // On a story cushion in the Library, the same (#718): a tap anywhere
-        // gets her up — the nap's rule, and the 'Get up' chip says it too.
-        if (this.world.library.playerIsSeated) {
-          this.world.library.standUp();
-          return;
-        }
-        // On the telly sofa, a tap is for the remote in her hand: on one of
-        // its buttons, it presses it; anywhere else it does nothing — its red
-        // button, a step or a hop gets her up, and a tap on the picture should
-        // not throw her off the sofa.
-        if (this.tvWatch) {
-          this.tvWatch.tap(point.ndcX, point.ndcY);
-          return;
-        }
-        // Floating down under a parachute, a tap on the park is where to
-        // steer for — a phone's way of steering, as the stick and the keys are.
-        if (this.world.balloon?.parachuting) {
-          this.parachuteTap.set(point.ndcX, point.ndcY);
-          this.parachuteRay.setFromCamera(this.parachuteTap, this.view);
-          if (this.tapNavigator.pick(this.parachuteRay.ray, this.parachuteAim)) this.world.balloon.steerParachuteTo(this.parachuteAim.x, this.parachuteAim.z);
-          return;
-        }
-        // A click of a mouse does what the mouse is on: she has seen it lit and named.
-        if (point.mouse && this.selection.handleClick(point.ndcX, point.ndcY)) {
-          this.input.takePointerPress();
-          return;
-        }
-        if (this.parade.handleTap(point)) {
-          if (!this.ownView) this.input.takePointerPress(); // a ride's view shows none of these
-          return;
-        }
-        // GAME_DESIGN.md's SELECTION RULE, step 1: a tap that lands on a thing
-        // *selects* it and goes no further. Selection is free — it costs no
-        // walk — and that is exactly what makes a distant thing take two taps
-        // and stops a child doing anything by accident. A tap that hits nothing
-        // falls through to the walk, unchanged since the day it was written.
-        if (!point.mouse && this.selection.handleTap(point.ndcX, point.ndcY)) {
-          this.tapNavigator.aimAt(point); // and where to fly to, if she does
-          if (!this.ownView) this.input.takePointerPress(); // a ride's view shows none of these
-          return;
-        }
-        // A tap on the slide on the castle's roof walks her up its steps to it:
-        // the chute itself runs out past the battlement, where no tap can land.
-        const slideTop = this.world.building.slideTopTapped(point.ndcX, point.ndcY, this.camera.camera);
-        if (slideTop) this.tapNavigator.navigateTo(slideTop.x, slideTop.y, slideTop.z);
-        else this.tapNavigator.handleTap(point);
+        // Another child's tap is her own walk.
+        if (this.sessions.takesTap(point)) return;
+        performClick(this.clicks, point, resolveClick(this.clicks, point, false, this.clicked));
       },
       // Pinching is the touch equivalent of the +/- keys, expressed in the same
       // units, so it lands in the camera's existing clamped zoom target.
@@ -1023,9 +921,9 @@ export class Game {
       // the park. So `ignores` below drops every pointer that comes down on the
       // map before it is tracked, rather than this refusing every pinch while
       // the map is open.
-      onPinch: (delta) => {
+      onPinch: (delta, owner) => {
         if (this.ownView || this.miniGames.hidesPark) return;
-        this.camera.nudgeZoom(delta * CAMERA_ZOOM_STEP * 6);
+        this.sessions.at(owner)?.camera.nudgeZoom(delta * CAMERA_ZOOM_STEP * 6);
       },
       // The wheel is the mouse equivalent of pinch (issue #242): same call,
       // same clamp, same damping — `nudgeZoom` is the one and only owner of
@@ -1049,11 +947,13 @@ export class Game {
       },
       // One finger holds the fly button and the other says where to (Jim plays on
       // his phone): `tick` steers her there for as long as it is down.
-      onSteer: (point) => {
-        this.steerPoint = point;
-        if (point) this.steerFresh = point;
+      onSteer: (point, owner) => {
+        const session = this.sessions.at(owner);
+        if (!session) return;
+        session.steerPoint = point;
+        if (point) session.steerFresh = point;
       },
-      holds: (target) => this.screenControls.isHeldButton(target),
+      holds: (target) => this.halves?.holds(target) ?? this.screenControls.isHeldButton(target),
       // Drag to look around the park (#419). Jim, 31 Aug 2026: *"while in
       // normal gameplay (walking around) dragging the screen with the mouse or
       // a finger should pan the camera to look around the park. Then, after
@@ -1063,29 +963,33 @@ export class Game {
       // off the very flag that stopped the same gesture becoming a tap, which
       // is `tapGesture.ts`'s one definition. All this closure owns is when a
       // drag is *allowed*, and the camera owns how far it may go.
-      onLookDrag: (dx, dy) => {
-        if (this.lookAroundBlocked()) return;
-        this.camera.lookByPixels(dx, dy);
+      onLookDrag: (dx, dy, owner) => {
+        if (owner !== 0) this.sessions.at(owner)?.camera.lookByPixels(dx, dy);
+        else if (!this.lookAroundBlocked()) this.camera.lookByPixels(dx, dy);
       },
       // The mouse half of the HIGHLIGHT RULE. Mouse-only, and `Selection` does
       // the picking on the next frame rather than here, so a mouse waggled
       // about cannot cost more than one ray a frame. `selection` is built
       // further down; the closure only runs once play has started.
       onHover: (point, onto) => {
-        if (point && !mouseLook.looking) this.selection.setCursor(point.ndcX, point.ndcY);
+        // Over another player's picture (past the edge of her own) she points at nothing of hers.
+        const hers = point !== null && Math.abs(point.ndcX) <= 1 && Math.abs(point.ndcY) <= 1;
+        if (hers && !mouseLook.looking) this.selection.setCursor(point.ndcX, point.ndcY);
         else if (this.actionChips.holds(onto)) this.selection.holdCursor();
         else this.selection.clearCursor();
+        // The cursor that says what a click there would do, and the spot she would walk to.
+        this.hoverIntent.hover(mouseLook.looking ? null : point);
         // And the telly remote's buttons, sat watching: they light up under it.
-        this.tvWatch?.hover(point);
+        (this.tvWatch ?? this.world.hotel.tvWatchOf(this.player))?.hover(point);
       },
       // While the map is open, pressing either half of the screen hands it the
       // controls. The closure only runs once play has started, as below.
-      onPress: (target) => this.parkMap.pressedOn(target),
+      onPress: (target) => (this.parkMap.pressedOn(target), this.menus?.pressedOn(target)),
       // The map's own pan and pinch are the map's: see `onPinch` above.
       // `parkMap` is built further down; the closure only runs once play has
       // started.
       // While the mouse looks round, it points at nothing.
-      ignores: (target) => mouseLook.looking || this.parkMap.holds(target) || this.invites.active || this.selfie !== null,
+      ignores: (target) => this.parkMap.holds(target) || this.menus?.holds(target) === true || this.pressesIgnored(),
     });
 
     // The HUD clears the overlay when it is built, so everything else that puts
@@ -1186,35 +1090,8 @@ export class Game {
     this.hud.mountSelfiePill(() => this.takeSelfie());
     this.hud.mountPetMenu(this.petMenu.root);
     this.controls = new Controls(this.controlOwners());
-    // A stall is things in the world, not buttons: a direction chooses the
-    // next one that way, as a tap on it does, and the use button its chip.
-    screens.add({
-      name: 'stall',
-      root: uiRoot,
-      isOpen: () => this.world.stallView !== null,
-      back: () => this.world.stallView?.close(),
-      move: (dx, dy) => {
-        if (!this.world.stallView?.hurry()) this.selection.step(dx, dy);
-      },
-      press: () => {
-        if (this.world.stallView?.hurry()) return;
-        if (this.selection.selected) this.selection.handleInteractPress();
-        else this.selection.step(0, 0);
-      },
-      second: () => {
-        const stall = this.world.stallView;
-        if (!stall || stall.hurry()) return;
-        const zone = stall.zoneOfPadX();
-        if (zone) this.selection.use(zone);
-        else this.selection.handleOtherChipPress(1);
-      },
-      keys: () => this.world.stallView?.claimedKeys ?? null,
-      key: (code) => {
-        const zone = this.world.stallView?.zoneOfKey(code);
-        if (zone) this.selection.use(zone);
-      },
-    });
-    this.selfieHost = uiRoot;
+    // A stall she is looking into, as her controls find it (`game/stalls/stallScreen.ts`).
+    screens.add(stallScreen(uiRoot, () => this.world.stallView, () => this.selection));
     this.screenControls = new ScreenControls(uiRoot, this.input);
     // A DOM layer of its own for the ferris wheel's HUD, so `RideHud` — written
     // for a mini-game's overlay — can be reused unchanged. Hidden except during
@@ -1270,7 +1147,7 @@ export class Game {
     // where the player's position for this frame has just been settled.
     // A collect's reveal opens the Cute-o-dex over an open shop; while it is
     // up the shop leaves the keys alone, and is there again when it closes.
-    this.shopping = new Shopping(uiRoot, this.player, this.world, invite);
+    this.shopping = new Shopping(uiRoot, this.player, this.world, invite, this.sessions);
     this.addSystem(this.shopping);
 
     // Tree climbing (family design feedback: NPCs — and the player — climb
@@ -1453,8 +1330,20 @@ export class Game {
       choosing: () => this.world.stallView !== null,
       pointedAtOnly: () => this.petPrompt.pointedAt(),
       hides: ({ origin, direction }, reach, thing) => this.world.physics.hides(origin, direction, reach, thing),
+      by: () => this.world.players.first,
     });
     this.addSystem(this.selection);
+    this.sessions.first.selection = this.selection;
+    // After the selection, whose pick of this frame it reads.
+    this.hoverIntent = new HoverIntent({
+      clicks: this.clicks,
+      cursor: new MouseCursor(canvas),
+      idle: () => this.selection.pointerIdle,
+      steering: () => this.input.manualMoveActive,
+      view: () => this.camera.camera,
+    });
+    this.engine.scene.add(this.hoverIntent.group);
+    this.addSystem(this.hoverIntent);
 
     // GitHub issue #122: **a single E press routes to the zone the selection
     // currently shows.** Registered immediately after `Selection` so the pick it
@@ -1468,6 +1357,8 @@ export class Game {
       new InteractRouter(
         [
           { name: 'urgentScreen', active: () => screens.urgentOpen, run: () => screens.press() },
+          // A panel that took her buttons by her own screen (`ActorScreen.takeControls`).
+          { name: 'ownPanel', active: () => this.sessions.first.screen.controlsTaken, run: () => this.sessions.first.screen.panel?.press?.(), second: () => this.sessions.first.screen.panel?.second?.() },
           {
             // The welcome panel is over everything, including itself.
             name: 'whatsNew',
@@ -1570,6 +1461,7 @@ export class Game {
       () => this.player.riding,
       this.player,
       this.hud.menuRow,
+      () => this.sessions.first.hint,
     );
     this.addSystem(this.actionChips);
     // The chips are the call to action, one label among the park's labels —
@@ -1595,21 +1487,78 @@ export class Game {
       // In the air, the spot she will come down on: a save is somewhere to stand.
       position: () => this.player.feetSurfaceAt(this.savedFeet),
       facing: () => this.player.facing,
-      canSave: () => !this.miniGames.active && !this.transitions.wiping && !this.player.riding,
+      canSave: () => !this.miniGames.active && !this.wiping && !this.player.riding,
     });
 
-    this.frameContext = {
-      dt: 0,
-      timeScale: 1,
-      elapsed: 0,
-      frame: 0,
-      input: this.input,
-      playerPosition: this.player.position,
-      cameraForward: this.camera.forward,
+    this.frameContext = session.frame;
+
+    // How a frame is drawn, and what it asks of the game to do it
+    // (`game/render/`). The getters are asked each frame: each answer changes
+    // as a ride takes the view, a selfie begins or the culler arrives.
+    this.views = new GameViews(this.engine, this.camera, () => this.ownView ?? this.sessions.pictureOf(0));
+    session.view = this.views.at(0);
+    this.addSystem(this.rideScreens);
+    // The mouse is always player one's: with two players its cursor says so.
+    setPointerBadge(devices ? playerBadge(0) : null);
+    if (devices) {
+      // A second child on foot beside her, with her own half of the screen.
+      const hers = secondProfile(__APP_VERSION__);
+      const second = makeSecondPlayer({
+        first: session,
+        devices: devices[1]!,
+        physics: this.world.physics,
+        scene: this.engine.scene,
+        navGrid: this.navGrid,
+        routes: this.routes,
+        visibleCeiling: () => this.world.building.visibleSurfaceCeiling,
+        attach: (player, doors) => this.world.attachVisitor(player, doors),
+        // The character she chose on "Who's playing?", from her own slot (`game/setup/secondCharacter.ts`).
+        ...(hers ? { profile: hers } : {}),
+      });
+      if (hers) this.secondSave = secondPlayerSave(second, () => !this.miniGames.active && !this.wiping);
+      this.sessions.join(second, this.world);
+      second.view = this.views.addPlayer(second.camera, () => this.sessions.pictureOf(1));
+      // Her place in the park's list, and what is hers to select and press (`SessionActions.ts`).
+      const lens = (one: PlayerSession): PerspectiveCamera => (this.views.split ? (one.view?.camera ?? one.camera.camera) : this.view);
+      SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
+      walksInPark(second, this.world, () => this.currentZones());
+    }
+    this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice(), paused: () => gameStore.get().paused, goingIn: () => this.doorShot === 'in', setPaused: (paused) => paused !== gameStore.get().paused && realPause.toggle(0), controls: this.screenControls });
+    this.renderHost = {
+      engine: this.engine,
+      world: this.world,
+      sky: this.sky,
+      camera: this.camera,
+      miniGames: this.miniGames,
+      booths: this.booths,
+      bookReader: this.bookReader,
+      parkWarmup: this.parkWarmup,
+      revealHold: this.revealHold,
+      player: this.player,
+      views: this.views,
+      view: () => this.view,
+      rideView: () => this.cameraOverride,
+      photoView: () => this.picturing ?? this.selfie?.view ?? null,
+      pictureTall: () => (this.picturing ? this.parkRender.pictureTall : null),
+      between: () => this.selfie?.between ?? null,
+      betweenOf: (i) => (i === 0 ? (this.selfie?.between ?? null) : (this.menus?.betweenOf(i) ?? null)),
+      covered: () => this.shirtDrawing !== null,
+      itemCull: () => this.itemCull,
+      spaceOf: (i) => (this.sessions.at(i) ?? this.sessions.first).space,
+      positionOf: (i) => (this.sessions.at(i) ?? this.sessions.first).position,
+      // Asked only as a cover's warm-up begins, never in a frame she sees.
+      travelling: () => [this.player.group, this.parade.group, this.heldBalloons.group, this.highlights.group, this.foliageFade.group, this.tapNavigator.markerRoot, ...this.sessions.othersDrawn()],
+      tvFade: () => this.watchFade().variant(),
     };
+    this.parkRender = new ParkRender(this.renderHost);
+    this.halves = this.sessions.shared ? new PlayerHalves(this, uiRoot) : null;
+    this.together = this.sessions.shared ? new Together(this.sessions, this.views, this.engine, uiRoot) : null;
+    this.menus = this.halves ? new PlayerMenus(this, { page: uiRoot, picture: (...how) => this.parkRender.picture(...how), hudOf: (i) => this.halves?.hudOf(i) ?? null }) : null;
 
     this.engine.onResize((width, height) => {
-      this.camera.resize(width, height);
+      // Her follow camera is fitted to her picture, which is the whole canvas unless it is shared.
+      this.views.resize();
+      this.pointerViews?.measure();
       this.world.train.rideView?.resize(width, height);
       this.world.coaster.rideView?.resize(width, height);
       this.world.railRace.rideView?.resize(width, height);
@@ -1628,7 +1577,7 @@ export class Game {
       // time the map opens or shuts beside her (16 Dec 2026) or the phone
       // turns. Not while a cover is held over a view still warming: none of
       // the canvas shows then, and the hold owns which frames draw.
-      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.drawBetweenBands(this.noteView());
+      if (this.started && !this.revealHold.holding && !this.miniGames.hidesPark) this.parkRender.redraw();
     });
     this.world.train.rideView?.resize(window.innerWidth, window.innerHeight);
     this.world.balloon?.resize(window.innerWidth, window.innerHeight);
@@ -1684,8 +1633,7 @@ export class Game {
       }
       this.sweepView(null, 'from', RIDE_SWEEP_SECONDS);
     };
-    this.world.train.onRideChange = (riding) =>
-      rideSweep(riding ? (this.world.train.rideView?.camera ?? null) : null);
+    this.world.train.onRideChange = (riding) => rideSweep(riding ? (this.world.train.rideView?.camera ?? null) : null);
     // The Skyride: seen getting in and out (Jim, 19 Dec 2026), not wiped —
     // `advanceCruiserShot`. Only a let-go mid-ride still wipes, as she is put
     // down far from where the car was.
@@ -1813,12 +1761,7 @@ export class Game {
       if (this.cameraOverride === null) return;
       this.cameraOverride = camera;
     };
-    this.world.railRace.onRideChange = (riding, cut) =>
-      rideCamera(
-        riding ? (this.world.railRace.rideView?.camera ?? null) : null,
-        this.world.railRace.playerStaysVisible,
-        cut,
-      );
+    this.world.railRace.onRideChange = (riding, cut) => rideCamera(riding ? (this.world.railRace.rideView?.camera ?? null) : null, this.world.railRace.playerStaysVisible, cut);
     // The hotel's own camera moments — the food close-up, a picture on the
     // wall, the view out of a fiftieth-floor window (`hotel/cinematic.ts`).
     //
@@ -1867,7 +1810,7 @@ export class Game {
     const throughHerEyes = (camera: PerspectiveCamera | null): void => {
       if (camera) {
         this.tapNavigator.cancel();
-        if (this.transitions.wiping) {
+        if (this.wiping) {
           this.cameraOverride = camera;
           this.player.group.visible = false;
         } else this.sweepView(camera, 'to', RIDE_SWEEP_SECONDS);
@@ -2023,7 +1966,7 @@ export class Game {
     // No stall may open while a ride has her — see `MiniGameHost.riding`.
     this.miniGames.riding = () => this.player.riding;
     // Every booth's chip, wired to the framework that runs what is behind it.
-    this.world.stalls.onEnter = (stallId) => this.intoBooth(stallId);
+    this.world.stalls.onEnter = (stallId, by) => this.booths.enter(stallId, by, () => this.intoBooth(stallId));
     // The Rail Race has no booth: its prompt is on its station's platform, and
     // goes through the same gate by the ride's id (`World.boardStallRide`).
     this.world.railRace.onPlatformPress = () => this.miniGames.enter('railRacer');
@@ -2142,58 +2085,8 @@ export class Game {
       return false;
     };
 
-    // The Rail Race's framing — the 3-2-1, the lap, the level choice and the
-    // card at the end. `RailRace` raises moments and knows nothing about the
-    // DOM; this is the only place the two meet, in the same idiom as
-    // `onRideChange` above.
-    //
-    // The HUD is also the *touch controls on a phone*: `screenIsBusy()` hides
-    // the normal on-screen buttons while a ride has hold of you, so without
-    // this the race would have no control at all on the device it is most
-    // likely played on. Two separate signals now, not one hold button — see
-    // `RaceHud`'s own header for how its single pad tells a tap from a
-    // drag-down-and-hold.
-    this.world.railRace.takeTouchBoostPresses = () => this.raceHud.takeBoostPresses();
-    this.world.railRace.touchDucking = () => this.raceHud.ducking;
-    this.world.railRace.onHidden = (at) => this.raceHud.pointAtHer(at);
-    this.raceHud.onChooseLevel = (level) => this.world.railRace.chooseLevel(level);
-    this.world.railRace.onRaceMoment = (moment) => {
-      switch (moment.kind) {
-        case 'start':
-          // `setShown(true)` before `setRacers`: hiding is what disposes the
-          // strip, so building it first would throw it away again.
-          this.raceHud.setShown(true);
-          this.raceHud.setRacers(moment.racers);
-          break;
-        case 'levelSelect':
-          this.raceHud.setLevelSelect(moment.shown);
-          break;
-        case 'controls':
-          this.raceHud.flashControlsTip();
-          break;
-        case 'standings':
-          this.raceHud.setStandings(moment.order);
-          break;
-        case 'count':
-          this.raceHud.setCount(moment.text);
-          break;
-        case 'lap':
-          this.raceHud.setLap(`Lap ${moment.lap} of ${moment.of}`);
-          break;
-        case 'bonk':
-          this.raceHud.flashBonk();
-          break;
-        case 'finish':
-          this.raceHud.setLap(null);
-          break;
-        case 'result':
-          this.raceHud.setBanner(moment.won ? 'won' : 'lost');
-          break;
-        case 'end':
-          this.raceHud.setShown(false);
-          break;
-      }
-    };
+    // The Rail Race's framing, on the racing child's own part of the screen (`game/session/raceScreens.ts`).
+    showRaces(this);
 
     // **On the bus from the very first frame drawn**, not eased towards it.
     // `player.position` is wherever she genuinely is by now — her seat, if the
@@ -2260,7 +2153,7 @@ export class Game {
   private checkClockFrame(tick: LoopTick): void {
     this.checkClock?.frame(
       () => {
-        if (this.transitions.wiping) return 'iris';
+        if (this.wiping) return 'iris';
         if (lazyPartsFetching() > 0) return 'lazy part';
         // A cover held for its warm-up (`core/viewWarmup.ts`) swallows the
         // draw, and it lets go when the GPU process says its programs are
@@ -2340,8 +2233,7 @@ export class Game {
    * fix. See `core/adaptiveResolution.ts`.
    */
   private beginEngineFrame(): void {
-    const { x, z } = this.player.position;
-    this.engine.beginFrame(this.transitions.wiping, spaceAt(x, z));
+    this.engine.beginFrame(this.wiping, spaceAt(this.player.position.x, this.player.position.z));
   }
 
   /**
@@ -2415,6 +2307,13 @@ export class Game {
       pixelRatio: renderer.getPixelRatio(),
       adaptiveResolution: this.engine.adaptiveResolution.state(),
       canvas: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+      // The screen's pictures of the park, and what each cost in the last frame that drew more than one (`game/views/`).
+      views: Array.from({ length: this.views.count }, (_, i) => ({ ...this.views.at(i).rect, ...(this.views.split ? this.parkRender.viewCosts[i] : {}) })),
+      // Each local player: where she is, where her camera looks, what she plays with (`game/session/`).
+      players: this.sessions.report(),
+      together: this.together?.report() ?? null,
+      // The cat bus's arrival, while there is one: how far in, and whether it still has the children.
+      arrival: this.world.entrance.arrival ? { elapsed: this.world.entrance.arrival.elapsed, holdsPlayers: this.world.entrance.arrival.holdsPlayers, finished: this.world.entrance.arrival.finished } : null,
       viewport: [window.innerWidth, window.innerHeight],
       hardwareConcurrency: navigator.hardwareConcurrency,
     };
@@ -2591,7 +2490,7 @@ export class Game {
         const selfie = new Selfie({
           player: inGame?.subject ?? this.player,
           ...(ride ? { seat: { ...RIDE_LENSES[ride.kind], over: () => ride.settle?.(false), ...(ride.sky ? skyBehindHer(ride.sky) : {}) } } : {}),
-          holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder && (ride !== null || !this.transitions.wiping)),
+          holding: () => (inGame ? this.miniGames.selfie?.subject === inGame.subject : this.player.rideHolder === holder && (ride !== null || !this.wiping)),
           makeRoom: (blocks) => this.world.npcs.makeRoom(blocks),
           // The ferris wheel draws the one in her car itself, and no pet drives a dodgem.
           companions: () => (inGame ? [] : ride?.kind === 'ferris' ? this.parade.companions.filter(({ uid }) => uid !== this.parade.frontOfLine()?.uid) : this.parade.companions),
@@ -2599,17 +2498,20 @@ export class Game {
           airy: () => this.world.seenNotSolid(),
           physics: this.world.physics,
           input: this.input,
-          ui: this.selfieHost,
+          ui: this.sessions.first.screen.overlay(),
           home: () => (inGame && this.miniGames.selfie ? asPerspective(inGame.camera, inGame.subject.position, this.engine.aspect) : (this.cameraOverride ?? this.camera.camera)),
-          aspect: () => this.engine.aspect,
+          aspect: () => (this.views.split ? this.views.at(0).rect.width / this.views.at(0).rect.height : this.engine.aspect),
           picture: (...how) => this.picture(...how),
           skin: () => gameStore.get().player.skinColour,
           night: () => !inGame && !this.world.playerInAnyInterior && this.world.dayNight.isNight,
           taken: (seen) => selfieTaken({ on: ride?.kind ?? null, being: inGame ? [] : this.selfieBeing(), seen }),
           finished: () => {
             this.selfie = null;
+            letGo?.();
           },
         });
+        // With a second child it has her own half and not the screen, on her own feet ({@link selfieInHalf}): the two are no longer one picture.
+        const letGo = this.sessions.shared ? this.sessions.first.screen.claimCamera({ camera: selfie.camera }) : null;
         this.selfie = selfie;
       },
       (error: unknown) => console.error('Land of Good Places: the selfie camera did not load', error),
@@ -2715,7 +2617,7 @@ export class Game {
       gameStore.get().paused ||
       this.dressUp ||
       ((this.cameraOverride || this.player.riding) && !this.selfieRide()) ||
-      this.transitions.wiping ||
+      this.wiping ||
       this.revealHold.holding ||
       this.bookGlance.active ||
       this.shopping.busy ||
@@ -2734,38 +2636,9 @@ export class Game {
     );
   }
 
-  /** The park through `camera`, this once, as a picture of its own `width` by `height` pixels, `exposure` times as bright. */
+  /** The park through `camera`, this once, as a picture of its own `width` by `height` pixels, `exposure` times as bright (`ParkRender.picture`). */
   private picture(camera: PerspectiveCamera, width: number, height: number, exposure: number, sameShadows = false): HTMLCanvasElement {
-    const { renderer } = this.engine;
-    const { autoUpdate } = renderer.shadowMap;
-    const screen = renderer.getSize(new Vector2());
-    const ratio = renderer.getPixelRatio();
-    const before = this.picturing;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    this.picturing = camera;
-    this.pictureTall = height;
-    // The canvas's own pixels only, not its size on the page. The screen is
-    // drawn again before the browser shows anything.
-    renderer.setDrawingBufferSize(width, height, 1);
-    const usual = renderer.toneMappingExposure;
-    renderer.toneMappingExposure = usual * exposure;
-    if (sameShadows) renderer.shadowMap.autoUpdate = false;
-    try {
-      this.sky.setAspect(width / height);
-      this.sky.setPicture(1, 1);
-      this.sky.setView(skyViewFor(camera, this.camera.forward));
-      this.draw(this.miniGames.hidesPark ? camera : this.noteView());
-      canvas.getContext('2d')?.drawImage(renderer.domElement, 0, 0, width, height);
-    } finally {
-      renderer.shadowMap.autoUpdate = autoUpdate;
-      renderer.toneMappingExposure = usual;
-      renderer.setDrawingBufferSize(screen.x, screen.y, ratio);
-      this.sky.setAspect(this.engine.aspect);
-      this.picturing = before;
-    }
-    return canvas;
+    return this.parkRender.picture(camera, width, height, exposure, sameShadows);
   }
 
   /** The pets menu opens whenever its button is there to press and nothing is over the park. */
@@ -2779,7 +2652,7 @@ export class Game {
    * through its claim in {@link InteractRouter}'s list.
    */
   private controlOwners(): readonly ControlOwner[] {
-    const leaves = (input: InputSystem): boolean => input.justPressed('menu') || input.justPressed('cancel');
+    const leaves = (input: PlayerControls): boolean => input.justPressed('menu') || input.justPressed('cancel');
     return [
       screens.owner(true),
       {
@@ -2846,14 +2719,8 @@ export class Game {
     const { input } = this;
     // Not behind a ride's own camera, a curtain game or a pause: the zoom would
     // move unseen, and jump when the park came back.
-    if (!this.ownView && !this.miniGames.active && !gameStore.get().paused) {
-      this.camera.zoomBy(input.zoomStep(dt));
-    }
-    // Looking about the park: what dragging the view does, for a hand on a stick or the keys.
-    if ((input.peekX !== 0 || input.peekY !== 0) && !this.lookAroundBlocked()) {
-      const pixels = this.engine.height * PEEK_SCREENS_PER_SECOND * dt;
-      this.camera.lookByPixels(-input.peekX * pixels, input.peekY * pixels);
-    }
+    const zooms = !this.ownView && !this.sessions.first.screen.claim && !this.miniGames.active && !gameStore.get().paused;
+    this.sessions.first.lookAbout(dt, zooms, !this.lookAroundBlocked());
 
     const leave = input.justPressed('menu') || input.justPressed('cancel');
     if (this.parkMap.isOpen && leave) {
@@ -2889,7 +2756,7 @@ export class Game {
     // Escape is a mini-game's way out, and the claw machine's, which read it
     // later this frame; the park must not pause behind them as well.
     if (input.justPressed('menu') && !this.miniGames.active && !this.world.arcade.clawPlaying && !this.world.planetarium.watching && !this.world.penguinHouse.feeding) {
-      gameStore.setPaused(!gameStore.get().paused);
+      realPause.toggle(0);
     }
   }
 
@@ -2978,8 +2845,14 @@ export class Game {
    * there, and the "Get off" chip is the only way off. Nothing else becomes
    * selectable by it — a zone has to say `selectableWhileRiding` for that.
    */
+  /** The park is given no presses at all: the mouse is looking round, an invite is up, a photo is being taken. */
+  private pressesIgnored(): boolean {
+    return mouseLook.looking || this.invites.active || this.selfie !== null;
+  }
+
   private selectionBlocked(): boolean {
     return (
+      this.sessions.first.screen.controlsTaken ||
       // The owl is showing her the book she recommends (`bookGlance.ts`): mid-script, so her chip would
       // offer a press that does nothing, and the camera may be looking at a shelf she is out of shot of.
       this.bookGlance.active ||
@@ -3017,13 +2890,13 @@ export class Game {
   private interiorControls(): InteriorControls {
     return {
       cancelWalk: () => this.tapNavigator.cancel(),
-      iris: (midpoint, ready, opened) => this.transitions.irisWipe(midpoint, opened, ready),
+      iris: (midpoint, ready, opened) => this.sessions.doorWipe(this.transitions)(midpoint, opened, ready),
       throughDoor: (midpoint, ready, opened) => this.throughDoor(midpoint, ready, opened),
       flash: () => this.transitions.flash(),
       snapCamera: () => this.camera.snapToPlayer(this.player.position),
       // The building owns the shop geometry; `Shopping` owns the panel. This is
       // the one place the two meet — see `Shopping.openShopById`.
-      openShop: (unitId) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId)),
+      openShop: (unitId, by) => (unitId === SHIRT_STALL.id ? void this.openShirtDrawing() : this.shopping.openShopById(unitId, by)),
     };
   }
 
@@ -3100,16 +2973,13 @@ export class Game {
     // A tap that walked her in must not walk her on afterwards.
     this.tapNavigator.cancel();
 
-    const scene = new DressUpScene({
-      uiRoot: this.uiRoot,
-      world,
-      player: this.player,
-      spot,
-      onDone: (choice, taken) => this.closeWardrobe(choice, taken ? null : spot),
-    });
+    // With two players it is in her own half, through her own screen (`DressUpScene.inHerHalf`): nothing is swept.
+    const screen = this.world.players.shared ? this.sessions.first.screen : null;
+    const scene = new DressUpScene({ uiRoot: this.uiRoot, screen, world, player: this.player, spot, onDone: (choice, taken) => this.closeWardrobe(choice, taken ? null : spot) });
     this.dressUp = scene;
     // Framed before the move reads where it is going.
     scene.update(0);
+    if (scene.inHerHalf) return;
     // From her own view of her. Stood here by `/wardrobe` this same frame, that
     // view is still on wherever she was, and the move would fly the gap
     // between (the hotel's floors are far from the park): put it on her first.
@@ -3134,7 +3004,7 @@ export class Game {
       // Unfailingly, or the view stays on a wardrobe she has left.
       scene.dispose();
       if (walksFrom) this.steppingOut = new StepOut(this.player, walksFrom, WARDROBE_SWEEP_SECONDS);
-      this.sweepView(null, null, WARDROBE_SWEEP_SECONDS);
+      if (!scene.inHerHalf) this.sweepView(null, null, WARDROBE_SWEEP_SECONDS);
     }
   }
 
@@ -3277,6 +3147,7 @@ export class Game {
       );
     }
     this.camera.snapToPlayer(this.player.position);
+    this.sessions.standOthersBeside();
   }
 
   /** `/spawn?…&meet=eli`: that child of the crowd in front of her, facing her. Whether the park has one of that name. */
@@ -3412,7 +3283,7 @@ export class Game {
     if (!stand || !floor) return false;
     if (!this.enterCastleSpawn(stand.deck, { x: stand.x - floor.originX, z: stand.z - floor.originZ })) return false;
     this.whenThere = () => {
-      if (!this.world.building.playerIsInside || this.transitions.wiping) return false;
+      if (!this.world.building.playerIsInside || this.wiping) return false;
       this.shopping.openShopById(id);
       return shops.openStall !== null;
     };
@@ -3567,9 +3438,12 @@ export class Game {
     this.started = true;
     stopScreenLoop();
     this.input.attach();
+    this.sessions.attachOthers();
+    this.pointerViews?.measure();
     this.pointer.attach();
     this.tapBurst.attach();
     this.saveSystem.start();
+    this.secondSave?.start(SECOND_SAVE_DELAY_MS);
     this.loop.start();
   }
 
@@ -3577,25 +3451,34 @@ export class Game {
     this.started = false;
     this.loop.stop();
     this.input.detach();
+    this.sessions.detachOthers();
     this.pointer.detach();
     this.tapBurst.detach();
     // Writes one last time on the way out, so a dev-console `game.stop()`
     // never loses the last few seconds either.
     this.saveSystem.flush();
     this.saveSystem.stop();
+    this.secondSave?.flush();
+    this.secondSave?.stop();
   }
 
   dispose(): void {
     this.stop();
     this.perfOverlay?.dispose();
     this.saveSystem.dispose();
+    this.secondSave?.dispose();
+    this.sessions.disposeOthers();
     for (const system of this.systems) system.dispose?.();
     this.heldBalloons.dispose();
     this.miniGames.dispose();
+    this.booths.dispose();
     this.tapNavigator.dispose();
     this.routes.dispose();
     this.tapBurst.dispose();
     this.raceHud.dispose();
+    this.menus?.dispose();
+    this.halves?.dispose();
+    this.together?.dispose();
     this.screenControls.dispose();
     this.transitions.dispose();
     this.world.dispose();
@@ -3614,9 +3497,6 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ frame
-
-  /** See `entities/frameStrides.ts`: once a frame, or once a stride while the world is fast-forwarded. */
-  private readonly strides = new FrameStrides();
 
   /**
    * **This frame's route-finding** (step 1b of the 120 fps plan,
@@ -3660,6 +3540,10 @@ export class Game {
   private tick(tick: LoopTick, draw = true): void {
     screens.claimKeys(this.input);
     this.input.update();
+    this.sessions.readOthers();
+    this.booths.control(tick.dt);
+    this.shopping.controlOthers(tick.dt);
+    this.menus?.control(tick.dt);
     this.player.behindCover = this.transitions.holdingShut;
     // A pet is being asked to join her: nothing she presses is for anything.
     if (this.invites.active) this.input.swallow();
@@ -3704,6 +3588,7 @@ export class Game {
     // Mini-games run on the loop's real delta, not the frame context's: the
     // context's is about to be zeroed by the very freeze they ask for.
     this.miniGames.update(tick.dt);
+    this.booths.holdFirst();
     // Her wardrobe, off the same real delta: her on the stage and the camera
     // on her, ahead of the sweep that reads where that camera is.
     this.dressUp?.update(tick.dt);
@@ -3713,12 +3598,12 @@ export class Game {
     // and nothing else has the screen.
     // `/keeb-kerb`: the game opens at the cabinet once the door's iris has cleared.
     const openAtCabinet = this.openAtCabinet;
-    if (openAtCabinet && this.world.arcade.playerIsInside && !this.world.arcade.isChanging && !this.transitions.wiping) {
+    if (openAtCabinet && this.world.arcade.playerIsInside && !this.world.arcade.isChanging && !this.wiping) {
       this.openAtCabinet = null;
       if (!openAtCabinet()) console.error('Land of Good Places: /keeb-kerb did not open the game — MiniGameHost.openGame refused it.');
     }
     const prize = this.keebKerbPrizeWaiting;
-    if (prize && !this.miniGames.active && !this.transitions.wiping && !this.cuteODex.isOpen && !this.bookReader.isOpen) {
+    if (prize && !this.miniGames.active && !this.wiping && !this.cuteODex.isOpen && !this.bookReader.isOpen) {
       this.keebKerbPrizeWaiting = null;
       this.cuteODex.celebrate(KEEB_KERB_PRIZE_COPY, [prize]);
       playSurpriseChime();
@@ -3733,12 +3618,12 @@ export class Game {
     // What she just collected flies to the Cute-o-dex's button, and nothing
     // stops for it (Jim, 31 Dec 2026): at once, or as soon as the button is on
     // the screen with nothing over it. Not before an egg has hatched.
-    if (this.cuteODex.flightWaiting && !this.panelIsOpen() && !gameStore.get().paused && !this.transitions.wiping && !hatching) this.cuteODex.fly();
+    if (this.cuteODex.flightWaiting && !this.panelIsOpen() && !gameStore.get().paused && !this.wiping && !hatching) this.cuteODex.fly();
     // So does the book reader: the park is paused under it, its pages are not.
     this.bookReader.update(tick.dt);
 
     this.shirtPause.sync(this.shirtDrawing !== null);
-    const paused = gameStore.get().paused || this.miniGames.frozen;
+    const paused = gameStore.get().paused || (this.miniGames.frozen && !this.booths.each);
     this.world.dayNight.setPaused(paused);
 
     // Fast-forward is a *time* effect, not an animation one: scaling the frame
@@ -3749,7 +3634,7 @@ export class Game {
     // Pausing still runs `elapsed` at normal speed so idle animations keep
     // breathing behind the pause screen, exactly as they always have; a pause
     // leaves the warp where it was, and the frame after it picks up from there.
-    const scaled = paused ? tick.dt : this.warp.advance(tick.dt, this.tapNavigator.timeScale);
+    const scaled = paused ? tick.dt : this.warp.advance(tick.dt, this.sessions.journeyTimeScale());
     this.elapsed += scaled;
 
     this.frameContext.dt = paused ? 0 : scaled;
@@ -3766,11 +3651,9 @@ export class Game {
     // anybody reads it. Registered as an ordinary system it would be a frame
     // late — which, since the scan happens first, means never moving at all.
     // A fast-forwarded frame (`entities/timeWarp.ts`) is cut into strides here,
-    // each an ordinary navigator update and `player.update` — see
-    // `FrameStrides`.
-    if (!paused && !this.transitions.wiping) this.tapNavigator.steer(this.lookAroundBlocked() ? null : (this.steerPoint ?? this.steerFresh), tick.dt);
-    this.steerFresh = null;
-    if (!paused) this.strides.step(this.frameContext, this.tapNavigator, this.player, this.parade);
+    // each an ordinary navigator update and `player.update` — see `FrameStrides`.
+    this.sessions.first.walk(paused, this.wiping, !this.lookAroundBlocked(), tick.dt);
+    this.sessions.walkOthers(this.frameContext, paused, this.transitions.wiping, tick.dt);
 
     // **The arrival camera — the three beats Jim asked for.** Jim, 3 September
     // 2026: *"when the bus arrives at the park, the camera needs to face the
@@ -3975,7 +3858,7 @@ export class Game {
     }
     this.stallWas = stall;
     // Nor one of her line between the camera and a counter it is that close to.
-    this.parade.group.visible = !stall?.looks && !this.shirtShot.close;
+    this.parade.group.visible = !stall?.looks && !this.shirtShot.close && !this.player.away;
     if (this.shirtShot.active) this.player.label.withhold();
     if (stall) {
       // She knows who she is, and her name is in the way of what she is choosing.
@@ -4013,16 +3896,20 @@ export class Game {
     // A door's close shot (`throughDoor`) says where the camera is to be
     // before it moves there.
     this.advanceDoorShot(this.frameContext.dt);
+    // `?views=2` shares the screen out unless something has the whole of it.
+    // Two players ride the cat bus in as one picture (Jim, 1 Jan 2027: *"this
+    // disembark animation should show once for both players"*), and on foot
+    // they share one while they are close (`game/views/Together.ts`).
+    // A selfie has the whole screen unless it has her own half; a ride's camera unless each child's ride has her own; a curtain game unless each has her own.
+    const whole = (this.sessions.shared && arrival !== null && arrival.holdsPlayers) || (this.selfie !== null ? !this.selfieInHalf : this.ownView !== null && !this.rideScreens.halved) || this.sessions.wholeCamera() !== null || (this.miniGames.active && !this.booths.each) || this.bookReader.isOpen || this.shirtDrawing !== null;
+    if (!this.together) this.views.arrange(whole);
     // Her height, hat and all: the framing band (#790) keeps the top of her hat
     // in shot as well as her feet, and the closest pinch is where she fits.
-    this.camera.update(
-      this.frameContext,
-      this.player.position,
-      this.player.velocity,
-      this.player.framePath,
-      this.player.topHeight,
-      this.player.flightHeight,
-    );
+    // Two children in one picture: the point between them, and the taller.
+    const subject = this.together?.frame(whole, tick.dt) ?? this.player;
+    this.camera.update(this.frameContext, subject.position, subject.velocity, subject.framePath, subject.topHeight, subject.flightHeight);
+    this.views.follow(this.frameContext, this.player.position, this.player.velocity, this.player.framePath, this.player.topHeight, this.player.flightHeight);
+    this.sessions.followOthers(tick.dt, !paused);
     this.advanceSweep(this.frameContext.dt);
     this.advanceTvFade();
     this.advanceCruiserShot(this.frameContext.dt);
@@ -4055,6 +3942,7 @@ export class Game {
     // nothing to hide and no second system with an opinion about whether a
     // pet is drawn. See `entities/parade/ParadeMember.ts`.
     for (const system of this.systems) system.update(this.frameContext);
+    this.sessions.updateOthers();
     // Everything has moved: the physics world catches up, carrying riders and
     // moving anybody something walked into (`physics/Physics.ts`). A
     // fast-forwarded frame is sliced so no free body takes a step longer than
@@ -4069,7 +3957,8 @@ export class Game {
     this.invites.update(this.frameContext.dt, this.elapsed);
     this.boothTalk?.update(this.frameContext.dt);
     if (this.selfie) {
-      this.world.labels.quiet = true;
+      if (this.selfieInHalf) this.world.labels.hushed[0] = true;
+      else this.world.labels.quiet = true;
       this.selfie.update(tick.dt);
       // What comes between this camera and her still fades.
       this.foliageFade.closeUp = this.selfie?.face ?? null;
@@ -4079,6 +3968,7 @@ export class Game {
       this.sky.setPicture(wide, tall);
       this.sky.setView(skyViewFor(this.ownView, this.camera.forward));
     }
+    this.menus?.update(tick.dt);
     // And after everything that poses her: the strings end in her hand as drawn.
     // Put away where no hand of hers holds them: seen through her own eyes, on
     // the stage of her wardrobe, up in the basket (they would float in the
@@ -4090,13 +3980,12 @@ export class Game {
     }
     const stallShot = this.stallWas?.looks?.shot;
     this.heldBalloons.update(this.frameContext, this.view, stallShot ? stallShot.yawDegrees * DEG : null);
+    this.sessions.holdOthersBalloons();
 
     this.updateHud(tick);
-    // Every label has said what it wants this frame; now the one owner decides
-    // which are drawn — after every system, against the camera about to draw.
-    const view = { camera: this.view, width: this.engine.width, height: this.engine.height };
-    this.player.keepNameInView(view);
-    this.world.labels.resolve(view, tick.dt);
+    // Now the labels' one owner decides which are drawn, against the camera about to draw (two players: each half's own, `game/hud/PlayerHalves.ts`).
+    if (this.halves) this.halves.frame(tick.dt);
+    else resolveLabels(this.world.labels, this.player, this.view, this.views.at(0).rect, tick.dt);
     // The owl fades while she is close to the lens that draws this frame, and
     // only for the drawing (`world/library/owlLensFade.ts`).
     (this.view).getWorldPosition(this.drawnEye);
@@ -4183,42 +4072,14 @@ export class Game {
     return ready;
   }
 
-  /**
-   * How far the haze is pushed out for `camera` (`DayNight.fitFogTo`): all the
-   * way for a ride's own; not at all for the follow camera, whose view is from
-   * the ground — except while it follows her down under her parachute, when it
-   * is as high as she is and eases back to the ground's own as she lands.
-   */
+  /** How far the haze is pushed out for `camera` (`game/render/viewNotes.ts`). */
   private aloft(camera: PerspectiveCamera): number {
-    if (camera !== this.camera.camera) return 1;
-    return smoothstep(0, PARACHUTE_HAZE_HEIGHT, this.world.balloon?.parachute?.heightNow ?? 0);
+    return aloft(this.renderHost, camera);
   }
 
-  /**
-   * What drawing the park tells the simulation about the camera, before the
-   * draw: only the children this camera can see are drawn (step 4 of
-   * docs/perf/FRAME-DROPS-2026-11.md; `check:crowd-cull`) — the same call picks
-   * each child's level of detail by how much of the picture she fills (step 16;
-   * `core/instancedLod.ts`) — and the children it
-   * cannot see are simulated in fewer, longer steps (step 11;
-   * `entities/npc/simLod.ts`, `check:npc-sim-lod`) — same camera, after the
-   * cull has brought its world matrix up to date. Each railway bridge's level
-   * of detail is chosen the same way (`world/train/bridgeLod.ts`). Its own
-   * method so a `?clock=` step, which draws nothing, tells it too.
-   */
+  /** What drawing the park tells the simulation about the camera (`game/render/viewNotes.ts`). */
   private noteView(): PerspectiveCamera {
-    const camera = this.view;
-    camera.updateWorldMatrix(true, false);
-    this.world.castleShow.shutInFor(camera, this.parkWarmup.ready && !this.miniGames.hidesPark);
-    this.world.fireworks?.seenThrough(camera, this.picturing ? this.pictureTall : this.engine.height);
-    chooseBridgeLevels(this.engine.scene, camera);
-    chooseFarScenery(this.engine.scene, camera);
-    this.world.building.ballPit.chooseFor(camera);
-    this.world.dayNight.fitFogTo(camera, this.aloft(camera));
-    this.world.dayNight.fitShadowsTo(camera, this.aloft(camera));
-    cullCrowdsFor(this.engine.scene, camera, this.world.dayNight.keyLight);
-    noteNpcViewCamera(camera);
-    return camera;
+    return this.parkRender.noteView();
   }
 
   private footTaken = 0;
@@ -4226,7 +4087,7 @@ export class Game {
   private updateHud(tick: LoopTick): void {
     this.hud.setFps(tick.fps);
     this.hud.setGamepadConnected(this.input.gamepadConnected);
-    setHintDevice(this.input.lastDevice);
+    setHintDevice(this.sessions.first.hint);
     // Nothing to hop while a slide has hold of you or while a panel is up, and
     // the buttons sit right where the view of the ride — or the panel's own OK
     // button — is. See {@link screenIsBusy}.
@@ -4252,15 +4113,15 @@ export class Game {
     }
     // Where Escape pauses, or has: not on a ride it ends, nor over a panel.
     const pausable =
-      !onRide &&
+      (this.booths.each && this.miniGames.frozen) ||
+      (!onRide &&
       !this.selfie &&
       !this.panelIsOpen() &&
       !this.miniGames.active &&
       !this.dressUp &&
       !this.world.arcade.clawPlaying &&
       !this.world.planetarium.watching &&
-      !this.world.penguinHouse.feeding &&
-      this.world.stallView === null;
+      !this.world.penguinHouse.feeding && this.world.stallView === null);
     this.screenControls.setPause(pausable ? gameStore.get().paused : null);
     // The subtitles only once the view has arrived at the telly, not on the way
     // in — and the remote out of her hand to its corner then too.
@@ -4313,9 +4174,17 @@ export class Game {
    */
   private cameraOverride: import('three').PerspectiveCamera | null = null;
 
+  /** Each child's ride on her own part of the screen, with two players (`game/session/RideScreens.ts`). */
+  readonly rideScreens = new RideScreens(() => this.sessions.all, (i) => this.world.players.at(i), () => this.cameraOverride, (i) => this.views.at(i).rect.width / this.views.at(i).rect.height, () => this.engine.aspect);
   /** A picture being taken, for this one draw ({@link picture}). */
-  private picturing: PerspectiveCamera | null = null;
-  private pictureTall = 1;
+  private get picturing(): PerspectiveCamera | null {
+    return this.parkRender?.picturing ?? null;
+  }
+
+  /** Player one's selfie has her own half and not the whole screen: with a second child, on her own feet in the park. */
+  private get selfieInHalf(): boolean {
+    return this.selfie !== null && this.sessions.shared && this.cameraOverride === null && !this.miniGames.active;
+  }
 
   /**
    * Whoever has the view instead of the park's own camera, or null: a selfie
@@ -4323,12 +4192,12 @@ export class Game {
    * underneath, cuts and all, to be come back to.
    */
   private get ownView(): PerspectiveCamera | null {
-    return this.picturing ?? this.selfie?.view ?? this.cameraOverride;
+    return this.picturing ?? this.selfie?.view ?? this.rideScreens.shared ?? this.cameraOverride;
   }
 
   /** What the park is drawn through. */
   private get view(): PerspectiveCamera {
-    return this.ownView ?? this.camera.camera;
+    return this.ownView ?? this.sessions.pictureOf(0) ?? this.camera.camera;
   }
 
   /**
@@ -4469,7 +4338,7 @@ export class Game {
     window.clearTimeout(this.doorTimer);
     this.doorTimer = window.setTimeout(
       () =>
-        this.transitions.irisWipe(
+        this.sessions.doorWipe(this.transitions)(
           () => {
             // Any walk she was on ends here: left going, it walked her on
             // towards a point back outside, and out of the door again.
@@ -4732,10 +4601,6 @@ export class Game {
 
   /** The balloon's camera move under way: `'in'`, her getting in; `'out'`, getting out ({@link advanceBalloonShot}). */
   private balloonShot: 'in' | 'out' | null = null;
-  /** A tap while she floats down under a parachute, turned into the ground point she steers for. */
-  private readonly parachuteTap = new Vector2();
-  private readonly parachuteRay = new Raycaster();
-  private readonly parachuteAim = new Vector3();
   private readonly balloonGlide = new RideGlide();
   /** Seconds into the move home out of her eyes. */
   private balloonOutFor = 0;
@@ -4851,6 +4716,9 @@ export class Game {
    */
   private arrivalCameraEngaged = false;
 
+  /** Two players on foot: one picture while they are close, a half each when not. Null with one player. */
+  private readonly together: Together | null;
+
   /**
    * Set once she asks for the controls during the arrival; never unset, because
    * a shot she has already dismissed must not creep back on the next phase
@@ -4858,81 +4726,14 @@ export class Game {
    */
   private arrivalCameraReleased = false;
 
-  /**
-   * This frame's draw, through {@link revealHold}: drawn as ever, unless a
-   * cover is up over a view that is not warm yet, in which case nothing is
-   * drawn and the canvas keeps its last picture under the cover. The scene
-   * and camera handed over are exactly the ones {@link draw} renders the park
-   * with; a curtain game that hides the park has no park view to warm.
-   */
+  /** This frame's draw, or none while a cover is held over a view still warming (`game/render/ParkRender.ts`). */
   private render(): void {
-    const parkDrawn = !this.miniGames.hidesPark;
-    // The crowd is culled for this camera before the hold, so a warm-up
-    // collects exactly the crowd the draw would draw (`noteView`).
-    const camera = parkDrawn ? this.noteView() : (this.view);
-    // A curtain game that hides the park is the view behind its own cover.
-    this.revealHold.frame(parkDrawn ? (warmup) => this.warmPasses(warmup, camera) : (warmup) => this.miniGames.warm(warmup), () => this.drawBetweenBands(camera));
+    this.parkRender.render();
   }
 
-  /** {@link draw}, only as much of the screen as a selfie's picture has, and black on both sides of it. */
-  private drawBetweenBands(camera: Camera): void {
-    const { renderer, width, height } = this.engine;
-    const between = this.selfie?.between;
-    const across = Math.round(width * (between?.wide ?? 1));
-    const tall = Math.round(height * (between?.tall ?? 1));
-    if (across >= width && tall >= height) return this.draw(camera);
-    renderer.setScissor(Math.round((width - across) / 2), Math.round((height - tall) / 2), across, tall);
-    renderer.setScissorTest(true);
-    try {
-      this.draw(camera);
-    } finally {
-      renderer.setScissorTest(false);
-    }
-  }
-
-  /**
-   * Every pass {@link draw} renders the park in, handed to a warm-up: the
-   * park through `camera`, and the ferris car's second pass on its own layer —
-   * whose lights are not the same set, so neither are its programs.
-   */
-  private warmPasses(warmup: ViewWarmup, camera: Camera): void {
-    // The room she is in, whole, and not just the part this frame's camera
-    // sees: she walks on, the camera follows, and the rest of it is a second
-    // away — see `drawnBy`.
-    const reach = {
-      centre: this.player.position,
-      radius: WARM_NEAR_RADIUS,
-      // What goes wherever she goes, whole: drawn here soon whatever it is
-      // doing now (`drawnBy`).
-      travelling: [
-        this.player.group,
-        this.parade.group,
-        this.heldBalloons.group,
-        this.highlights.group,
-        this.foliageFade.group,
-        this.tapNavigator.markerRoot,
-      ],
-    };
-    warmup.add(this.engine.scene, camera, reach);
-    // What she may eat here, before it is in her hand.
-    const food = foods()?.sample;
-    if (food) warmup.addRoots([food], this.engine.scene, camera);
-    // Her dissolve for the claw machine's close-up (#825): a dithered clone of
-    // every material of hers and her pets', other programs, which would
-    // otherwise link on the frame the fade began (`art/style/modelFade.ts`).
-    const herFade = this.world.arcade.herFadeVariant() ?? this.world.reptileHouse.herFadeVariant();
-    if (herFade) herFade.during(() => warmup.addRoots(herFade.roots, this.engine.scene, camera));
-    // And her dissolve for the suite's telly, under the hotel's lights.
-    if (this.world.hotel.playerIsInside) {
-      const tvFade = this.watchFade().variant();
-      tvFade.during(() => warmup.addRoots(tvFade.roots, this.engine.scene, camera));
-    }
-    // By day and by night: a ride is long enough for one to turn into the other.
-    if (this.world.ferrisWheel.isRiding) for (const lighting of this.world.parkLightings()) lighting.during(() => this.world.ferrisWheel.warm((roots, layer) => {
-      camera.layers.set(layer);
-      warmup.addRoots(roots, this.engine.scene, camera);
-      camera.layers.set(0);
-    }));
+  /** One picture of the park through `camera`, and whatever is over it (`game/render/ParkRender.ts`). For a check. */
+  draw(camera: Camera): void {
+    this.parkRender.draw(camera);
   }
 
   /**
@@ -4958,91 +4759,6 @@ export class Game {
     const pictures = this.iconsMade / Math.max(1, this.iconsMade + iconWarmPending());
     return 0.95 * (0.65 * programs + 0.35 * pictures);
   }
-
-  private draw(camera: Camera): void {
-    // Covered from edge to edge: the canvas keeps its last picture.
-    if (this.shirtDrawing) return;
-    const renderer = this.engine.renderer;
-    // Not until the warm-up has readied it with the rest of the park.
-    if (this.parkWarmup.ready) this.world.castleShow.showFor(camera);
-    // The suite telly's picture, into its own target, before anything is
-    // drawn to the screen — so it is this frame's picture on the glass.
-    if (!this.miniGames.hidesPark) this.world.hotel.renderTv(renderer);
-    // With the ink line on, clearing waits until its hidden picture is taken
-    // (`InkPass.render`): nothing touches the screen before then. The sky is
-    // drawn after everything solid, where that has left room.
-    const inked = !this.miniGames.hidesPark;
-    if (!inked) {
-      if (renderer.getScissorTest()) clearBlack(renderer);
-      renderer.clear(true, true, true);
-    }
-    // A mini-game paints its own sky, so the park's passes are skipped entirely
-    // while one is on screen — the frame costs no more than it would at home.
-    if (!this.miniGames.hidesPark) {
-      // Mist and rays go over the lines, from the same picture of how far
-      // everything is; what they draw for themselves goes in before the screen.
-      const pass = inkPassOf(renderer);
-      const air = pass !== null && this.world.layAir(!shutIn.nothingOutside);
-      if (pass) pass.keepFar = air;
-      const backdrop = (): void => {
-        this.world.water.beforeScreen(renderer, this.engine.scene, camera);
-        if (pass?.depth) this.world.ferrisWheel.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
-        if (air && pass.depth) this.world.beforeAir(renderer, camera as PerspectiveCamera, pass.depth);
-        if (inked) {
-          // Behind shut doors it is dark: no sky, and none of the canvas's own colour in a crack.
-          if (renderer.getScissorTest() || shutIn.nothingOutside) clearBlack(renderer);
-          renderer.clear(!shutIn.nothingOutside, true, true);
-        }
-      };
-      const behind = (): void => {
-        if (!shutIn.nothingOutside) this.sky.render(renderer, camera, !this.world.parkAway && this.world.parkDrawn);
-      };
-      // The crowd was culled for `camera` in `render`, before the hold; every
-      // other item is culled here, and put back the moment the pass is drawn.
-      const itemCull = this.itemCull?.enabled ? this.itemCull : null;
-      // The culler watches its hinges' world matrices for movement, so this
-      // frame's are computed first — here rather than inside render, which is
-      // told not to do it twice (`apply` turns the scene's auto-update off
-      // for the pass and `restore` puts it back): the same work, done once.
-      if (itemCull) this.engine.scene.updateMatrixWorld();
-      itemCull?.apply(this.engine.scene, camera, renderer);
-      try {
-        renderInked(renderer, this.engine.scene, camera, backdrop, behind);
-      } finally {
-        this.world.layAir(false);
-        itemCull?.restore();
-      }
-      // The ferris wheel's car, drawn a second time over the finished frame.
-      // The camera is bolted inside it, so nothing outside it should ever be in
-      // front — but the ride flies through twelve-metre cloud puffs, and while
-      // one is passing, parts of it really are nearer than parts of the car.
-      // The depth buffer is right and the picture is wrong. So the car is a
-      // viewmodel: clear the depth and put it back on top, where it still sorts
-      // correctly against itself. See `FerrisWheelRide.drawsCarInFront`.
-      if (this.world.ferrisWheel.drawsCarInFront && this.cameraOverride && camera === this.cameraOverride) {
-        renderer.clearDepth();
-        this.cameraOverride.layers.set(VIEWMODEL_LAYER);
-        renderInked(renderer, this.engine.scene, this.cameraOverride);
-        this.cameraOverride.layers.set(0);
-      }
-    }
-    this.miniGames.render(renderer, this.picturing ?? this.selfie?.view ?? null);
-    // A library book, open over everything else — its own scene and camera,
-    // on a cleared depth buffer, in front of its own dim vignette.
-    this.bookReader.render(renderer);
-  }
-}
-
-/** All of the screen black, whatever part of it is being drawn on. */
-function clearBlack(renderer: WebGLRenderer): void {
-  const within = renderer.getScissorTest();
-  const colour = renderer.getClearColor(new Color());
-  const alpha = renderer.getClearAlpha();
-  renderer.setScissorTest(false);
-  renderer.setClearColor(0x000000, 1);
-  renderer.clear(true, false, false);
-  renderer.setClearColor(colour, alpha);
-  renderer.setScissorTest(within);
 }
 
 /**
@@ -5086,16 +4802,6 @@ function resolveSpawn(place: SavedPlace | undefined): Vector3 | null {
  * one put-down per boot, so the wider search costs nothing anyone sees.
  */
 const RESTORE_SEARCH_REACH = 16;
-
-interface MutableFrameContext {
-  dt: number;
-  timeScale: number;
-  elapsed: number;
-  frame: number;
-  readonly input: InputSystem;
-  readonly playerPosition: Vector3;
-  readonly cameraForward: Readonly<Vector3>;
-}
 
 /** The scene's linear fog as `[near, far]`, metres, or null if it has none. */
 function fogDistances(scene: Scene): readonly [number, number] | null {

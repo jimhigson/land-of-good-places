@@ -140,7 +140,7 @@
 
 .dexprize-ok {
   appearance: none;
-  cursor: pointer;
+  cursor: var(--cursor-press, pointer);
   width: 100%;
   min-height: 4.25rem;
   font-family: inherit;

@@ -190,6 +190,12 @@ export class TvSubtitles {
     this.say(null);
   }
 
+  /** Taken off the page: one made for a child's own half, when she gets up. */
+  dispose(): void {
+    this.close();
+    this.subtitles.remove();
+  }
+
   /** Each frame while open: what is being said — only once the view has `framed` the telly, so the words never ride in on the sweep. */
   update(framed = true): void {
     const model = this.model;

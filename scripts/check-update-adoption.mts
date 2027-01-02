@@ -504,12 +504,12 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
       await context.close();
     }
   };
-  /** Until the park (or on `PAGE`, the character creator) is open, or the card is up. */
+  /** Until the park (or on `PAGE`, "How many players?" or the character creator) is open, or the card is up. */
   const settled = async (page: Page): Promise<'open' | 'card' | 'neither'> => {
     const until = Date.now() + OPEN_WITHIN_MS;
     for (;;) {
       const now = await page
-        .evaluate(() => (document.querySelector('.boot-again, .park-unavailable') ? 'card' : document.querySelector('.charcreate') || (document.querySelector('#boot-splash.hidden') && document.querySelector('.hud-bar')) ? 'open' : 'neither'))
+        .evaluate(() => (document.querySelector('.boot-again, .park-unavailable') ? 'card' : document.querySelector('.charcreate, .start-screen') || (document.querySelector('#boot-splash.hidden') && document.querySelector('.hud-bar')) ? 'open' : 'neither'))
         .catch(() => 'neither' as const);
       if (now !== 'neither' || Date.now() > until) return now as 'open' | 'card' | 'neither';
       await page.waitForTimeout(250);
@@ -550,6 +550,8 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
   await visit('the physics engine answered with the page as she sets off with somebody she has just made', async (page, opened) => {
     server.pageInstead = (asked) => asked === wrong['the physics engine'] && opened() <= 1;
     await page.goto(PAGE, { waitUntil: 'commit' });
+    // "How many players?" comes first (`ui/StartScreen.ts`).
+    await page.click('.start-one');
     await page.fill('.charcreate-name-input', 'Zed');
     await page.click('.charcreate-go');
     const until = Date.now() + OPEN_WITHIN_MS;
@@ -558,7 +560,7 @@ async function filesAnsweredWithThePage(engine: string, server: Server, a: Build
     const carriedOn = (): Promise<string> =>
       page
         .evaluate(() =>
-          document.querySelector('.charcreate, .slot-picker, .boot-again, .problem') ? 'asked again' : document.querySelector('#boot-splash.hidden') ? (/"name":"([^"]*)"/.exec(sessionStorage.getItem('lgp:slotIntent') ?? '')?.[1] ?? 'the park is here') : 'not yet',
+          document.querySelector('.start-screen, .charcreate, .slot-picker, .boot-again, .problem') ? 'asked again' : document.querySelector('#boot-splash.hidden') ? (/"name":"([^"]*)"/.exec(sessionStorage.getItem('lgp:slotIntent') ?? '')?.[1] ?? 'the park is here') : 'not yet',
         )
         .catch(() => 'not yet');
     let end = await carriedOn();
