@@ -1,4 +1,5 @@
 import type { Material, Object3D } from 'three';
+import { outlineStays } from '../../core/inkLook';
 
 /** An object that draws with a material: a mesh, a sprite, a line. */
 interface Drawn extends Object3D {
@@ -22,8 +23,8 @@ interface Kept {
  * fade, and switched to `transparent` without writing depth while it is below
  * 1. Depth goes with it because a translucent thing still writing depth hides
  * whatever is drawn after it, including the child it is getting out of the way
- * for. Outlines included: an opaque ink outline left hanging round a faded body
- * is a worse artefact than the occlusion it fixes.
+ * for. Its ink line goes too, unless it `keepsOutline`: then the body
+ * fades and the line stays whole (Jim, 1 Jan 2027).
  *
  * **What it touches is gathered when a fade begins**, from what is drawn then:
  * visible, on layer 0. That is what makes it safe over static batching
@@ -43,9 +44,12 @@ export class GlassFade {
   private readonly root: Object3D;
   private kept: Kept[] = [];
   private faded = false;
+  /** Its ink line stays as it was while the body fades: what stands in her way is an outline of itself. */
+  private readonly keepsOutline: boolean;
 
-  constructor(root: Object3D) {
+  constructor(root: Object3D, { keepsOutline = false }: { readonly keepsOutline?: boolean } = {}) {
     this.root = root;
+    this.keepsOutline = keepsOutline;
   }
 
   /** 1 is exactly as built; anything less is that much of each material's own opacity. */
@@ -73,6 +77,8 @@ export class GlassFade {
           transparent: material.transparent,
           depthWrite: material.depthWrite,
         });
+        // Only what had a line: glass never did.
+        if (this.keepsOutline && !material.transparent && material.depthWrite) outlineStays(material, true);
         if (!material.transparent) {
           material.transparent = true;
           // `transparent` is in the program's key, so three needs telling —
@@ -90,6 +96,7 @@ export class GlassFade {
       const { material } = entry;
       material.opacity = entry.opacity;
       material.depthWrite = entry.depthWrite;
+      outlineStays(material, false);
       if (material.transparent !== entry.transparent) {
         material.transparent = entry.transparent;
         material.needsUpdate = true;
