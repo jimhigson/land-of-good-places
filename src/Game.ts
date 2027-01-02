@@ -1902,6 +1902,8 @@ export class Game {
         this.player.group.visible = true;
         this.world.ferrisWheel.hideRide();
         this.parade.formUpAroundHer();
+        // Seen from outside she was carried up into space, and her own view after her.
+        this.camera.snapToPlayer(this.player.position);
       });
     };
     const chooseCar = (last: CarKind | null, pick: (kind: CarKind) => void, answered: (chose: boolean) => void): (() => void) => {

@@ -769,6 +769,34 @@ kbd {
   }
 }
 
+/* …and in half of a phone held up (two players): all four in her own half, whatever its height. */
+.shop-panel.picture-choice {
+  container: choice / size;
+}
+
+@media (orientation: portrait) {
+  @container choice (max-height: 460px) {
+    .picture-choice[data-aside='true'] .picture-choice-grid {
+      gap: 0.5rem;
+      padding: 0.375rem 0.75rem 0.5rem;
+    }
+
+    .picture-choice[data-aside='true'] .picture-choice-one {
+      gap: 0.125rem;
+      padding: 0.25rem;
+    }
+
+    .picture-choice[data-aside='true'] .picture-choice-one .thing-icon {
+      height: clamp(2.5rem, calc((100cqh - 14.5rem) / 2), 9rem);
+    }
+
+    .picture-choice[data-aside='true'] .picture-choice-question {
+      padding-top: 0.5rem;
+      font-size: var(--lgp-text-md);
+    }
+  }
+}
+
 /* Somebody is talking to her: a press anywhere is for the next thing they say. */
 .keeper-talk {
   position: absolute;
