@@ -8,6 +8,7 @@ import { InteractRouter, type InteractClaim } from '../../world/InteractRouter';
 import { PetPrompt } from '../../world/PetPrompt';
 import type { Actor } from '../../world/players';
 import { Selection } from '../../world/Selection';
+import type { TreeClimbing } from '../../world/TreeClimbing';
 import type { World } from '../../world/World';
 import { newClickIntent, performClick, resolveClick, type ClickDeps } from '../pointer/clickIntent';
 import { parkClickDeps } from '../pointer/parkClicks';
@@ -26,6 +27,8 @@ export interface ActionsHost {
   lens(session: PlayerSession): PerspectiveCamera;
   /** The real pause: the park stands still for everybody. */
   paused(): boolean;
+  /** The trees (`Game`'s system, built after this is handed over: read when asked). */
+  trees(): TreeClimbing;
 }
 
 /**
@@ -113,6 +116,12 @@ export class SessionActions {
         run: () => screen.panel?.press?.(),
         second: () => screen.panel?.second?.(),
       },
+      {
+        // Up a tree and looking about: her use button means "come down", as player one's does (`Game`'s claim).
+        name: 'treeDescend',
+        active: () => host.trees().peekingOf(player),
+        run: () => host.trees().descend(player),
+      },
     ];
     this.router = new InteractRouter(this.claims, this.selection);
     this.wardrobe = new HerWardrobe(session, actor, world);
@@ -133,10 +142,7 @@ export class SessionActions {
       input: session.input,
       parade,
       tapNavigator,
-      // Never asked for a child who is not player one (`second`).
-      treeClimbing: () => {
-        throw new Error('a second child has no tree to come down from yet');
-      },
+      treeClimbing: () => host.trees(),
       selection: () => this.selection,
       tvWatch: () => null,
       view: () => host.lens(session),
@@ -157,6 +163,8 @@ export class SessionActions {
       const { list } = this;
       list.length = 0;
       for (const zone of zonesFor(this.host.world.interactZones(this.actor), this.actor, this.offered)) list.push(zone);
+      // The trees are `Game`'s, not the park's: every one is every child's.
+      for (const zone of this.host.trees().interactZones()) list.push(zone);
       for (const zone of this.petPrompt.zones(this.session.frame.dt)) list.push(zone);
     }
     return this.list;

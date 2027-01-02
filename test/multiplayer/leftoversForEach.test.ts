@@ -349,3 +349,53 @@ describe('somebody talking, in each child\'s own picture', () => {
     expect(manager.verdictOf(mine)).toBe('item');
   });
 });
+
+describe('the trees, for either child', () => {
+  it('a second child climbs a tree of her own, waves, and her own hop brings her down; player one is not taken up it', async () => {
+    const { TreeClimbing } = await import('../../src/world/TreeClimbing');
+    const { terrainHeight } = await import('../../src/world/terrain');
+    const prompts: (string | null)[] = [];
+    const trees = new TreeClimbing(one, world.npcs, { setPrompt: () => undefined } as never, world.scenery.climbableTrees, world.players, () => ({ setPrompt: (text) => void prompts.push(text) }));
+    const zones = trees.interactZones();
+    expect(zones.length, 'control: there are trees to climb').toBeGreaterThan(0);
+    expect(trees.interactZones(), 'made once').toBe(zones);
+    const zone = zonesFor(zones, second, [])[0];
+    // Seen red without `everyone` on a tree's zone: "expected undefined to be defined".
+    expect(zone, 'a tree is offered to her').toBeDefined();
+    putIn(two, zone!.standX, terrainHeight(zone!.standX, zone!.standZ), zone!.standZ);
+    putIn(one, 3, terrainHeight(3, 4), 4);
+    zone!.actions!(second)[0]!.run(second);
+    // Seen red with the climb always player one's: "expected false to be true".
+    expect(two.riding, 'she is going up').toBe(true);
+    expect(one.riding, 'player one is not').toBe(false);
+    expect(trees.climbingOf(two)).toBe(true);
+    expect(trees.playerClimbing, 'and `playerClimbing` is player one\'s').toBe(false);
+    const foot = two.position.y;
+    for (let i = 0; i < 90; i += 1) trees.update(context());
+    expect(trees.peekingOf(two), 'she is up and looking about').toBe(true);
+    expect(two.position.y - foot, 'up in the leaves').toBeGreaterThan(1);
+    expect(prompts.at(-1), 'her own prompt line says how to come down').toMatch(/Climb down/);
+    // Player one's hop does nothing to her; her own brings her down.
+    herButtons.jump = true;
+    trees.update(context());
+    herButtons.jump = false;
+    for (let i = 0; i < 60; i += 1) trees.update(context());
+    // Seen red reading the frame's (player one's) input: "expected true to be false".
+    expect(two.riding, 'she is down, and on her feet').toBe(false);
+    expect(trees.climbingOf(two)).toBe(false);
+    // And a press anywhere, or her use button, while she is up: `descend`.
+    zone!.actions!(second)[0]!.run(second);
+    for (let i = 0; i < 90; i += 1) trees.update(context());
+    trees.descend(two);
+    for (let i = 0; i < 60; i += 1) trees.update(context());
+    expect(two.riding).toBe(false);
+    // Player one, as ever.
+    putIn(one, zone!.standX, terrainHeight(zone!.standX, zone!.standZ), zone!.standZ);
+    zone!.actions!()[0]!.run();
+    expect(one.riding && trees.playerClimbing).toBe(true);
+    for (let i = 0; i < 90; i += 1) trees.update(context());
+    trees.requestDescend();
+    for (let i = 0; i < 60; i += 1) trees.update(context());
+    expect(one.riding).toBe(false);
+  });
+});

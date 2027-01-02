@@ -1156,12 +1156,7 @@ export class Game {
     // and shops never actually overlap, but the ordering costs nothing and
     // keeps the two systems from fighting over `hud.setPrompt` if they ever
     // did. See `world/TreeClimbing.ts`.
-    this.treeClimbing = new TreeClimbing(
-      this.player,
-      this.world.npcs,
-      this.hud,
-      this.world.scenery.climbableTrees,
-    );
+    this.treeClimbing = new TreeClimbing(this.player, this.world.npcs, this.hud, this.world.scenery.climbableTrees, this.world.players, (by) => this.halves?.hudOf(by.index) ?? null);
     this.addSystem(this.treeClimbing);
 
     // Fades out any tree standing between the camera and the player — the
@@ -1520,7 +1515,7 @@ export class Game {
       second.view = this.views.addPlayer(second.camera, () => this.sessions.pictureOf(1));
       // Her place in the park's list, and what is hers to select and press (`SessionActions.ts`).
       const lens = (one: PlayerSession): PerspectiveCamera => (this.views.split ? (one.view?.camera ?? one.camera.camera) : this.view);
-      SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused });
+      SessionActions.give(second, { world: this.world, scene: this.engine.scene, page: uiRoot, lens, paused: () => gameStore.get().paused, trees: () => this.treeClimbing });
       walksInPark(second, this.world, () => this.currentZones());
     }
     this.booths = new Booths({ engine: this.engine, world: this.world, sessions: this.sessions, views: this.views, first: this.miniGames, touch: isTouchDevice(), paused: () => gameStore.get().paused, goingIn: () => this.doorShot === 'in', setPaused: (paused) => paused !== gameStore.get().paused && realPause.toggle(0), controls: this.screenControls });

@@ -4,11 +4,13 @@ import { clamp01, damp, DEG, lerp, smoothstep, turnTowards } from '../core/mathU
 import { isTouchDevice } from '../core/device';
 import { KID_HEIGHT } from '../art/models/kid';
 import type { FrameContext, GameSystem } from '../core/types';
+import type { PlayerControls } from '../core/input';
 import type { Player, RideHolder } from '../entities/Player';
 import { WanderDriver, type ClimbPhase } from '../entities/npc/wanderDriver';
 import type { NpcSystem } from '../entities/npc';
 import type { Hud } from '../ui/Hud';
 import { pressZone, type InteractZone } from './interact';
+import { PerPlayer, type Actor, type ParkPlayers } from './players';
 import type { ClimbableTreeSeed } from './Scenery';
 import { groundRadiusAt, placeOnSphere, terrainHeight } from './terrain';
 import { createTreeModel } from './treeModel';
@@ -97,113 +99,50 @@ function treeThing(tree: ClimbableTreeSeed): ModelThing {
   return thing;
 }
 
-export class TreeClimbing implements GameSystem {
-  readonly name = 'treeClimbing';
+/** What of a child's controls a climb reads: her hop and her stick. Her use button comes through her own router's claim. */
+type ClimbControls = Pick<PlayerControls, 'justPressed' | 'moveAmount'>;
 
-  private readonly trees: readonly ClimbableTreeSeed[];
+/** Where a climb's "come down" words go: her HUD's prompt line. */
+type ClimbPrompt = Pick<Hud, 'setPrompt'>;
 
-  // --- player state ----------------------------------------------------------
-  private playerPhase: ClimbPhase | null = null;
-  private playerTree: ClimbableTreeSeed | null = null;
-  private playerTimer = 0;
-  private playerStartX = 0;
-  private playerStartZ = 0;
+/**
+ * **One child's climb**: which tree, how far up, and the wave. Player one has
+ * one, and each child who is not player one has her own (`TreeClimbing.climbOf`),
+ * so two can be up two trees, or the same one, at once.
+ *
+ * The members keep the names they had when there was one child (`playerPhase`,
+ * `playerTree`): `scripts/check-exits.mts` knows each of these ride starts and
+ * ends by its source line.
+ */
+class Climb {
+  playerPhase: ClimbPhase | null = null;
+  playerTree: ClimbableTreeSeed | null = null;
+  playerTimer = 0;
+  playerStartX = 0;
+  playerStartZ = 0;
   /** Which way she faces while peeking — captured at the top of the scramble. */
-  private playerPeekFacing = 0;
+  playerPeekFacing = 0;
   /** Seconds into the current wave cycle. Runs only during `peek`. */
-  private playerWaveClock = 0;
+  playerWaveClock = 0;
   /** Eased 0..1 — 0 arms down, 1 arm up and waggling. */
-  private playerWaveAmount = 0;
+  playerWaveAmount = 0;
   /** The facing actually in use this frame, eased between peek and camera. */
-  private playerFacingNow = 0;
+  playerFacingNow = 0;
 
-  // --- NPC state ---------------------------------------------------------
-  //
-  // There is none. A climbing NPC is simply posed, exactly like the player:
-  // nothing is switched off, so nothing has to be remembered and put back. The
-  // three maps that used to live here — a cached list of part indices, a
-  // `Uint8Array` copy of every climber's `shown` flags, and a parallel
-  // `.visible` ledger for the one pinned kid built as a real `CharacterModel`
-  // — all existed only to undo the hiding. See the class doc.
+  private readonly who: () => Player;
+  private readonly prompts: () => ClimbPrompt | null;
 
-  private readonly player: Player;
-  private readonly npcs: NpcSystem;
-  private readonly hud: Hud;
-
-  constructor(
-    player: Player,
-    npcs: NpcSystem,
-    hud: Hud,
-    trees: readonly ClimbableTreeSeed[],
-  ) {
-    this.player = player;
-    this.npcs = npcs;
-    this.hud = hud;
-    this.trees = trees;
+  constructor(who: () => Player, prompts: () => ClimbPrompt | null) {
+    this.who = who;
+    this.prompts = prompts;
   }
 
-  /** Trees big enough to climb, for `NpcSystem` to hand to every wander driver. */
-  get climbableTrees(): readonly ClimbableTreeSeed[] {
-    return this.trees;
+  private get player(): Player {
+    return this.who();
   }
 
-  /** True while the player is up a tree, in any phase — for `Game`'s tap routing. */
-  get playerClimbing(): boolean {
-    return this.playerPhase !== null;
-  }
-
-  /**
-   * Every tap target this system owns: one zone per climbable tree (see
-   * `world/interact.ts`). The *pick* point (what a tap has to land near) is
-   * the trunk's true centre, generous enough to catch a tap anywhere on the
-   * canopy overhead — but the *stand* point is offset just outside the
-   * trunk's own collision circle. Standing dead-centre is not something a
-   * character can ever do (the trunk collider pushes them out to its edge),
-   * and `TapNavigator`'s arrival radius (0.55 m) is smaller than some of
-   * these trunks — aim it at the centre and a walk to a tapped tree "gets
-   * stuck" short of arriving, so the chip that sent her there fires nothing.
-   */
-  interactZones(): InteractZone[] {
-    return this.trees.map((tree, index) => {
-      const y = terrainHeight(tree.x, tree.z);
-      // Offset radially outward from the park centre rather than a fixed
-      // compass direction: trees near the plaza sit close to the decorative
-      // fences ringing the fountain, and a fixed "south" offset can land the
-      // stand point behind one of them. Outward, toward the open lawn beyond
-      // the tree, is clear far more often.
-      const outward = Math.hypot(tree.x, tree.z) || 1; // guard the one tree at the origin
-      const standDistance = tree.trunkRadius + 0.9;
-      const standX = tree.x + (tree.x / outward) * standDistance;
-      const standZ = tree.z + (tree.z / outward) * standDistance;
-      return pressZone(
-        {
-          id: `tree-${index}`,
-          label: 'Climbable tree',
-          x: tree.x,
-          y,
-          z: tree.z,
-          pickRadius: tree.trunkRadius + 2.6,
-          standX,
-          standZ,
-          // Measured from the trunk's surface rather than its centre, so a
-          // child standing anywhere she could plausibly reach the bark from is
-          // offered the chip. It is now the *only* distance in play: the E key
-          // runs this zone's own action, so there is no second margin for it to
-          // disagree with (issue #122).
-          standRadius: tree.trunkRadius + INTERACT_MARGIN,
-          outline: tree.drawn,
-        },
-        // This tree, and no other. `Selection` has already established that it
-        // is the selected thing and that she is standing within `standRadius`
-        // of it, so there is no `nearestClimbableTree` search here to come to a
-        // different answer than the chip did (issue #122).
-        () => this.requestClimb(tree),
-        'tree',
-        'Climb the tree!',
-        // This very tree, drawn as the park draws it (`ui/thingIcon.ts`).
-        () => treeThing(tree),
-      );
-    });
+  private get hud(): ClimbPrompt {
+    return this.prompts() ?? NO_PROMPT;
   }
 
   /**
@@ -213,7 +152,7 @@ export class TreeClimbing implements GameSystem {
    * a chip pressed from across the park walks her over first, and in those few
    * seconds she may have been put on a slide or already be up something else.
    */
-  private requestClimb(tree: ClimbableTreeSeed): void {
+  requestClimb(tree: ClimbableTreeSeed): void {
     if (this.playerPhase !== null) return;
     if (this.player.riding) return;
     this.beginPlayerClimb(tree);
@@ -236,28 +175,6 @@ export class TreeClimbing implements GameSystem {
     if (this.playerPhase !== 'peek') return;
     this.beginPlayerDescend();
   }
-
-  update(context: FrameContext): void {
-    this.updateNpcClimbs(context);
-
-    if (this.playerPhase !== null) {
-      this.updatePlayerClimb(context);
-    }
-
-    // Climbing is *started* by the tree's own chip action and nothing else —
-    // see `interactZones` above. This used to search for the nearest climbable
-    // tree and read `justPressed('interact')` itself, which is exactly the
-    // pattern issue #122 removed: a second proximity test, with its own margin,
-    // racing every other system's second proximity test for the same key.
-    //
-    // It is also the end of the double-fire hazard noted on #103. Climb and
-    // un-climb were two independent readers of one global edge, kept apart only
-    // by the order the systems happen to run in and by `Selection` refusing to
-    // act in reach. Climb is a zone action now, un-climb is a router claim, and
-    // the key itself has exactly one reader.
-  }
-
-  // ============================================================== player
 
   private beginPlayerClimb(tree: ClimbableTreeSeed): void {
     this.playerTree = tree;
@@ -317,7 +234,7 @@ export class TreeClimbing implements GameSystem {
     this.endPlayerWave();
   }
 
-  private updatePlayerClimb(context: FrameContext): void {
+  updatePlayerClimb(dt: number, input: ClimbControls): void {
     const tree = this.playerTree;
     if (!tree) {
       // Bailing out has to undo everything the climb did, not just the phase.
@@ -331,7 +248,6 @@ export class TreeClimbing implements GameSystem {
       this.playerPhase = null;
       return;
     }
-    const { dt, input } = context;
     this.playerTimer += dt;
     const headOffset = this.player.model.headHeight;
 
@@ -492,6 +408,183 @@ export class TreeClimbing implements GameSystem {
     this.playerWaveAmount = 0;
     this.player.setClimbWave(0);
   }
+}
+
+export class TreeClimbing implements GameSystem {
+  readonly name = 'treeClimbing';
+
+  private readonly trees: readonly ClimbableTreeSeed[];
+
+  // --- NPC state ---------------------------------------------------------
+  //
+  // There is none. A climbing NPC is simply posed, exactly like the player:
+  // nothing is switched off, so nothing has to be remembered and put back. The
+  // three maps that used to live here — a cached list of part indices, a
+  // `Uint8Array` copy of every climber's `shown` flags, and a parallel
+  // `.visible` ledger for the one pinned kid built as a real `CharacterModel`
+  // — all existed only to undo the hiding. See the class doc.
+
+  private readonly npcs: NpcSystem;
+  private readonly first: Player;
+  /** Player one's climb. */
+  private readonly mine: Climb;
+  /** The climb of each child who is not player one, made when she first goes up a tree. */
+  private readonly theirs: PerPlayer<Climb>;
+  /** The park's list of players, with two playing (`players/ParkPlayers.ts`); null for a check that builds this with one. */
+  private readonly players: ParkPlayers | null;
+  /** The zones, made once: a tree does not move. */
+  private zones: InteractZone[] | null = null;
+
+  /**
+   * `players`, `hudOf`: the park's list, and each child's own HUD (her
+   * prompt line), for two players. Without them every tree is player one's.
+   */
+  constructor(
+    player: Player,
+    npcs: NpcSystem,
+    hud: Hud,
+    trees: readonly ClimbableTreeSeed[],
+    players: ParkPlayers | null = null,
+    hudOf: (by: Actor) => ClimbPrompt | null = () => null,
+  ) {
+    this.npcs = npcs;
+    this.trees = trees;
+    this.players = players;
+    this.first = player;
+    this.mine = new Climb(() => player, () => hud);
+    this.theirs = new PerPlayer((actor) => new Climb(() => actor.player, () => hudOf(actor)));
+  }
+
+  /** The climb of `by`: her own; player one's for her and where nobody is named. */
+  private climbOf(by?: Actor | null): Climb {
+    return by && by.index > 0 ? this.theirs.of(by) : this.mine;
+  }
+
+  /** The climb `player` is on, or null: she is not up a tree. */
+  private climbing(player: Player): Climb | null {
+    const actor = player === this.first ? null : this.players?.of(player);
+    const climb = player === this.first ? this.mine : actor && actor.index > 0 ? this.theirs.peek(actor) : null;
+    return climb && climb.playerPhase !== null ? climb : null;
+  }
+
+  /** Whether `player` is up a tree, in any phase: a press of hers anywhere means "come down" (`game/pointer/parkClicks.ts`). */
+  climbingOf(player: Player): boolean {
+    return this.climbing(player) !== null;
+  }
+
+  /** Whether `player` is up a tree and looking about: her use button means "come down" (her own router's claim, `SessionActions`). */
+  peekingOf(player: Player): boolean {
+    return this.climbing(player)?.playerPeeking === true;
+  }
+
+  /** `player`'s press anywhere while she is up a tree: she comes down. */
+  descend(player: Player): void {
+    this.climbing(player)?.requestDescend();
+  }
+
+  /** Trees big enough to climb, for `NpcSystem` to hand to every wander driver. */
+  get climbableTrees(): readonly ClimbableTreeSeed[] {
+    return this.trees;
+  }
+
+  /** True while the player is up a tree, in any phase — for `Game`'s tap routing. */
+  get playerClimbing(): boolean {
+    return this.mine.playerPhase !== null;
+  }
+
+  /** Player one is up a tree and looking about: her press means "come down" (`Game`'s router claim). */
+  get playerPeeking(): boolean {
+    return this.mine.playerPeeking;
+  }
+
+  /** Player one's press, or her tap anywhere, while she is up a tree. */
+  requestDescend(): void {
+    this.mine.requestDescend();
+  }
+
+  /**
+   * Every tap target this system owns: one zone per climbable tree (see
+   * `world/interact.ts`). The *pick* point (what a tap has to land near) is
+   * the trunk's true centre, generous enough to catch a tap anywhere on the
+   * canopy overhead — but the *stand* point is offset just outside the
+   * trunk's own collision circle. Standing dead-centre is not something a
+   * character can ever do (the trunk collider pushes them out to its edge),
+   * and `TapNavigator`'s arrival radius (0.55 m) is smaller than some of
+   * these trunks — aim it at the centre and a walk to a tapped tree "gets
+   * stuck" short of arriving, so the chip that sent her there fires nothing.
+   */
+  interactZones(): InteractZone[] {
+    return (this.zones ??= this.trees.map((tree, index) => {
+      const y = terrainHeight(tree.x, tree.z);
+      // Offset radially outward from the park centre rather than a fixed
+      // compass direction: trees near the plaza sit close to the decorative
+      // fences ringing the fountain, and a fixed "south" offset can land the
+      // stand point behind one of them. Outward, toward the open lawn beyond
+      // the tree, is clear far more often.
+      const outward = Math.hypot(tree.x, tree.z) || 1; // guard the one tree at the origin
+      const standDistance = tree.trunkRadius + 0.9;
+      const standX = tree.x + (tree.x / outward) * standDistance;
+      const standZ = tree.z + (tree.z / outward) * standDistance;
+      return pressZone(
+        {
+          id: `tree-${index}`,
+          label: 'Climbable tree',
+          x: tree.x,
+          y,
+          z: tree.z,
+          pickRadius: tree.trunkRadius + 2.6,
+          standX,
+          standZ,
+          // Measured from the trunk's surface rather than its centre, so a
+          // child standing anywhere she could plausibly reach the bark from is
+          // offered the chip. It is now the *only* distance in play: the E key
+          // runs this zone's own action, so there is no second margin for it to
+          // disagree with (issue #122).
+          standRadius: tree.trunkRadius + INTERACT_MARGIN,
+          outline: tree.drawn,
+          // Whoever pressed it goes up it (`climbOf`).
+          everyone: true,
+        },
+        // This tree, and no other. `Selection` has already established that it
+        // is the selected thing and that she is standing within `standRadius`
+        // of it, so there is no `nearestClimbableTree` search here to come to a
+        // different answer than the chip did (issue #122).
+        (by) => this.climbOf(by).requestClimb(tree),
+        'tree',
+        'Climb the tree!',
+        // This very tree, drawn as the park draws it (`ui/thingIcon.ts`).
+        () => treeThing(tree),
+      );
+    }));
+  }
+
+  update(context: FrameContext): void {
+    this.updateNpcClimbs(context);
+
+    if (this.mine.playerPhase !== null) this.mine.updatePlayerClimb(context.dt, context.input);
+    // Every other child's, from her own controls (none, for a stand-in: she stays up till she is let go).
+    const all = this.players?.all;
+    if (all) {
+      for (let i = 1; i < all.length; i += 1) {
+        const actor = all[i]!;
+        if (actor.index === 0) continue;
+        const climb = this.theirs.peek(actor);
+        if (climb && climb.playerPhase !== null) climb.updatePlayerClimb(context.dt, actor.controls ?? NO_CONTROLS);
+      }
+    }
+
+    // Climbing is *started* by the tree's own chip action and nothing else —
+    // see `interactZones` above. This used to search for the nearest climbable
+    // tree and read `justPressed('interact')` itself, which is exactly the
+    // pattern issue #122 removed: a second proximity test, with its own margin,
+    // racing every other system's second proximity test for the same key.
+    //
+    // It is also the end of the double-fire hazard noted on #103. Climb and
+    // un-climb were two independent readers of one global edge, kept apart only
+    // by the order the systems happen to run in and by `Selection` refusing to
+    // act in reach. Climb is a zone action now, un-climb is a router claim, and
+    // the key itself has exactly one reader.
+  }
 
   // ================================================================= NPCs
 
@@ -544,6 +637,11 @@ export class TreeClimbing implements GameSystem {
 }
 
 // -------------------------------------------------------------------- pose
+
+/** A child with no controls (a check's stand-in): nothing is pressed. */
+const NO_CONTROLS: ClimbControls = { justPressed: () => false, moveAmount: 0 };
+/** A child with no HUD: her prompt goes nowhere. */
+const NO_PROMPT: ClimbPrompt = { setPrompt: () => {} };
 
 /** How long the up/down scramble takes. Quick and cute, not a climbing sim. */
 const PLAYER_SCRAMBLE_UP_SECONDS = 0.45;

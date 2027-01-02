@@ -35,7 +35,7 @@ export interface ParkClickParts {
   ignored(): boolean;
   /**
    * These are a child's who is not player one. What a press anywhere means
-   * while something has player one (asleep, up a tree, on the tortoise, on a
+   * while something has player one (on the tortoise, on a
    * story cushion, the telly's remote, under a parachute) is asked of player
    * one's state alone, so none of it is asked for her: each becomes hers as
    * its subsystem learns who it is for.
@@ -71,12 +71,12 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
       // might have hit is not what she asked for while she is asleep. Her own
       // nap, whichever child she is: the other's sleep is not hers to end.
       if (world.hotel.nappingOf(player)) return 'wake';
+      // Up a tree, a tap anywhere means "come down": it is not a place to walk
+      // to, and she cannot walk while riding the climb anyway. Whichever child she is.
+      if (parts.treeClimbing().climbingOf(player)) return 'comeDown';
       if (parts.second) return null;
       // A baby snake's close-up: a tap anywhere skips it.
       if (world.reptileHouse.babyCloseup.active) return 'skip';
-      // Up a tree, a tap anywhere means "come down": it is not a place to walk
-      // to, and she cannot walk while riding the climb anyway.
-      if (parts.treeClimbing().playerClimbing) return 'comeDown';
       // On the tortoise, likewise (Jim, 2 October 2026).
       if (world.reptileHouse.playerOnTortoise) return 'hopOff';
       // On a story cushion in the Library, the same (#718).
@@ -86,7 +86,7 @@ export function parkClickDeps(parts: ParkClickParts): ClickDeps {
     doAnywhere: (which) => {
       if (which === 'wake') world.hotel.wakeNap(player);
       else if (which === 'skip') world.reptileHouse.babyCloseup.skip();
-      else if (which === 'comeDown') parts.treeClimbing().requestDescend();
+      else if (which === 'comeDown') parts.treeClimbing().descend(player);
       else if (which === 'hopOff') world.reptileHouse.dismountTortoise();
       else world.library.standUp();
     },
