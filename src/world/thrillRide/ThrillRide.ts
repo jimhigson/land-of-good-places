@@ -655,6 +655,8 @@ export class ThrillRide implements ThrillRideSystem {
     if (this.riders.settling || stood < Math.min(LEAST_STAND, HER_WAIT)) return false;
     if (this.runs.length > 1 && this.sinceLeft < this.clear + LEAST_STAND) return false;
     if (this.riding && train === this.front) return stood >= (this.friendComing ? FRIEND_WAIT : HER_WAIT);
+    // The first child got off before it left and the other sits on in it: it goes as it would have.
+    if (this.friend && train === this.friendsTrain) return stood >= HER_WAIT;
     // Soon enough that she may still get in as it is about to go.
     if (this.isComing) return stood >= LONGEST_WAIT || next <= this.clear + HER_WAIT;
     const { timing } = this.options;
