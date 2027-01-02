@@ -19,6 +19,7 @@ import { Station, type Platform } from './station';
 import { RideCamera } from '../../core/RideCamera';
 import { computeCrossings, type LevelCrossing } from './crossings';
 import { buildRailFence } from './fence';
+import { Barriers } from './barrier';
 import { buildBridges, type Bridge } from './bridges';
 import { BLUE_YELLOW_LIVERY, CAR_FLOOR_Y, LOCO_LENGTH, RED_LIVERY } from './trainModel';
 import { ON_THE_LINE, PLATFORM_HAND, RIDER_EYE, SEATS_PER_TRAIN, STOP_OFFSET, Train, type Railway } from './Train';
@@ -102,6 +103,8 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
   /** 0 by day, 1 at night. Set by `World`, like the fountain's. */
   nightFactor = 0;
 
+  /** The arms along the platforms' edges, up while a train is near. */
+  readonly barriers: Barriers;
   private readonly track: Track;
   /**
    * **One headlight for the whole railway**, in the engine nearer her. A real
@@ -227,7 +230,7 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
         this.route,
         physics,
         this.bridges,
-        this.stations.map((station) => ({ distance: station.distance })),
+        this.stations,
       ),
     );
 
@@ -243,6 +246,9 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
       for (const car of train.cars) this.group.add(car.root);
       this.group.add(train.group);
     }
+    this.barriers = new Barriers(this.stations, this.route, physics);
+    this.barriers.settle(this.trains);
+    this.group.add(this.barriers.group);
     this.trainTop = Math.max(...this.trains.map((train) => train.top));
     this.platformAhead = Math.max(...this.trains.map((train) => train.widest)) + PLATFORM_HAND;
 
@@ -469,6 +475,7 @@ export class ParkTrain implements GameSystem, TrainService, Railway {
       train.drive(dt, context.playerPosition);
       train.placeCars();
     }
+    this.barriers.update(dt, this.trains);
     this.platformWait?.update(this.platformRide);
     for (const train of this.trains) train.updateRider(context);
     this.updateEffects(context);
